@@ -67,17 +67,19 @@ function showShortfallState(pair) {
   state.payload = null;
   state.selectedTrade = null;
   destroyCharts();
-  const banner = buildShortfallBanner(pair, {
-    onSwitchToDaily: () => document.dispatchEvent(new CustomEvent('moex:switch-timeframe', { detail: '1d' })),
-    onHowToLoad: diag => document.dispatchEvent(new CustomEvent('moex:how-to-load', { detail: diag })),
-  });
+  const makeBanner = () =>
+    buildShortfallBanner(pair, {
+      onSwitchToDaily: () => document.dispatchEvent(new CustomEvent('moex:switch-timeframe', { detail: '1d' })),
+      onHowToLoad: diag => document.dispatchEvent(new CustomEvent('moex:how-to-load', { detail: diag })),
+    });
+  const banner = makeBanner();
   banner.id = 'charts-empty';
   const chartTip = $('tip');
   chartTip.style.display = 'none';
   $('charts').replaceChildren(banner, chartTip);
   const notes = $('notes');
   notes.textContent = '';
-  $('ledger-table').replaceChildren(banner.cloneNode(true), notes);
+  $('ledger-table').replaceChildren(makeBanner(), notes);
   $('evidence').classList.remove('show');
   $('flags').replaceChildren();
   $('tiles').replaceChildren();

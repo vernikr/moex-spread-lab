@@ -1,5 +1,7 @@
 """No dead-end states: unavailable query param, 1d->1h->1d shortfall actions, and capital change."""
 
+import json
+
 from _harness import (
     expect,
     open_settings_modal,
@@ -63,12 +65,52 @@ def scenario(browser):
         open_settings_modal(page)
         # In MOEX_OFFLINE_ONLY=1 the refresh button must be disabled and reflect offline mode
         expect(page.locator("#refresh-all-data")).to_be_disabled()
-        expect(page.locator("#refresh-data-status")).to_contain_text("MOEX_OFFLINE_ONLY=1")
+        expect(page.locator("#refresh-data-status")).to_contain_text(
+            "Обновление отключено: офлайн-режим"
+        )
         page.locator("#global-capital").fill("45000")
         page.locator("#apply-settings").click()
         page.wait_for_function("() => window.payload?.evaluation.initial_capital_rub === 45000")
         ready(page)
         _assert_no_filenames(page)
+        _assert_refresh_outcomes(page)
+
+
+def _assert_refresh_outcomes(page):
+    report = {
+        "status": "failed",
+        "applied": False,
+        "message": "Не удалось получить все обязательные данные. Сохранённые данные не изменены",
+        "last_successful_check": "2026-11-28T18:00:00Z",
+        "segments": [{"id": "TEST/FAR|1h", "obtained": False, "reason_code": "empty_response"}],
+    }
+    info = {
+        "offline_only": False,
+        "running": False,
+        "last_report": report,
+        "coverage": {"pairs_ready": 1, "pairs_total": 2, "h1_till": "2026-06-02"},
+    }
+    page.route("**/api/data/refresh/status", lambda route: route.fulfill(json=info))
+    open_settings_modal(page)
+    expect(page.locator("#refresh-all-data")).to_be_enabled()
+    expect(page.locator("#refresh-all-data")).to_contain_text("Повторить")
+    expect(page.locator("#refresh-data-checked")).to_contain_text("Последняя успешная проверка")
+    expect(page.locator("#refresh-data-coverage")).to_contain_text("1 из 2")
+    page.locator("#refresh-data-report summary").click()
+    expect(page.locator("#refresh-data-details")).to_contain_text("пустой ответ")
+    _assert_no_filenames(page)
+    noop = {"status": "unchanged", "applied": False, "message": "Проверено. Новых данных нет"}
+    page.route(
+        "**/api/data/refresh",
+        lambda route: route.fulfill(
+            content_type="application/x-ndjson",
+            body=json.dumps({"type": "result", "data": noop}) + "\n",
+        ),
+    )
+    page.locator("#refresh-all-data").click()
+    expect(page.locator("#refresh-data-status")).to_have_text("Проверено. Новых данных нет")
+    expect(page.locator("#refresh-data-report")).not_to_be_visible()
+    expect(page.locator("#refresh-all-data")).to_be_enabled()
 
 
 if __name__ == "__main__":

@@ -18,6 +18,7 @@ from moex_spread_lab.core.settings import read_settings
 from moex_spread_lab.core.timeframes import DEFAULT_TIMEFRAME
 from moex_spread_lab.core.universe import CALENDAR_UNIVERSE, PAIR_UNIVERSE
 from moex_spread_lab.data.lake.inputs_manifest import coverage_health
+from moex_spread_lab.data.lake.iss_refresh import make_iss_fetcher
 from moex_spread_lab.data.lake.refresh_orchestrator import (
     is_offline_only,
     read_last_refresh_report,
@@ -161,6 +162,8 @@ def handle_get_proof(path: str, store: Any) -> tuple[bool, Any]:
         return True, {
             "offline_only": is_offline_only(),
             "last_report": read_last_refresh_report(store.inputs.root),
+            "running": _REFRESH_LOCK.locked(),
+            "coverage": coverage_health(store.inputs.root),
         }
     if path == "/api/strategies":
         try:
@@ -256,6 +259,7 @@ def handle_post_proof(
             result = run_and_send(
                 lambda cb: run_refresh(
                     store.inputs.root,
+                    make_iss_fetcher(store.inputs.root, check_cancelled=check_connected),
                     on_progress=cb,
                     check_cancelled=check_connected,
                 )

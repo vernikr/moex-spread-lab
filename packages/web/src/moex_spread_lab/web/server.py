@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from moex_spread_lab.core._fastcore_loader import clean_obj
+from moex_spread_lab.data.lake.refresh_publication import dataset_lock
 from moex_spread_lab.proof.proof_pool import get_worker_pool
 from moex_spread_lab.proof.service import ProofService
 from moex_spread_lab.strategies import pair_screener as _pair_screener
@@ -115,7 +116,8 @@ def make_handler(store: ScreenerStore) -> type[BaseHTTPRequestHandler]:
             ):
                 self.send_json(403, {"error": "local host only"})
                 return
-            dispatch_get(self, store, path)
+            with dataset_lock(store.inputs.root):
+                dispatch_get(self, store, path)
 
         def do_POST(self) -> None:
             path = split_path(self.path)
@@ -126,7 +128,11 @@ def make_handler(store: ScreenerStore) -> type[BaseHTTPRequestHandler]:
             ):
                 self.send_json(403, {"error": "local origin only"})
                 return
-            dispatch_post(self, store, path)
+            if path == "/api/data/refresh":
+                dispatch_post(self, store, path)
+            else:
+                with dataset_lock(store.inputs.root):
+                    dispatch_post(self, store, path)
 
     return Handler
 

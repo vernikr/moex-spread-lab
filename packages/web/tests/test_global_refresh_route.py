@@ -1,0 +1,64 @@
+"""Production route/provider wiring: only the ISS HTTP transport is replaced."""
+
+from __future__ import annotations
+
+import io
+import json
+import threading
+import urllib.request
+from http.client import HTTPConnection
+from http.server import ThreadingHTTPServer
+from typing import ClassVar
+
+from moex_spread_lab.data import universe
+from moex_spread_lab.strategies.pair_screener import ScreenerInputs
+from moex_spread_lab.web.server import ScreenerStore, make_handler
+
+
+class IssResponse(io.BytesIO):
+    status = 200
+    headers: ClassVar = {"Content-Type": "application/json"}
+
+
+def test_production_http_route_reaches_iss_and_publishes(tmp_path, monkeypatch):
+    monkeypatch.delenv("MOEX_OFFLINE_ONLY", raising=False)
+    for pair in universe.PAIRS:
+        monkeypatch.setitem(universe.HISTORY_WINDOWS, pair["pair_id"], ("2026-06-01", "2026-06-02"))
+    calls = []
+
+    def transport(request, **_kwargs):
+        calls.append(request.full_url)
+        fields = ["begin", "end", "open", "close", "high", "low", "value", "volume"]
+        rows = [
+            [f"2026-06-0{i} 10:00:00", f"2026-06-0{i} 10:59:59", 100, 100, 100, 100, 200, 2]
+            for i in (1, 2)
+        ]
+        return IssResponse(json.dumps({"candles": {"columns": fields, "data": rows}}).encode())
+
+    monkeypatch.setattr(urllib.request, "urlopen", transport)
+    store = ScreenerStore(ScreenerInputs(tmp_path))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(store))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    conn = HTTPConnection("127.0.0.1", server.server_port, timeout=90)
+    try:
+        conn.request("POST", "/api/data/refresh", "{}", {"Content-Type": "application/json"})
+        response = conn.getresponse()
+        report = json.loads(response.read())
+        assert response.status == 200
+        assert report["applied"], report
+        assert len(calls) > 2
+        assert all(url.startswith("https://iss.moex.com/") for url in calls)
+        conn.request("GET", "/api/data/refresh/status")
+        response = conn.getresponse()
+        info = json.loads(response.read())
+        assert info["last_report"]["last_successful_check"]
+        assert not info["running"]
+        assert info["coverage"]["pairs_ready"] == info["coverage"]["pairs_total"]
+        assert info["coverage"]["h1_till"] == "2026-06-02"
+    finally:
+        conn.close()
+        server.shutdown()
+        server.server_close()
+        store.close()
+        thread.join(5)

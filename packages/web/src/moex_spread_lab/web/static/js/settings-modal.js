@@ -1,7 +1,7 @@
 import { $, FILL_RU, api, bindBackdropClose, el, emit, fmt, pct, status } from './dom.js';
-import { buildPicker, openBranch } from './picker.js';
+import { buildPicker, findAvailableBranch, openBranch } from './picker.js';
 import { refreshGroupProfile, stopProfile } from './plateau-lamps.js';
-import { installStrategyRegistry, settingsKey, state, supportsCalendar, targetKey, timeframeLabel } from './state.js';
+import { installStrategyRegistry, pairAvailability, settingsKey, state, supportsCalendar, targetKey, timeframeLabel } from './state.js';
 import { applyToForm, fillStrategy, restoreForm, syncCalendarParams } from './strategy-form.js';
 import { activeStrategyName, cancelSearch, clearGroup, currentRequest } from './strategy-plans.js';
 import { stopWindowReadings, windowGates } from './window-table.js';
@@ -48,7 +48,10 @@ export function installTimeframeOptions(items) {
 
 function fallbackPair() {
   const pairs = state.catalog?.pair_screen?.pairs || [];
-  return pairs.find(r => Object.values(r.proof_strategies || {}).some(Boolean)) || pairs[0] || null;
+  return (
+    pairs.find(r => Object.values(r.proof_strategies || {}).some(Boolean) || Object.values(r.strategies || {}).some(Boolean)) ||
+    null
+  );
 }
 
 export function setPreferences(x) {
@@ -122,12 +125,16 @@ async function refreshCatalog() {
     const candidate = fallbackPair();
     target = candidate ? { universe: 'pair_screen', pair: candidate.id } : null;
   }
-  let key = (target && state.leaves.get(targetKey(target))?.branch) || oldBranch;
-  if (!state.branches.has(key)) {
-    key = [...state.branches.values()].find(b => b.children.some(item => item.enabled))?.key || [...state.branches.keys()][0];
+  const targetLeaf = target ? state.leaves.get(targetKey(target)) : null;
+  const preferredBranch = (targetLeaf?.enabled ? targetLeaf.branch : '') || oldBranch;
+  const key = findAvailableBranch(preferredBranch);
+  if (key) {
+    return openBranch(key, target?.pair || '', oldStrategy, false);
   }
-  if (key) openBranch(key, target?.pair || state.leafId?.split('|').pop() || '', oldStrategy, false);
-  return state.catalog;
+  state.leafId = '';
+  const fallbackMeta = (target?.pair && pairAvailability(target.pair)) || state.catalog?.pair_screen?.pairs?.[0] || null;
+  emit('moex:unavailable', { pair: fallbackMeta });
+  return false;
 }
 
 export async function refreshGlobalSettings(force = false) {
@@ -142,8 +149,8 @@ export async function refreshGlobalSettings(force = false) {
       refreshGroupProfile(0);
     }
     if (state.catalog && (changed || force)) {
-      await refreshCatalog();
-      emit('moex:schedule', 0);
+      const hasAvailable = await refreshCatalog();
+      if (hasAvailable) emit('moex:schedule', 0);
     }
   } catch (e) {
     status(e.message);
@@ -225,8 +232,8 @@ export function bindSettings(runShow) {
     }
     if (saved && state.catalog) {
       try {
-        await refreshCatalog();
-        void runShow();
+        const hasAvailable = await refreshCatalog();
+        if (hasAvailable) void runShow();
       } catch (err) {
         console.error(err);
       }

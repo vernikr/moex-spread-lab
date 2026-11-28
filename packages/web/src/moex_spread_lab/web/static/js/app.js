@@ -1,7 +1,8 @@
 import { applyNormHint, buildCharts, destroyCharts, fitChartsToVisibleArea } from './charts.js';
+import { buildShortfallBanner } from './data-reasons.js';
 import { $, api, apiStream, el, finishProgress, fmt, signed, startProgress, status, updateProgressChannel } from './dom.js';
 import { copyRunId, downloadCsv, renderPeriodResult, renderEvidence, renderSummary, renderTable, toggleSummaryBlock } from './ledger.js';
-import { buildPicker, initColumnResizers, openBranch } from './picker.js';
+import { buildPicker, findAvailableBranch, initColumnResizers, openBranch } from './picker.js';
 import { paintPlateaus } from './plateau-lamps.js';
 import { bindSearchButton } from './search-tuning.js';
 import { bindSettings, installTimeframeOptions, refreshGlobalSettings, setPreferences } from './settings-modal.js';
@@ -57,6 +58,30 @@ function scheduleShow(delay = 90) {
     state.autoRunTimer = null;
     void show();
   }, delay);
+}
+
+function showShortfallState(pair) {
+  invalidateProof();
+  $('period-result').hidden = true;
+  $('chart-scope').textContent = 'Вся история';
+  state.payload = null;
+  state.selectedTrade = null;
+  destroyCharts();
+  const banner = buildShortfallBanner(pair, {
+    onSwitchToDaily: () => document.dispatchEvent(new CustomEvent('moex:switch-timeframe', { detail: '1d' })),
+    onHowToLoad: diag => document.dispatchEvent(new CustomEvent('moex:how-to-load', { detail: diag })),
+  });
+  banner.id = 'charts-empty';
+  const chartTip = $('tip');
+  chartTip.style.display = 'none';
+  $('charts').replaceChildren(banner, chartTip);
+  const notes = $('notes');
+  notes.textContent = '';
+  $('ledger-table').replaceChildren(banner.cloneNode(true), notes);
+  $('evidence').classList.remove('show');
+  $('flags').replaceChildren();
+  $('tiles').replaceChildren();
+  applyNormHint();
 }
 
 function emptyProof(message) {
@@ -156,6 +181,7 @@ async function show(fromSearch = false) {
 document.addEventListener('moex:schedule', e => scheduleShow(e.detail));
 document.addEventListener('moex:invalidate', () => invalidateProof());
 document.addEventListener('moex:stale-settings', () => void refreshGlobalSettings(true));
+document.addEventListener('moex:unavailable', e => showShortfallState(e.detail?.pair || null));
 
 Object.assign(window, {
   branches: state.branches,
@@ -220,10 +246,16 @@ bindSettings(show);
         : kind === 'pair_screen'
           ? 'pair_screen|' + pairAvailability(pair)?.near
           : null;
-    const first = [...state.branches.values()].find(b => b.children.some(l => l.enabled)) || [...state.branches.values()][0];
-    openBranch(state.branches.has(desired) ? desired : first?.key, pair, q.get('strategy'), false);
-    finishProgress('boot');
-    void show();
+    const targetBranchKey = findAvailableBranch(desired);
+    if (targetBranchKey) {
+      const opened = openBranch(targetBranchKey, pair, q.get('strategy'), false);
+      finishProgress('boot');
+      if (opened) void show();
+    } else {
+      const fallbackMeta = (pair && pairAvailability(pair)) || state.catalog?.pair_screen?.pairs?.[0] || null;
+      finishProgress('boot');
+      showShortfallState(fallbackMeta);
+    }
   } catch (e) {
     finishProgress('boot');
     $('open-settings').disabled = false;

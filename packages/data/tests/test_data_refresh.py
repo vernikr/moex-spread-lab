@@ -16,10 +16,10 @@ from moex_spread_lab.data.lake.data_refresh import (
 from moex_spread_lab.data.lake.parquet_store import ParquetBarStore
 from moex_spread_lab.data.lake.raw_archive import RawResponseArchive
 from moex_spread_lab.data.lake.refresh_merge import (
-    _overlap_start,
     _payload_rows,
-    _payload_watermark,
     _read_legacy_payload,
+    overlap_start,
+    payload_watermark,
 )
 
 ASSUMPTION = "user_A-06_candle_is_usable_medium_term_price_proxy"
@@ -374,14 +374,14 @@ class RefreshMergeHelperTests(unittest.TestCase):
             ["2026-01-05 00:00:00", "2026-01-06 00:00:00"],
         )
         self.assertEqual(_payload_rows({}), [])
-        self.assertEqual(_payload_watermark(payload), date(2026, 1, 6))
-        self.assertIsNone(_payload_watermark({"rows": ["junk"]}))
-        self.assertIsNone(_payload_watermark(None))
+        self.assertEqual(payload_watermark(payload), date(2026, 1, 6))
+        self.assertIsNone(payload_watermark({"rows": ["junk"]}))
+        self.assertIsNone(payload_watermark(None))
 
-    def test_overlap_start_uses_observed_sessions_then_the_two_day_fallback(self):
+    def testoverlap_start_uses_observed_sessions_then_the_two_day_fallback(self):
         rows = [{"begin": f"2026-01-{day:02d} 00:00:00", "close": 1.0} for day in (5, 6, 7, 8)]
-        self.assertEqual(_overlap_start({"rows": rows}, date(2026, 1, 8), 1), date(2026, 1, 7))
-        self.assertEqual(_overlap_start(None, date(2026, 1, 8), 2), date(2026, 1, 4))
+        self.assertEqual(overlap_start({"rows": rows}, date(2026, 1, 8), 1), date(2026, 1, 7))
+        self.assertEqual(overlap_start(None, date(2026, 1, 8), 2), date(2026, 1, 4))
 
     def test_read_legacy_payload_rejects_a_non_object_root(self):
         with tempfile.TemporaryDirectory() as directory:

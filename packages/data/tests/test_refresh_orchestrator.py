@@ -24,9 +24,22 @@ def _candle_bytes(secid: str, interval: int, vol: int = 200) -> bytes:
             "schema_version": "iss-candles.v1",
             "secid": secid,
             "interval": interval,
+            "timeframe": "1d" if interval == 24 else "1h",
             "rows": [
-                {"begin": "2026-06-01 00:00:00", "open": 100.0, "close": 100.0, "volume": vol},
-                {"begin": "2026-06-02 00:00:00", "open": 101.0, "close": 101.0, "volume": vol},
+                {
+                    "begin": "2026-06-01 00:00:00",
+                    "end": "2026-06-01 23:59:59",
+                    "open": 100.0,
+                    "close": 100.0,
+                    "volume": vol,
+                },
+                {
+                    "begin": "2026-06-02 00:00:00",
+                    "end": "2026-06-02 23:59:59",
+                    "open": 101.0,
+                    "close": 101.0,
+                    "volume": vol,
+                },
             ],
         }
     ).encode("utf-8")
@@ -74,7 +87,7 @@ def test_zero_tolerance_one_missing_blocks_entire_apply(
     opts = RefreshOptions(registry=(p0, p1), timeframes=("1d",), sleep_fn=lambda _: None)
     report = run_refresh(tmp_path, fetcher, options=opts)
     assert report["applied"] is False
-    assert report["message"] == "Not applied. Nothing changed"
+    assert "Сохранённые данные не изменены" in report["message"]
     assert read_inputs_manifest(tmp_path) is None
     assert not (tmp_path / f"data/w1/candles/{p0['near']}_1d.json").exists()
     assert read_last_refresh_report(tmp_path) == report
@@ -116,7 +129,7 @@ def test_resumable_download_and_idempotent_sha256_apply(
     r3 = run_refresh(tmp_path, flaky_fetcher, options=opts)
     assert r3["applied"] is False
     assert r3["unchanged"] is True
-    assert r3["message"].startswith("Nothing to update. Data from")
+    assert r3["message"] == "Проверено. Новых данных нет"
     assert r3["manifest_sha256"] == first_sha
 
     # Fourth run with revised volume -> content digest changed -> must apply

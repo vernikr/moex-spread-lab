@@ -1,4 +1,4 @@
-"""Global 'Refresh all data' orchestrator: required set, resumable fetch, atomic apply."""
+"""Global explicit refresh: required historical windows, verified staging, all-or-nothing apply."""
 
 from __future__ import annotations
 
@@ -8,18 +8,32 @@ import shutil
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, cast
 
 from moex_spread_lab.core.w0 import canonical_bytes, sha256_bytes
 from moex_spread_lab.data import universe as _universe
 
-from .inputs_manifest import load_contracts, read_inputs_manifest, write_inputs_manifest
-from .io import atomic_write_json
+from .bar_types import DataLakeError
+from .inputs_manifest import load_contracts, pair_window
+from .io import atomic_write_json, writer_lock
+from .legacy_series import read_legacy_series
+from .refresh_publication import publish_inputs
 
 REPORT_RELATIVE_PATH = "data/analytics/refresh-report.json"
 STAGING_RELATIVE_PATH = "data/analytics/refresh-staging"
-FAILURE_REASONS = frozenset({"retryable", "source_refused", "not_exists"})
+FAILURE_REASONS = frozenset(
+    {
+        "retryable",
+        "source_refused",
+        "not_exists",
+        "empty_response",
+        "invalid_data",
+        "seal_active",
+        "invalid_window",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -36,8 +50,8 @@ class RefreshOptions:
     as_of: str | None = None
     trading_days: set[str] | None = None
     max_retries: int = 2
-    base_delay: float = 0.05
-    rate_limit_sec: float = 0.0
+    base_delay: float = 0.25
+    rate_limit_sec: float = 0.1
     sleep_fn: Callable[[float], None] = time.sleep
 
 
@@ -69,250 +83,276 @@ def required_inputs(
     as_of: str | None = None,
     trading_days: set[str] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
-    """Compute Class C required segments and Class A/B exclusions before downloading."""
-    resolved = root.resolve()
-    instruments = load_contracts(resolved)
-    required: list[dict[str, Any]] = []
-    excluded_nature: list[dict[str, Any]] = []
-    excluded_no_data: list[dict[str, Any]] = []
-
+    instruments = load_contracts(root.resolve())
+    plan: dict[str, list[dict[str, Any]]] = {
+        "required": [],
+        "excluded_nature": [],
+        "excluded_no_data": [],
+    }
     for pair in sorted(registry, key=lambda item: item["pair_id"]):
-        pid, near, far = pair["pair_id"], pair["near"], pair["far"]
-        win_from, win_till = _universe.HISTORY_WINDOWS.get(pid, ("", ""))
-        expiry = cast(str | None, instruments.get(far, {}).get("expiry"))
+        start, end, expiry = pair_window(pair, instruments, as_of)
         for tf in timeframes:
-            seg: dict[str, Any] = {
-                "id": f"{pid}|{tf}",
-                "pair_id": pid,
-                "near": near,
-                "far": far,
+            seg = {
+                **pair,
+                "id": f"{pair['pair_id']}|{tf}",
                 "timeframe": tf,
-                "window_from": win_from,
-                "window_till": win_till,
+                "window_from": start,
+                "window_till": end,
                 "expiry": expiry,
             }
-            if expiry and (as_of or win_from) and expiry < (as_of or win_from):
-                excluded_nature.append({**seg, "reason": "expired_contract"})
-            elif as_of and win_from and win_from > as_of:
-                excluded_no_data.append({**seg, "reason": "future_period"})
-            elif trading_days is not None and not any(
-                win_from <= day <= win_till for day in trading_days
-            ):
-                excluded_no_data.append({**seg, "reason": "non_trading_days"})
+            if start and end and start > end:
+                reason = (
+                    "future_period"
+                    if start > (as_of or date.today().isoformat())
+                    else "outside_instrument_life"
+                )
+                plan["excluded_nature"].append({**seg, "reason": reason})
+            elif trading_days is not None and not any(start <= day <= end for day in trading_days):
+                plan["excluded_no_data"].append({**seg, "reason": "non_trading_days"})
             else:
-                required.append(seg)
-    return {
-        "required": required,
-        "excluded_nature": excluded_nature,
-        "excluded_no_data": excluded_no_data,
-    }
+                plan["required"].append(seg)
+    return plan
 
 
 def _fetch_with_backoff(
-    segment: dict[str, Any],
-    fetcher: SegmentFetcher,
-    options: RefreshOptions,
+    segment: dict[str, Any], fetcher: SegmentFetcher, options: RefreshOptions
 ) -> SegmentFetchResult:
-    attempt = 0
-    while True:
-        if options.rate_limit_sec > 0 and attempt > 0:
+    for attempt in range(options.max_retries + 1):
+        if options.rate_limit_sec:
             options.sleep_fn(options.rate_limit_sec)
         result = fetcher(segment)
-        if result.obtained or result.reason_code != "retryable" or attempt >= options.max_retries:
+        if result.obtained or result.reason_code != "retryable" or attempt == options.max_retries:
             return result
-        options.sleep_fn(options.base_delay * (2**attempt))
-        attempt += 1
+        options.sleep_fn(options.base_delay * 2**attempt)
+    raise RuntimeError("invalid refresh retry count")
 
 
-def _staged_files_digest(staged_files: dict[str, bytes]) -> str:
-    return sha256_bytes(
-        canonical_bytes({rel: sha256_bytes(raw) for rel, raw in sorted(staged_files.items())})
-    )
+def _allowed_paths(seg: dict[str, Any]) -> set[str]:
+    return {
+        f"data/w1/{folder}/{seg[leg]}_{seg['timeframe']}.json"
+        for leg in ("near", "far")
+        for folder in ("candles", "candles-screen", "candles/1h")
+    }
 
 
-def _current_manifest_date(manifest: dict[str, Any] | None) -> str:
-    if not manifest:
-        return "—"
-    summary = manifest.get("summary")
-    if isinstance(summary, dict):
-        till = cast(dict[str, Any], summary).get("h1_till")
-        if isinstance(till, str) and till:
-            return till
-    gen = manifest.get("generated_at")
-    return str(gen) if isinstance(gen, str) and gen else "—"
-
-
-def _apply_staged_files(
-    root: Path,
-    staged_files: dict[str, bytes],
-    options: RefreshOptions,
-) -> tuple[bool, bool, str, str | None]:
-    """Atomically apply staged files if content sha256 changed."""
-    current_manifest = read_inputs_manifest(root)
-    current_sha = cast(
-        str | None, current_manifest.get("manifest_sha256") if current_manifest else None
-    )
-    current_date = _current_manifest_date(current_manifest)
-
-    any_diff = any(
-        not (root / rel).is_file() or (root / rel).read_bytes() != raw
-        for rel, raw in staged_files.items()
-    )
-    if not any_diff and current_sha is not None:
-        return False, True, f"Nothing to update. Data from {current_date}", current_sha
-
-    for rel, raw in sorted(staged_files.items()):
-        target = root / rel
+def _validate_files(seg: dict[str, Any], files: dict[str, bytes], staging: Path) -> None:
+    if not files or not set(files) <= _allowed_paths(seg):
+        raise DataLakeError("invalid staged file membership")
+    seen: dict[str, set[str]] = {}
+    for rel, raw in files.items():
+        target = staging / rel
         target.parent.mkdir(parents=True, exist_ok=True)
-        tmp = target.with_name(f".{target.name}.tmp.{os.getpid()}")
-        tmp.write_bytes(raw)
-        os.replace(tmp, target)
-
-    new_manifest = write_inputs_manifest(
-        root,
-        registry=options.registry,
-        timeframes=options.timeframes,
-        as_of=options.as_of,
-    )
-    new_sha = cast(str | None, new_manifest.get("manifest_sha256"))
-    if current_sha is not None and new_sha == current_sha:
-        return False, True, f"Nothing to update. Data from {current_date}", current_sha
-    return True, False, "Applied", new_sha
-
-
-def _load_completed_cache(cache_marker: Path) -> dict[str, list[str]]:
-    if not cache_marker.is_file():
-        return {}
-    try:
-        loaded: object = json.loads(cache_marker.read_text(encoding="utf-8"))
-        return cast(dict[str, list[str]], loaded) if isinstance(loaded, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
-def _fetch_one_segment(
-    seg: dict[str, Any],
-    fetcher: SegmentFetcher | None,
-    options: RefreshOptions,
-    staging_dir: Path,
-    completed_cache: dict[str, list[str]],
-    staged_files: dict[str, bytes],
-) -> dict[str, Any]:
-    seg_id = str(seg["id"])
-    if seg_id in completed_cache:
-        for rel in completed_cache[seg_id]:
-            cached_file = staging_dir / rel
-            if cached_file.is_file():
-                staged_files[rel] = cached_file.read_bytes()
-        return {"id": seg_id, "obtained": True, "reason_code": "ok", "resumed": True}
-    if fetcher is None:
-        return {"id": seg_id, "obtained": False, "reason_code": "source_refused"}
-    res = _fetch_with_backoff(seg, fetcher, options)
-    if not res.obtained:
-        code = res.reason_code if res.reason_code in FAILURE_REASONS else "source_refused"
-        return {"id": seg_id, "obtained": False, "reason_code": code}
-    rel_list: list[str] = []
-    for rel, raw in (res.payload_files or {}).items():
-        staged_files[rel] = raw
-        out = staging_dir / rel
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_bytes(raw)
-        rel_list.append(rel)
-    completed_cache[seg_id] = rel_list
-    atomic_write_json(staging_dir / "completed.json", completed_cache)
-    return {"id": seg_id, "obtained": True, "reason_code": "ok"}
-
-
-def run_refresh(
-    root: Path,
-    fetcher: SegmentFetcher | None = None,
-    *,
-    options: RefreshOptions = RefreshOptions(),
-    on_progress: ProgressCallback | None = None,
-    check_cancelled: Callable[[], None] | None = None,
-) -> dict[str, Any]:
-    """Run global resumable refresh; apply atomically only when 100% of required segments succeed."""
-    resolved = root.resolve()
-    if is_offline_only():
-        report: dict[str, Any] = {
-            "status": "offline_disabled",
-            "applied": False,
-            "unchanged": False,
-            "message": "Offline mode enabled (MOEX_OFFLINE_ONLY=1); refresh is disabled.",
-            "segments": [],
-            "excluded_nature": [],
-            "excluded_no_data": [],
+        target.write_bytes(raw)
+        series = read_legacy_series(target)
+        if (
+            series.timeframe != seg["timeframe"]
+            or series.interval != (60 if seg["timeframe"] == "1h" else 24)
+            or series.secid not in (seg["near"], seg["far"])
+            or target.name != f"{series.secid}_{series.timeframe}.json"
+        ):
+            raise DataLakeError("invalid staged series identity")
+        seen[series.secid] = {
+            row["begin"]
+            for row in series.bars
+            if seg["window_from"] <= row["begin"][:10] <= seg["window_till"]
         }
-        atomic_write_json(report_path(resolved), report)
-        return report
+    common = seen.get(seg["near"], set()) & seen.get(seg["far"], set())
+    if len(common) < 2:
+        raise DataLakeError("incomplete pair coverage")
 
-    if on_progress:
-        on_progress({"stage": "checking", "percent": 5, "label": "Проверка обязательного набора…"})
+
+def _resume(seg: dict[str, Any], staging: Path, cache: dict[str, Any]) -> dict[str, bytes] | None:
+    value = cache.get(seg["id"])
+    if not isinstance(value, dict):
+        return None
+    records = cast(dict[str, str], value)
+    if not records or not set(records) <= _allowed_paths(seg):
+        return None
+    try:
+        files = {rel: (staging / rel).read_bytes() for rel in records}
+        if any(sha256_bytes(raw) != records[rel] for rel, raw in files.items()):
+            return None
+        _validate_files(seg, files, staging)
+        return files
+    except (OSError, ValueError):
+        return None
+
+
+def _fetch_segment(
+    seg: dict[str, Any],
+    fetcher: SegmentFetcher,
+    options: RefreshOptions,
+    staging: Path,
+    cache: dict[str, Any],
+    staged: dict[str, bytes],
+) -> dict[str, Any]:
+    files = _resume(seg, staging, cache)
+    resumed = files is not None
+    if files is None:
+        result = _fetch_with_backoff(seg, fetcher, options)
+        if not result.obtained:
+            code = result.reason_code if result.reason_code in FAILURE_REASONS else "invalid_data"
+            return {"id": seg["id"], "obtained": False, "reason_code": code}
+        files = result.payload_files or {}
+        try:
+            _validate_files(seg, files, staging)
+        except (ValueError, OSError):
+            return {"id": seg["id"], "obtained": False, "reason_code": "invalid_data"}
+        cache[seg["id"]] = {rel: sha256_bytes(raw) for rel, raw in files.items()}
+        atomic_write_json(staging / "completed.json", cache)
+    staged.update(files)
+    return {"id": seg["id"], "obtained": True, "reason_code": "ok", "resumed": resumed}
+
+
+def _prepare_staging(root: Path, plan: dict[str, Any]) -> tuple[Path, dict[str, Any]]:
+    baseline = {
+        p.relative_to(root).as_posix(): sha256_bytes(p.read_bytes())
+        for p in (root / "data/w1").rglob("*.json")
+    }
+    scope = sha256_bytes(
+        canonical_bytes(
+            {"version": 2, "plan": plan, "baseline": baseline, "date": date.today().isoformat()}
+        )
+    )
+    staging = root / STAGING_RELATIVE_PATH / scope
+    staging.mkdir(parents=True, exist_ok=True)
+    try:
+        cache = json.loads((staging / "completed.json").read_text())
+    except (OSError, ValueError):
+        cache = {}
+    return staging, cast(dict[str, Any], cache) if isinstance(cache, dict) else {}
+
+
+def _save_report(root: Path, report: dict[str, Any]) -> dict[str, Any]:
+    previous = read_last_refresh_report(root) or {}
+    report["checked_at"] = datetime.now(UTC).isoformat(timespec="seconds")
+    report["last_successful_check"] = (
+        report["checked_at"]
+        if report["status"] in {"applied", "unchanged"}
+        else previous.get("last_successful_check")
+    )
+    atomic_write_json(report_path(root), report)
+    return report
+
+
+def _run(
+    root: Path,
+    fetcher: SegmentFetcher,
+    options: RefreshOptions,
+    progress: ProgressCallback | None,
+    cancelled: Callable[[], None] | None,
+) -> dict[str, Any]:
+    if progress:
+        progress({"stage": "checking", "percent": 5, "label": "Проверка обязательного набора…"})
     plan = required_inputs(
-        resolved,
+        root,
         registry=options.registry,
         timeframes=options.timeframes,
         as_of=options.as_of,
         trading_days=options.trading_days,
     )
-    required = plan["required"]
-    staging_dir = resolved / STAGING_RELATIVE_PATH
-    staging_dir.mkdir(parents=True, exist_ok=True)
-    completed_cache = _load_completed_cache(staging_dir / "completed.json")
-    staged_files: dict[str, bytes] = {}
-    segment_reports: list[dict[str, Any]] = []
-    total = len(required)
-
-    for idx, seg in enumerate(required, start=1):
-        if check_cancelled:
-            check_cancelled()
-        if on_progress:
-            on_progress(
+    staging, cache = _prepare_staging(root, plan)
+    staged: dict[str, bytes] = {}
+    reports: list[dict[str, Any]] = []
+    total = len(plan["required"])
+    for idx, seg in enumerate(plan["required"], start=1):
+        if cancelled:
+            cancelled()
+        if progress:
+            progress(
                 {
                     "stage": "downloading",
-                    "percent": int(10 + 75 * idx / max(total, 1)),
+                    "percent": int(10 + 75 * (idx - 1) / max(total, 1)),
                     "current": idx,
                     "total": total,
-                    "label": f"Загрузка: {idx} из {total} ({seg['id']})",
+                    "label": f"Проверка и загрузка: {idx} из {total} ({seg['id']})",
                 }
             )
-        segment_reports.append(
-            _fetch_one_segment(seg, fetcher, options, staging_dir, completed_cache, staged_files)
-        )
-
-    failed = [s for s in segment_reports if not s["obtained"]]
-    if failed:
-        report = {
-            "status": "failed",
-            "applied": False,
-            "unchanged": False,
-            "message": "Not applied. Nothing changed",
-            "failed_count": len(failed),
-            "total_required": total,
-            "segments": segment_reports,
-            "excluded_nature": plan["excluded_nature"],
-            "excluded_no_data": plan["excluded_no_data"],
-        }
-        atomic_write_json(report_path(resolved), report)
-        return report
-
-    if on_progress:
-        on_progress({"stage": "applying", "percent": 92, "label": "Применение набора данных…"})
-    applied, unchanged, message, new_sha = _apply_staged_files(resolved, staged_files, options)
-    shutil.rmtree(staging_dir, ignore_errors=True)
-    report = {
-        "status": "unchanged" if unchanged else "applied",
-        "applied": applied,
-        "unchanged": unchanged,
-        "message": message,
-        "manifest_sha256": new_sha,
-        "staged_digest": _staged_files_digest(staged_files),
-        "total_required": total,
-        "segments": segment_reports,
+        reports.append(_fetch_segment(seg, fetcher, options, staging, cache, staged))
+    if cancelled:
+        cancelled()
+    failed = [s for s in reports if not s["obtained"]]
+    report: dict[str, Any] = {
+        "segments": reports,
         "excluded_nature": plan["excluded_nature"],
         "excluded_no_data": plan["excluded_no_data"],
+        "total_required": total,
     }
-    atomic_write_json(report_path(resolved), report)
-    if on_progress:
-        on_progress({"stage": "done", "percent": 100, "label": message})
-    return report
+    if failed:
+        return _save_report(
+            root,
+            {
+                **report,
+                "status": "failed",
+                "applied": False,
+                "unchanged": False,
+                "failed_count": len(failed),
+                "message": "Не удалось получить все обязательные данные. Сохранённые данные не изменены",
+            },
+        )
+    if progress:
+        progress(
+            {"stage": "applying", "percent": 92, "label": "Проверка и применение полного набора…"}
+        )
+    manifest_options = {
+        "registry": options.registry,
+        "timeframes": options.timeframes,
+        "as_of": options.as_of,
+        "trading_days": options.trading_days,
+    }
+    try:
+        applied, unchanged, message, digest = publish_inputs(
+            root, staged, manifest_options, cancelled
+        )
+    except (OSError, ValueError) as exc:
+        return _save_report(
+            root,
+            {
+                **report,
+                "status": "failed",
+                "applied": False,
+                "unchanged": False,
+                "reason_code": "seal_active" if str(exc) == "seal_active" else "publication_failed",
+                "message": "Не удалось применить полный набор. Сохранённые данные не изменены",
+            },
+        )
+    shutil.rmtree(root / STAGING_RELATIVE_PATH, ignore_errors=True)
+    return _save_report(
+        root,
+        {
+            **report,
+            "status": "unchanged" if unchanged else "applied",
+            "applied": applied,
+            "unchanged": unchanged,
+            "message": message,
+            "manifest_sha256": digest,
+        },
+    )
+
+
+def run_refresh(
+    root: Path,
+    fetcher: SegmentFetcher,
+    *,
+    options: RefreshOptions = RefreshOptions(),
+    on_progress: ProgressCallback | None = None,
+    check_cancelled: Callable[[], None] | None = None,
+) -> dict[str, Any]:
+    if not callable(fetcher):
+        raise TypeError("Refresh provider is not configured")
+    resolved = root.resolve()
+    if is_offline_only():
+        return _save_report(
+            resolved,
+            {
+                "status": "offline_disabled",
+                "applied": False,
+                "unchanged": False,
+                "message": "Обновление отключено: офлайн-режим",
+                "segments": [],
+                "excluded_nature": [],
+                "excluded_no_data": [],
+            },
+        )
+    with writer_lock(resolved / "data/analytics/refresh.lock"):
+        return _run(resolved, fetcher, options, on_progress, check_cancelled)

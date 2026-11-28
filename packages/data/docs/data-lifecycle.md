@@ -127,3 +127,31 @@ Monitoring is read-only; nothing deletes without an explicit, verified command.
   recovery catalog. Keep archives, receipts, plans, journals and catalogs
   together; a review date is not an expiry, and recovery archives for removed
   sources stay protected.
+
+### Explicit global refresh publication
+
+The global refresh provider is mandatory and is connected to the existing ISS candle
+pagination at the web route. Network access is user-triggered only; offline mode
+short-circuits before retrieval. Historical windows are intersected with the known
+instrument lifetime, not excluded merely because the contract has expired today.
+An empty response is uncertain/missing required history, not `not_applicable`.
+
+Downloads are validated in isolated staging. Resume markers bind the current plan,
+serving input hashes and check date to hashes of actual staged files. Existing valid
+coverage is reused; extensions use the observed-session overlap helper. Shared legs
+are requested over their union of required windows once per refresh.
+
+Global publication constructs a complete replacement `data/w1` directory containing
+candles, retained reference inputs and `inputs-manifest.json`. Linux `RENAME_EXCHANGE`
+and macOS `RENAME_SWAP` switch the entire directory in one operation. Unsupported
+platforms/filesystems fail closed; there is no per-file fallback. HTTP read/proof
+requests hold a shared advisory lock on the repository directory; publication takes
+its exclusive counterpart, so a multi-leg request cannot straddle the switch.
+CLI consumers performing multi-file reads concurrently with publication must use
+`dataset_lock(root)` as well. Active H1 seals are never rewritten by global refresh.
+
+`manifest_path` prefers the co-published `data/w1/inputs-manifest.json` and falls back
+to the pre-publication `data/inputs-manifest.json` for existing workspaces. Consumers
+must use the manifest reader, not hard-code the legacy path. Attempt reports record
+check time separately from candle coverage and do not mutate dataset version markers
+on an idempotent check. One missing required segment blocks the entire apply.

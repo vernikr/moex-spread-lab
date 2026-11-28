@@ -115,14 +115,14 @@ def _payload_rows(payload: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
-def _payload_watermark(payload: dict[str, Any] | None) -> date | None:
+def payload_watermark(payload: dict[str, Any] | None) -> date | None:
     if not payload:
         return None
     dates = [timestamp_date(row.get("begin")) for row in _payload_rows(payload)]
     return max((item for item in dates if item is not None), default=None)
 
 
-def _overlap_start(payload: dict[str, Any] | None, watermark: date, overlap_sessions: int) -> date:
+def overlap_start(payload: dict[str, Any] | None, watermark: date, overlap_sessions: int) -> date:
     """Return the Nth preceding observed session date, not a weekday heuristic."""
     if payload:
         sessions = sorted(
@@ -156,7 +156,7 @@ def _target_path(output_dir: Path, target: RefreshTarget) -> Path:
 def _resolve_target_watermark(
     store: ParquetBarStore, legacy_path: Path, payload: dict[str, Any] | None
 ) -> date | None:
-    watermark = _payload_watermark(payload)
+    watermark = payload_watermark(payload)
     try:
         record = store.record_for_legacy_path(legacy_path)
     except DataLakeError:
@@ -180,7 +180,7 @@ def _resolve_requested_from(
     if cfg.full_refresh:
         requested_from = cfg.initial_from or existing_from
     elif watermark is not None:
-        requested_from = _overlap_start(payload, watermark, cfg.overlap_sessions)
+        requested_from = overlap_start(payload, watermark, cfg.overlap_sessions)
     else:
         requested_from = cfg.initial_from
     if requested_from is None:

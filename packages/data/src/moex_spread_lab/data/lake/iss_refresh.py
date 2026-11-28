@@ -1,0 +1,188 @@
+"""Live ISS adapter for explicit global refresh, without writes to serving paths."""
+
+from __future__ import annotations
+
+import json
+import urllib.request
+from collections.abc import Callable
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+from ..iss.iss_candles import fetch_candle_series
+from ..iss.iss_http import IssIntakeError
+from .bar_types import DataLakeError, SealedH1Reader
+from .inputs_manifest import resolve_candle_source
+from .legacy_series import read_legacy_series
+from .refresh_merge import overlap_start, payload_watermark
+from .refresh_orchestrator import (
+    RefreshOptions,
+    SegmentFetcher,
+    SegmentFetchResult,
+    is_offline_only,
+    required_inputs,
+)
+
+
+def _bounds(plan: dict[str, Any]) -> dict[tuple[str, str], tuple[str, str]]:
+    result: dict[tuple[str, str], tuple[str, str]] = {}
+    for seg in plan["required"]:
+        for leg in ("near", "far"):
+            key = (seg[leg], seg["timeframe"])
+            start, end = result.get(key, (seg["window_from"], seg["window_till"]))
+            result[key] = min(start, seg["window_from"]), max(end, seg["window_till"])
+    return result
+
+
+def _load_existing(
+    root: Path, secid: str, tf: str
+) -> tuple[str, bytes | None, dict[str, Any] | None]:
+    path = resolve_candle_source(root, secid, tf)
+    rel = path.relative_to(root).as_posix() if path else f"data/w1/candles/{secid}_{tf}.json"
+    if path is None:
+        return rel, None, None
+    try:
+        series = read_legacy_series(path)
+        if series.secid != secid or series.timeframe != tf:
+            raise DataLakeError("invalid existing series identity")
+        raw = path.read_bytes()
+        return rel, raw, json.loads(raw)
+    except (OSError, ValueError):
+        return rel, None, None
+
+
+def _covers(payload: dict[str, Any] | None, start: str, end: str) -> bool:
+    if not payload:
+        return False
+    rows = payload["rows"]
+    if len(rows) < 2:
+        return False
+    lower = str(payload.get("from") or rows[0]["begin"][:10])[:10]
+    upper = str(payload.get("till") or rows[-1]["begin"][:10])[:10]
+    return lower <= start <= end <= upper and any(start <= r["begin"][:10] <= end for r in rows)
+
+
+def _merge(
+    existing: dict[str, Any] | None, fetched: dict[str, Any], start: str, end: str
+) -> dict[str, Any]:
+    old_rows = {r["begin"]: r for r in existing["rows"]} if existing else {}
+    for row in fetched["rows"]:
+        previous = old_rows.get(row["begin"])
+        prices = ("open", "high", "low", "close", "volume", "value", "end")
+        if previous is None or any(row.get(k) != previous.get(k) for k in prices):
+            old_rows[row["begin"]] = row
+    rows = [old_rows[k] for k in sorted(old_rows)]
+    base = existing or fetched
+    return {
+        **base,
+        "from": min(str(base.get("from") or start), start),
+        "till": max(str(base.get("till") or end), end),
+        "rows": rows,
+        "row_count": len(rows),
+        "coverage_status": "available",
+    }
+
+
+def _failure(exc: IssIntakeError) -> str:
+    text = str(exc).lower()
+    if "404" in text:
+        return "not_exists"
+    if any(code in text for code in ("401", "403")):
+        return "source_refused"
+    if any(word in text for word in ("request failed", "429", "500", "502", "503", "504")):
+        return "retryable"
+    return "invalid_data"
+
+
+_DEFAULT_OPTIONS = RefreshOptions()
+
+
+class IssRefreshFetcher:
+    def __init__(
+        self,
+        root: Path,
+        options: RefreshOptions,
+        opener: Callable[..., Any] | None,
+        check_cancelled: Callable[[], None] | None,
+    ):
+        self.root = root.resolve()
+        self.opener = opener or urllib.request.urlopen
+        self.check_cancelled = check_cancelled or (lambda: None)
+        plan = required_inputs(
+            self.root,
+            registry=options.registry,
+            timeframes=options.timeframes,
+            as_of=options.as_of,
+            trading_days=options.trading_days,
+        )
+        self.bounds = _bounds(plan)
+        self.completed: dict[tuple[str, str], tuple[str, bytes]] = {}
+
+    def _request(
+        self, secid: str, tf: str, start: str, end: str, payload: dict[str, Any] | None
+    ) -> dict[str, Any] | str:
+        from_date = start
+        watermark = payload_watermark(payload)
+        if payload and watermark and str(payload.get("from") or "9999") <= start:
+            from_date = max(start, overlap_start(payload, watermark, 5).isoformat())
+        if is_offline_only():
+            return "source_refused"
+        try:
+            fetched = fetch_candle_series(
+                secid=secid,
+                interval=60 if tf == "1h" else 24,
+                from_date=from_date,
+                till_date=end,
+                retries=0,
+                timeout=20,
+                delay_seconds=0.1,
+                opener=self.opener,
+            )
+        except IssIntakeError as exc:
+            return _failure(exc)
+        self.check_cancelled()
+        return fetched if fetched["rows"] else "empty_response"
+
+    def _fetch_leg(self, secid: str, tf: str, start: str, end: str) -> tuple[str, bytes] | str:
+        self.check_cancelled()
+        rel, original, payload = _load_existing(self.root, secid, tf)
+        if original and _covers(payload, start, end):
+            return rel, original
+        if tf == "1h" and SealedH1Reader(self.root).payload() is not None:
+            return "seal_active"
+        if not start or not end or start > end:
+            return "invalid_window"
+        fetched = self._request(secid, tf, start, end, payload)
+        if isinstance(fetched, str):
+            return fetched
+        merged = _merge(payload, fetched, start, end)
+        if payload and merged["rows"] == payload["rows"] and original:
+            return rel, original
+        return rel, (
+            json.dumps(merged, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
+        ).encode()
+
+    def __call__(self, seg: dict[str, Any]) -> SegmentFetchResult:
+        files: dict[str, bytes] = {}
+        for leg in ("near", "far"):
+            secid, tf = seg[leg], seg["timeframe"]
+            key = (secid, tf)
+            if key not in self.completed:
+                start, end = self.bounds.get(key, (seg["window_from"], seg["window_till"]))
+                result = self._fetch_leg(secid, tf, start, min(end, date.today().isoformat()))
+                if isinstance(result, str):
+                    return SegmentFetchResult(False, result)
+                self.completed[key] = result
+            rel, raw = self.completed[key]
+            files[rel] = raw
+        return SegmentFetchResult(True, payload_files=files)
+
+
+def make_iss_fetcher(
+    root: Path,
+    *,
+    options: RefreshOptions = _DEFAULT_OPTIONS,
+    opener: Callable[..., Any] | None = None,
+    check_cancelled: Callable[[], None] | None = None,
+) -> SegmentFetcher:
+    return IssRefreshFetcher(root, options, opener, check_cancelled)

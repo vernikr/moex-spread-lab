@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from datetime import date
 from pathlib import Path
 from typing import Any, cast
 
@@ -19,7 +20,9 @@ VALID_STATUSES = frozenset({"complete", "partial", "absent", "not_applicable"})
 
 
 def manifest_path(root: Path) -> Path:
-    return root.resolve() / MANIFEST_RELATIVE_PATH
+    resolved = root.resolve()
+    generation = resolved / "data/w1/inputs-manifest.json"
+    return generation if generation.is_file() else resolved / MANIFEST_RELATIVE_PATH
 
 
 def load_contracts(root: Path) -> dict[str, dict[str, Any]]:
@@ -45,6 +48,19 @@ def load_contracts(root: Path) -> dict[str, dict[str, Any]]:
     return instruments
 
 
+def pair_window(
+    pair: dict[str, str], instruments: dict[str, dict[str, Any]], as_of: str | None
+) -> tuple[str, str, str | None]:
+    start, end = _universe.HISTORY_WINDOWS.get(pair["pair_id"], ("", ""))
+    expiries = [str(instruments.get(pair[leg], {}).get("expiry") or "") for leg in ("near", "far")]
+    starts = [
+        str(instruments.get(pair[leg], {}).get("start_date") or "") for leg in ("near", "far")
+    ]
+    start = max([start, *starts])
+    ends = [value for value in (end, *expiries, as_of or date.today().isoformat()) if value]
+    return start, min(ends) if ends else "", min(filter(None, expiries), default=None)
+
+
 def classify_segment(
     expiry: str | None,
     window_from: str,
@@ -52,7 +68,9 @@ def classify_segment(
     *,
     trading_days: set[str] | None = None,
 ) -> str:
-    """Classify a segment as applicable or not_applicable (Class A expired / Class B non-trading)."""
+    """Expiry only excludes windows entirely after the instrument's trading life."""
+    if window_from and window_till and window_from > window_till:
+        return "not_applicable"
     if expiry and window_from and expiry < window_from:
         return "not_applicable"
     if trading_days is not None and not any(
@@ -62,7 +80,7 @@ def classify_segment(
     return "applicable"
 
 
-def _resolve_leg_path(root: Path, secid: str, timeframe: str) -> Path | None:
+def resolve_candle_source(root: Path, secid: str, timeframe: str) -> Path | None:
     if timeframe == "1h":
         path, _ = resolve_h1_source(root, secid)
         return path
@@ -125,12 +143,13 @@ def _pair_tf_entry(
     trading_days: set[str] | None = None,
 ) -> dict[str, Any]:
     pair_id, near, far = pair["pair_id"], pair["near"], pair["far"]
-    expiry = cast(str | None, instruments.get(far, {}).get("expiry"))
-    win_from, win_till = _universe.HISTORY_WINDOWS.get(pair_id, ("", ""))
-    eff_from = as_of or win_from
+    win_from, win_till, expiry = pair_window(pair, instruments, as_of)
+    eff_from = win_from
+    if classify_segment(expiry, win_from, win_till, trading_days=trading_days) == "not_applicable":
+        return _missing_pair_entry(pair, timeframe, expiry, "not_applicable", "not_applicable")
     try:
-        near_path = _resolve_leg_path(root, near, timeframe)
-        far_path = _resolve_leg_path(root, far, timeframe)
+        near_path = resolve_candle_source(root, near, timeframe)
+        far_path = resolve_candle_source(root, far, timeframe)
     except DataLakeError:
         return _missing_pair_entry(pair, timeframe, expiry, "absent", "seal_mismatch")
     if near_path is None or far_path is None:

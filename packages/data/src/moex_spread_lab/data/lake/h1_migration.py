@@ -15,7 +15,7 @@ from .legacy_series import read_legacy_series as _read_legacy_series
 from .parquet_store import ParquetBarStore
 
 SCHEMA = "h1-source-plan.v1"
-GROUPS = ("candles", "candles-screen")
+GROUPS = ("candles", "candles-screen", "candles/1h")
 
 
 def _source_files(root: Path) -> Iterator[tuple[str, Path]]:
@@ -66,7 +66,7 @@ def build_h1_plan(root: Path) -> dict[str, Any]:
     for entry in files:
         by_secid.setdefault(entry["secid"], {})[entry["source_group"]] = entry["legacy_path"]
     selection: dict[str, str | None] = {
-        secid: paths.get("candles-screen", paths.get("candles"))
+        secid: paths.get("candles-screen", paths.get("candles", paths.get("candles/1h")))
         for secid, paths in sorted(by_secid.items())
     }
     content: dict[str, Any] = {"files": files, "screen_selection": selection}

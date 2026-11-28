@@ -150,7 +150,7 @@ class ProofFunding:
         cutoff = through[:10] if through is not None else None
         try:
             if not funding_files[0].is_file():
-                raise W0Error(f"Нет локальных данных SWAPRATE: {funding_files[0].name}.")
+                raise W0Error("Нет локальных данных SWAPRATE.")
             if not positive_days:
                 raise W0Error("Нет общих дней с положительным объёмом обеих ног.")
             book = self.timeline(pair)
@@ -171,8 +171,8 @@ class ProofFunding:
                     f"Нет расчётной цены одной из ног за {absent[0]}. Среднее заменяет только ставку, не цену."
                 )
             book.require(settles, through=cutoff)
-        except (ValueError, OSError, KeyError, TypeError) as exc:
-            reasons["funding_only"] = str(exc)
+        except (ValueError, OSError, KeyError, TypeError):
+            reasons["funding_only"] = "Нет локальных данных для расчёта фондирования."
 
     def statuses(
         self,

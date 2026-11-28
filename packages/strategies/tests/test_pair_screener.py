@@ -496,3 +496,68 @@ def test_catalog_missing_h1_reports_diagnostics_without_filenames(tmp_path: Path
     assert diag_d1 is not None
     assert diag_d1["code"] == "no_local_file"
     assert diag_d1["timeframe"] == "1d"
+
+
+def test_pair_and_calendar_consumers_agree_across_h1_locations(tmp_path: Path) -> None:
+    from moex_spread_lab.data.lake.market_store import MarketDataStore
+    from moex_spread_lab.strategies.calendar.h1_candles import read_h1_candles
+
+    pair = PAIRS[0]
+    secid = pair["near"]
+    for rel_dir in ("data/w1/candles-screen", "data/w1/candles", "data/w1/candles/1h"):
+        case_root = tmp_path / rel_dir.replace("/", "_")
+        target = case_root / rel_dir / f"{secid}_1h.json"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(
+            json.dumps(
+                {
+                    "schema_version": "iss-candles.v1",
+                    "secid": secid,
+                    "interval": 60,
+                    "rows": [
+                        {
+                            "begin": "2026-06-01 10:00:00",
+                            "open": 100.0,
+                            "close": 101.0,
+                            "volume": 200,
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        inputs = ScreenerInputs(case_root)
+        assert inputs.candles(pair["pair_id"], secid, "1h") == target.resolve()
+        store = MarketDataStore(case_root)
+        loaded, err = read_h1_candles(case_root, store, secid, {}, set(), allow_fetch=False)
+        assert err is None
+        assert loaded is not None
+
+
+def test_catalog_diagnostics_codes_conform_to_web_enum(tmp_path: Path) -> None:
+    from moex_spread_lab.strategies.pair_screener.catalog import catalog
+
+    allowed_codes = {
+        "no_local_file",
+        "h1_outside_known_paths",
+        "seal_mismatch",
+        "intraday_not_supported",
+        "thin_leg",
+        "few_observations",
+        "unknown",
+    }
+    pair = PAIRS[0]
+    # Corrupt seal without activation marker -> seal_mismatch
+    seal_path = tmp_path / "data-lake/h1-seal.json"
+    seal_path.parent.mkdir(parents=True, exist_ok=True)
+    seal_path.write_text("{}", encoding="utf-8")
+
+    inputs = ScreenerInputs(tmp_path)
+    cat = catalog(inputs, registry=(pair,), timeframe="1h")
+    entry = cat["pairs"][0]
+    diag = entry["data_diagnostics"]
+    assert diag is not None
+    assert diag["code"] == "seal_mismatch"
+    assert diag["code"] in allowed_codes
+    for reason in entry["data_reasons"].values():
+        assert ".json" not in reason

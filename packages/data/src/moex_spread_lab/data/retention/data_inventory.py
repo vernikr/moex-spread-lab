@@ -55,6 +55,13 @@ _EXACT_POLICIES: dict[str, _Policy] = {
 
 _PREFIX_POLICIES: tuple[_Policy, ...] = (
     _Policy(
+        "w1/candles/1h",
+        "active_input",
+        "keep",
+        ("pair screen", "hourly calendar proof"),
+        "Officially supported H1 candle location resolved by resolve_h1_source.",
+    ),
+    _Policy(
         "w1/candles-screen",
         "active_input",
         "keep",

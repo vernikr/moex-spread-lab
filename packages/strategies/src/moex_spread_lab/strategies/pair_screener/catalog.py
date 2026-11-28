@@ -16,6 +16,7 @@ from moex_spread_lab.core.settings import INITIAL_CAPITAL, MIN_DAILY_VOLUME
 from moex_spread_lab.core.timeframes import DEFAULT_TIMEFRAME, TimeframeSpec, get_timeframe
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.data import universe as _catalog
+from moex_spread_lab.data.lake.bar_types import DataLakeError
 from moex_spread_lab.strategies.registry import builtin_pair_strategies
 
 from ..funding_carry.study import fetch_history
@@ -124,7 +125,7 @@ def _pair_bar_stats(
             inputs.bars(pair_id, far, timeframe, columns=("begin", "close", "volume")),
             through,
         )
-    except W0Error:
+    except (W0Error, DataLakeError):
         return None, None, 0, set(), None
     common_ts = near_sum["timestamps"] & far_sum["timestamps"]
     history_from, history_to, obs = (
@@ -139,6 +140,16 @@ def _pair_bar_stats(
         pos_days,
         (None if best is None else {near: best["near"], far: best["far"]}),
     )
+
+
+def _probe_price_files(inputs: ScreenerInputs, price_files: FileSet) -> tuple[bool, Path | None]:
+    for path in price_files:
+        try:
+            if not inputs.bar_store.source_available(path):
+                return False, path
+        except DataLakeError:
+            return True, None
+    return False, None
 
 
 def _resolve_proof_availability(
@@ -165,16 +176,15 @@ def _resolve_proof_availability(
             else funding.statuses(pair, days, price_files, funding_files, through=through)
         )
     else:
-        missing_price = next(
-            (path for path in price_files if not inputs.bar_store.source_available(path)),
-            None,
-        )
+        seal_error, missing_price = _probe_price_files(inputs, price_files)
         proof_available = {
-            "mean_reversion": missing_price is None and obs >= 2,
+            "mean_reversion": not seal_error and missing_price is None and obs >= 2,
             "funding_only": False,
         }
         reasons = {}
-        if missing_price is not None:
+        if seal_error:
+            reasons["mean_reversion"] = "Локальные данные устарели: требуется обновление кэша."
+        elif missing_price is not None:
             reasons["mean_reversion"] = (
                 f"{spec.label}: нет локальных данных для выбранного интервала."
             )
@@ -222,7 +232,11 @@ def _diagnostic_code(
     tradable: bool,
     has_volumes: bool,
     obs: int,
+    *,
+    seal_error: bool = False,
 ) -> str:
+    if seal_error:
+        return "seal_mismatch"
     if has_volumes and not tradable:
         return "thin_leg"
     if not spec.supports_pair_proof and not spec.supports_funding_strategy:
@@ -246,11 +260,18 @@ def _build_data_diagnostics(
     if any(available.values()):
         return None
     h_from, h_to, obs, tradable, has_volumes = stats
-    missing_paths = [p for p in price_files if not inputs.bar_store.source_available(p)]
+    seal_error = False
+    missing_paths: list[Path] = []
+    for path in price_files:
+        try:
+            if not inputs.bar_store.source_available(path):
+                missing_paths.append(path)
+        except DataLakeError:
+            seal_error = True
     secid = (
         pair["far"] if len(price_files) > 1 and price_files[1] in missing_paths else pair["near"]
     )
-    code = _diagnostic_code(spec, missing_paths, tradable, has_volumes, obs)
+    code = _diagnostic_code(spec, missing_paths, tradable, has_volumes, obs, seal_error=seal_error)
     cached_from, cached_till = h_from, h_to
     if spec.id != "1d" and cached_till is None:
         d_from, d_to, _, _, _ = _pair_bar_stats(
@@ -269,6 +290,7 @@ def _build_data_diagnostics(
         "secid": secid,
         "timeframe": spec.id,
         "expected_paths": _relative_paths(inputs.root, missing_paths or price_files[:2]),
+        "found_at": None,
         "cached_from": cached_from,
         "cached_till": cached_till,
         "action": action,
@@ -289,12 +311,20 @@ def _catalog_pair_entry(
     h_from, h_to, obs, pos_days, volumes = _pair_bar_stats(
         inputs, pair_id, near, far, timeframe, through=through
     )
-    price_files = (
-        inputs.candles(pair_id, near, timeframe),
-        inputs.candles(pair_id, far, timeframe),
-        inputs.benchmark,
-        inputs.contracts,
-    )
+    try:
+        price_files = (
+            inputs.candles(pair_id, near, timeframe),
+            inputs.candles(pair_id, far, timeframe),
+            inputs.benchmark,
+            inputs.contracts,
+        )
+    except DataLakeError:
+        price_files = (
+            inputs.root / "data/w1/candles" / f"{near}_{spec.file_suffix}.json",
+            inputs.root / "data/w1/candles" / f"{far}_{spec.file_suffix}.json",
+            inputs.benchmark,
+            inputs.contracts,
+        )
     start, end = HISTORY_WINDOWS[pair_id]
     funding_files = (
         inputs.history_cache(pair_id) / f"{near}-{start}-{end}-0.json",

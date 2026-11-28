@@ -29,6 +29,8 @@ The proof workbench supersedes the S2 pair table at `/`: library-based auto-tuni
 
 ## Implementation decisions (2026-11-26 – 2026-11-28)
 
+- **Single H1 source resolver and `data/w1/candles/1h/` support (#380).** `resolve_h1_source(root, secid)` in `packages/data/src/moex_spread_lab/data/lake/bar_types.py` is the single offline H1 path resolver shared by the pair screener, calendar H1 windows, H1 seal, and intake. Priority is activated H1 seal (`plan.screen_selection`) → `data/w1/candles-screen/{secid}_1h.json` → `data/w1/candles/{secid}_1h.json` → `data/w1/candles/1h/{secid}_1h.json`. `data/w1/candles/1h/` is officially supported and accounted for in `h1_migration` and `data_inventory`. `DataLakeError` from seal desynchronisation is surfaced as `seal_mismatch`, never masked as `no_local_file`.
+
 - **Test-fixture ownership (#369).** Strategy-only helpers live with strategy tests; shared synthetic workspace builders live under root `tests/` and are imported by proof and browser fixtures rather than by importing test modules. No production or data contract changed.
 
 - **Remote workspace ownership (#362).** Workstation bridge and isolated benchmark tooling live in `packages/remote`, depend on `core`, and retain the `moex_spread_lab.remote` import path. The root application retains the CLI composition and namespace initializer.

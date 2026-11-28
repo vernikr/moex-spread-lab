@@ -23,6 +23,8 @@ from .contracts import (
 _CANDLE_KEYS = "begin open close volume"
 _SOURCE_KEYS = "secid path sha256 rows"
 _DOWNLOAD_KEYS = "schema_version secid interval rows"
+_ISS_CANDLE_PAGE_SIZE = 500
+_ISS_MAX_PAGES = 50
 
 
 def candle_timestamp(value: Any) -> str | None:
@@ -54,7 +56,7 @@ def asof_before(
 
 
 def _parse_candle_rows(
-    raw_rows: list[dict[str, Any]], *, non_negative_vol: bool = False
+    raw_rows: list[dict[str, Any]], *, non_negative_vol: bool = True
 ) -> dict[str, dict[str, Any]]:
     rows: dict[str, dict[str, Any]] = {}
     for a in raw_rows:
@@ -105,24 +107,44 @@ def _read_local_h1_fallback(
         return None
 
 
-def _download_h1_candles(target: Path, secid: str) -> tuple[dict[str, Any] | None, str | None]:
-    e = f"https://iss.moex.com/iss/engines/futures/markets/forts/securities/{secid}/candles.json?interval=60&from=2026-06-01&iss.meta=off"
+def _fetch_iss_h1_pages(secid: str, from_date: str | None = None) -> list[dict[str, Any]] | None:
+    base = (
+        f"https://iss.moex.com/iss/engines/futures/markets/forts/securities/{secid}"
+        "/candles.json?interval=60&iss.meta=off"
+    )
+    if from_date:
+        base = f"{base}&from={from_date}"
+    raw_rows: list[dict[str, Any]] = []
+    start = 0
+    for _ in range(_ISS_MAX_PAGES):
+        with urllib.request.urlopen(f"{base}&start={start}", timeout=5) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        candles = payload.get("candles", {})
+        cols, data = candles.get("columns", []), candles.get("data", [])
+        if not cols or not data:
+            return raw_rows or None
+        raw_rows.extend(dict(zip(cols, item, strict=False)) for item in data)
+        if len(data) < _ISS_CANDLE_PAGE_SIZE:
+            return raw_rows
+        start += len(data)
+    return None
+
+
+def _download_h1_candles(
+    target: Path, secid: str, *, from_date: str | None = None
+) -> tuple[dict[str, Any] | None, str | None]:
     try:
-        with urllib.request.urlopen(e, timeout=5) as f:
-            g = json.loads(f.read().decode("utf-8"))
-        a = g.get("candles", {})
-        b, c = a.get("columns", []), a.get("data", [])
-        if not b or not c:
+        raw_rows = _fetch_iss_h1_pages(secid, from_date=from_date)
+        if not raw_rows:
             return None, "no_local_h1_file"
-        raw_rows = [dict(zip(b, a, strict=False)) for a in c]
+        rows = _parse_candle_rows(raw_rows, non_negative_vol=True)
+        if not rows:
+            return None, "no_valid_h1_rows"
         target.parent.mkdir(parents=True, exist_ok=True)
         d = json.dumps(
             row_dict(_DOWNLOAD_KEYS, ("iss-candles.v1", secid, 60, raw_rows)), ensure_ascii=False
         ).encode("utf-8")
         target.write_bytes(d)
-        rows = _parse_candle_rows(raw_rows)
-        if not rows:
-            return None, "no_valid_h1_rows"
         return _h1_source(secid, str(target), hashlib.sha256(d).hexdigest(), rows)
     except (OSError, ValueError, TypeError, AttributeError):
         return None, "no_local_h1_file"

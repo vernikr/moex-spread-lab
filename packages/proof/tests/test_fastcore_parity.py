@@ -102,3 +102,34 @@ def test_calendar_convergence_matches_python_fallback():
         )
     )
     assert result, "fixture should exercise at least one convergence trade"
+
+
+def test_calendar_scans_match_python_fallback_open_at_end_and_final_row_entry():
+    rows = [
+        {**row, "days_to_near_expiry": 20 - index, "dev_pp": 0.1}
+        for index, row in enumerate(_calendar_rows()[:5])
+    ]
+    rows[-2]["dev_pp"] = 3.5
+    rows[-2]["spread"] = 900.0
+    for close_flag in (False, True):
+        conv_res = _compare_native_to_fallback(
+            lambda flag=close_flag: convergence_trades(
+                rows, threshold=1.0, delay=1, fill="open", exit_days=2, close_at_end=flag
+            )
+        )
+        z_res = _compare_native_to_fallback(
+            lambda flag=close_flag: zscore_trades(
+                rows,
+                delay=1,
+                fill="open",
+                entry_z=1.0,
+                exit_z=0.1,
+                window=2,
+                max_hold_days=30,
+                close_before=2,
+                skip_dividend_windows=False,
+                close_at_end=flag,
+            )
+        )
+        assert bool(conv_res) is close_flag
+        assert bool(z_res) is close_flag

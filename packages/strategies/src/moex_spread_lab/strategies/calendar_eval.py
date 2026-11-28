@@ -253,6 +253,8 @@ def trade_costs(
 def _benchmark_price_at(
     benchmark: dict[str, float], dates: list[str], observation: str | dict[str, Any]
 ) -> float:
+    if not dates:
+        raise W0Error("Отсутствует история бенчмарка LQDT.")
     a = observation.get("benchmark_mark_date") if isinstance(observation, dict) else None
     b = observation.get("date") if isinstance(observation, dict) else observation
     c = str(a or b)[:10]
@@ -261,7 +263,9 @@ def _benchmark_price_at(
         if a is not None or "T" not in str(b)
         else bisect_left(dates, c) - 1
     )
-    return benchmark[dates[max(0, d)]]
+    if d < 0:
+        raise W0Error("Нет отметки LQDT на дату наблюдения.")
+    return benchmark[dates[d]]
 
 
 def _account_single_trade(

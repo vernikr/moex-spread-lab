@@ -48,20 +48,6 @@ def implied_ruonia_deviation_pp(
     return (a - ruonia_rate) * 100
 
 
-def _terminal_mark(
-    rows: list[dict[str, Any]],
-    entry: dict[str, Any],
-    position: int,
-    fill: str,
-    close_at_end: bool,
-    signal_row: dict[str, Any],
-) -> dict[str, Any]:
-    a = "dev_pp", signal_row, float(signal_row["dev_pp"])
-    if close_at_end and entry is not rows[-1]:
-        return make_calendar_trade(entry, rows[-1], position, fill, "end_of_window", a)
-    return {"entry": entry, "exit": rows[-1], "direction": position, "signal": a}
-
-
 def _convergence_trades_py(
     rows: list[dict[str, Any]],
     *,
@@ -107,8 +93,17 @@ def _convergence_trades_py(
             position = -1 if float(b["dev_pp"]) > 0 else 1
             entry = a
             signal_row = b
-    if position and entry is not None and signal_row is not None:
-        trades.append(_terminal_mark(rows, entry, position, fill, close_at_end, signal_row))
+    if position and entry is not None and signal_row is not None and close_at_end:
+        trades.append(
+            make_calendar_trade(
+                entry,
+                rows[-1],
+                position,
+                fill,
+                "end_of_window",
+                ("dev_pp", signal_row, float(signal_row["dev_pp"])),
+            )
+        )
     return trades
 
 

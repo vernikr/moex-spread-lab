@@ -186,16 +186,11 @@ def _zscore_scan_py(
     for index, row in enumerate(rows):
         _try_exit_zscore_py(st, index, row)
         _try_enter_zscore_py(st, index, row)
-    if st.position and st.entry is not None:
+    if st.position and st.entry is not None and cfg.close_at_end:
         a = "z", rows[st.signal_index], z[st.signal_index]
-        if cfg.close_at_end and st.entry is not rows[-1]:
-            st.trades.append(
-                make_calendar_trade(st.entry, rows[-1], st.position, cfg.fill, "end_of_window", a)
-            )
-        else:
-            st.trades.append(
-                {"entry": st.entry, "exit": rows[-1], "direction": st.position, "signal": a}
-            )
+        st.trades.append(
+            make_calendar_trade(st.entry, rows[-1], st.position, cfg.fill, "end_of_window", a)
+        )
     return st.trades
 
 
@@ -281,6 +276,26 @@ def zscore_trades(
     return _zscore_scan_py(rows, z, cfg)
 
 
+def _zscore_band_levels(
+    sample: list[float],
+    window: int,
+    entry_z: float,
+    point_value: float,
+    far_quote: float,
+) -> tuple[float | None, float | None, float | None, float | None]:
+    if len(sample) != window:
+        return None, None, None, None
+    mean_rub, std_rub = statistics.mean(sample), statistics.stdev(sample)
+    if std_rub <= 0:
+        return None, None, None, None
+    band = entry_z * std_rub
+    buy = (mean_rub - band) / point_value
+    sell = (mean_rub + band) / point_value
+    if not far_quote:
+        return buy, sell, None, None
+    return buy, sell, buy / far_quote * 100, sell / far_quote * 100
+
+
 def compute_calendar_zscore_entry_bands(
     series: list[dict[str, Any]],
     params: Mapping[str, Any],
@@ -289,9 +304,13 @@ def compute_calendar_zscore_entry_bands(
     far_point_value_rub: float = 1.0,
 ) -> list[EntryBandPoint]:
     del far_point_value_rub
+    if bool(params.get("skip_dividend_windows", True)) and any(
+        bool(r.get("dividend_in_window")) for r in series
+    ):
+        return [EntryBandPoint(date=str(r.get("date", ""))) for r in series]
     window = int(params["window"])
     entry_z = float(params["entry_z"])
-    n = fill == "reference_same_bar"
+    same_bar = fill == "reference_same_bar"
     history: list[float] = []
     points: list[EntryBandPoint] = []
     for row in series:
@@ -299,20 +318,18 @@ def compute_calendar_zscore_entry_bands(
         if not row.get("volume_eligible", True):
             points.append(EntryBandPoint(date=f))
             continue
+        if not row.get("signal_eligible", True):
+            history.clear()
+            points.append(EntryBandPoint(date=f))
+            continue
         a = float(row.get("point_value_rub", 1.0))
         g = float(row["spread"]) * a
-        b = [*history, g][-window:] if n else history[-window:]
-        c = d = h = i = None
-        if len(b) == window:
-            j, k = statistics.mean(b), statistics.stdev(b)
-            if k > 0:
-                m = entry_z * k
-                c = (j - m) / a
-                d = (j + m) / a
-                e = float(row["far"])
-                if e:
-                    h = c / e * 100
-                    i = d / e * 100
+        if same_bar and not row.get("entry_eligible", True):
+            history.append(g)
+            points.append(EntryBandPoint(date=f))
+            continue
+        sample = [*history, g][-window:] if same_bar else history[-window:]
+        c, d, h, i = _zscore_band_levels(sample, window, entry_z, a, float(row["far"]))
         history.append(g)
         points.append(
             EntryBandPoint(date=f, buy_level=c, sell_level=d, buy_level_rel=h, sell_level_rel=i)

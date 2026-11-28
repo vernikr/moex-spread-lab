@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from bisect import bisect_left
 from collections.abc import Collection
 from functools import partial
@@ -102,6 +103,14 @@ def _resolve_benchmark_mark(
     return row, session_date, "daily_close_same_date"
 
 
+def _optional_open_price(row: dict[str, Any]) -> float | None:
+    val = row.get("open")
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return None
+    num = float(val)
+    return num if math.isfinite(num) and num > 0 else None
+
+
 def _build_normalized_rows(
     near_rows: dict[str, dict[str, Any]],
     far_rows: dict[str, dict[str, Any]],
@@ -132,8 +141,8 @@ def _build_normalized_rows(
                 "timestamp": timestamp,
                 "near_close": near_close,
                 "far_close": far_close,
-                "near_open": float(near_row.get("open") or near_close),
-                "far_open": float(far_row.get("open") or far_close),
+                "near_open": _optional_open_price(near_row),
+                "far_open": _optional_open_price(far_row),
                 "spread_value": _round(norm_spread),
                 "spread_ticks": _round(norm_spread / common_tick_rub),
                 "benchmark_price": float(b_row["price"]),

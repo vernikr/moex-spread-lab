@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from importlib import import_module
@@ -24,12 +25,58 @@ _ACTION_NAMES = (
 )
 
 
+def _pos_num(val: Any) -> bool:
+    return (
+        not isinstance(val, bool)
+        and isinstance(val, (int, float))
+        and math.isfinite(float(val))
+        and float(val) > 0
+    )
+
+
+def row_vol_ok(row: Mapping[str, Any]) -> bool:
+    if "near_volume" not in row and "far_volume" not in row:
+        return True
+    return _pos_num(row.get("near_volume")) and _pos_num(row.get("far_volume"))
+
+
+def row_exec_ok(row: Mapping[str, Any], use_open: bool) -> bool:
+    if not row_vol_ok(row):
+        return False
+    k1, k2 = ("near_open", "far_open") if use_open else ("near_close", "far_close")
+    return _pos_num(row.get(k1)) and _pos_num(row.get(k2))
+
+
+def _rolling_z_with_gaps(
+    spread_ticks: list[float],
+    lookback: int,
+    decision_delay_bars: int,
+    vol_ok: list[bool],
+) -> list[float | None]:
+    bar_z: list[float | None] = [None] * len(spread_ticks)
+    history: list[float] = []
+    for idx, val in enumerate(spread_ticks):
+        if not vol_ok[idx]:
+            continue
+        if len(history) >= lookback:
+            mean, std = _rolling_stats(history[-lookback:])
+            bar_z[idx] = (val - mean) / std if std > 0 else 0.0
+        history.append(val)
+    return [
+        bar_z[idx - decision_delay_bars] if idx >= decision_delay_bars else None
+        for idx in range(len(spread_ticks))
+    ]
+
+
 def compute_rolling_z(
     spread_ticks: list[float],
     lookback: int,
     decision_delay_bars: int,
+    vol_ok: list[bool] | None = None,
 ) -> list[float | None]:
     """Compute exact population z-scores matching run_mean_reversion_baseline."""
+    if vol_ok is not None and not all(vol_ok):
+        return _rolling_z_with_gaps(spread_ticks, lookback, decision_delay_bars, vol_ok)
     fc = load_fastcore()
     if fc is not None and lookback > 0 and decision_delay_bars >= 0:
         return fc.compute_rolling_z(spread_ticks, lookback, decision_delay_bars)
@@ -166,6 +213,9 @@ def try_fast_intents_scan(
     lot_size: float,
 ) -> dict[str, Any] | None:
     if not (params.metrics_only and params.sizing_intents and params.precomputed_z is not None):
+        return None
+    use_open = params.fill == "open"
+    if not all(row_exec_ok(r, use_open) for r in rows):
         return None
     fc = load_fastcore()
     if fc is None:

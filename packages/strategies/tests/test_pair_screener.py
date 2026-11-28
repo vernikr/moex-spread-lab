@@ -17,6 +17,7 @@ from moex_spread_lab.core.derived_cache import HashedJSONCache
 from moex_spread_lab.core.settings import save_settings
 from moex_spread_lab.core.universe import MAX_QUANTITY
 from moex_spread_lab.data import HISTORY_FIELDS, history_url
+from moex_spread_lab.data.universe import PAIRS
 from moex_spread_lab.strategies.pair_screener import inputs as inputs_module
 from moex_spread_lab.strategies.pair_screener import normalization as normalization_module
 from moex_spread_lab.strategies.pair_screener.catalog import _pair_margin_metrics
@@ -30,6 +31,7 @@ from moex_spread_lab.strategies.pair_screener.runner import (
     build_result,
     execution_settings,
 )
+from strategy_fixtures import write_lqdt_lineage, write_near_far_contracts
 
 
 def _write_fixture(root: Path) -> list[date]:
@@ -347,3 +349,107 @@ def test_pair_margin_metrics_rejects_bool_nan_inf_and_non_positive_values() -> N
     assert _pair_margin_metrics(
         {"initial_margin": 1000.0}, {"initial_margin": 2000.0}, 30000.0
     ) == (10.0, 3000.0, True)
+
+
+def test_mean_reversion_screener_skips_zero_volume_and_missing_open_bars(
+    tmp_path: Path,
+) -> None:
+    for sub in ("data/w1/candles", "data/benchmark"):
+        (tmp_path / sub).mkdir(parents=True, exist_ok=True)
+    save_settings(
+        tmp_path,
+        {
+            "timeframe": "1h",
+            "initial_capital_rub": 30000.0,
+            "validation_percent": 0,
+            "allow_failed_volume": False,
+            "allow_failed_capital": False,
+        },
+    )
+    pair = next(p for p in PAIRS if p["family"] != "perpetual_quarterly_same_asset")
+    write_near_far_contracts(
+        tmp_path / "data/w1/current-intake.json",
+        near={
+            "secid": pair["near"],
+            "lot_size": 1,
+            "tick_size": 1.0,
+            "tick_value": 1.0,
+            "initial_margin": 3000.0,
+            "settlement": 3000.0,
+            "expiry": "2026-06-18",
+            "tariff_group": "index",
+        },
+        far={
+            "secid": pair["far"],
+            "lot_size": 1,
+            "tick_size": 1.0,
+            "tick_value": 1.0,
+            "initial_margin": 3000.0,
+            "settlement": 3000.0,
+            "expiry": "2026-09-17",
+            "tariff_group": "index",
+        },
+    )
+    write_lqdt_lineage(
+        tmp_path / "data/benchmark/lqdt-lineage.json",
+        {"2026-02-01": 1.0, "2026-02-02": 1.001, "2026-02-03": 1.002},
+    )
+    bars = [
+        ("2026-02-02 10:00:00", 3000.0, 3000.0, 100),
+        ("2026-02-02 11:00:00", 3002.0, 3002.0, 100),
+        ("2026-02-02 12:00:00", 2998.0, 2998.0, 100),
+        ("2026-02-02 13:00:00", 3001.0, 3001.0, 100),
+        ("2026-02-02 14:00:00", 2999.0, 2999.0, 100),
+        ("2026-02-02 15:00:00", 3050.0, 3050.0, 100),
+        ("2026-02-03 10:00:00", None, 3050.0, 0),
+        ("2026-02-03 11:00:00", 3000.0, 3000.0, 200),
+        ("2026-02-03 12:00:00", None, 3050.0, 200),
+        ("2026-02-03 13:00:00", 3000.0, 3000.0, 200),
+    ]
+    (tmp_path / f"data/w1/candles/{pair['near']}_1h.json").write_text(
+        json.dumps(
+            {
+                "schema_version": "iss-candles.v1",
+                "secid": pair["near"],
+                "interval": 60,
+                "rows": [
+                    {"begin": ts, "open": op, "close": cl, "volume": vol}
+                    for ts, op, cl, vol in bars
+                ],
+            }
+        )
+    )
+    (tmp_path / f"data/w1/candles/{pair['far']}_1h.json").write_text(
+        json.dumps(
+            {
+                "schema_version": "iss-candles.v1",
+                "secid": pair["far"],
+                "interval": 60,
+                "rows": [
+                    {"begin": ts, "open": 3000.0, "close": 3000.0, "volume": 200}
+                    for ts, _, _, _ in bars
+                ],
+            }
+        )
+    )
+    inputs = ScreenerInputs(tmp_path)
+    norm = normalization_module._normalized_series(
+        tmp_path / f"data/w1/candles/{pair['near']}_1h.json",
+        tmp_path / f"data/w1/candles/{pair['far']}_1h.json",
+        tmp_path / "data/benchmark/lqdt-lineage.json",
+        tmp_path / "data/w1/current-intake.json",
+        near=pair["near"],
+        far=pair["far"],
+        timeframe="1h",
+    )
+    assert norm["rows"][6]["near_open"] is None
+    assert norm["rows"][8]["near_open"] is None
+    res = build_result(
+        inputs,
+        {
+            "pair": pair["pair_id"],
+            "strategy": "mean_reversion",
+            "parameters": {"lookback": 5, "entry_z": 1.5, "exit_z": 0.5},
+        },
+    )
+    assert res["metrics"]["closed_trades"] == 0

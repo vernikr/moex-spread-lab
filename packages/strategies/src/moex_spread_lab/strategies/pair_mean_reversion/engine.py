@@ -14,6 +14,8 @@ from .fast_scan import (
     BaselineParams,
     compute_rolling_z,
     parse_baseline_params,
+    row_exec_ok,
+    row_vol_ok,
     try_fast_intents_scan,
 )
 from .series_builder import (
@@ -237,18 +239,22 @@ def _append_priced_trade(
     )
 
 
-def _row_signal_z(
-    index: int, params: BaselineParams, spread_ticks: list[float] | None
-) -> float | None:
-    signal_index = index - params.decision_delay_bars
-    if signal_index < params.lookback:
-        return None
-    if params.precomputed_z is not None:
-        return params.precomputed_z[index]
-    assert spread_ticks is not None
-    window = spread_ticks[signal_index - params.lookback : signal_index]
-    mean, std = _rolling_stats(window)
-    return (spread_ticks[signal_index] - mean) / std if std > 0 else 0.0
+def _precompute_row_z(
+    rows: list[dict[str, Any]], params: BaselineParams, vol_ok: list[bool]
+) -> list[float | None]:
+    if params.precomputed_z is None:
+        return compute_rolling_z(
+            [float(item["spread_ticks"]) for item in rows],
+            params.lookback,
+            params.decision_delay_bars,
+            vol_ok,
+        )
+    out: list[float | None] = [None] * len(rows)
+    for index in range(len(rows)):
+        sig_idx = index - params.decision_delay_bars
+        if sig_idx >= params.lookback and vol_ok[sig_idx]:
+            out[index] = params.precomputed_z[index]
+    return out
 
 
 def _open_position(
@@ -284,9 +290,10 @@ def _step_row_decision(
     index: int,
     row_count: int,
     signal_z: float | None,
+    fillable: bool,
 ) -> str:
     action = "hold_flat" if state.position == 0 else "hold_position"
-    if signal_z is None:
+    if signal_z is None or not fillable:
         return action
     fill_near, fill_far = (
         (float(row["near_open"]), float(row["far_open"]))
@@ -366,14 +373,14 @@ def run_mean_reversion_baseline(series: dict[str, Any], **options: Any) -> dict[
     if fast_res is not None:
         return fast_res
     benchmark_start = float(rows[0]["benchmark_price"])
-    spread_ticks = (
-        None if params.precomputed_z is not None else [float(item["spread_ticks"]) for item in rows]
-    )
+    vol_ok = [row_vol_ok(item) for item in rows]
+    exec_ok = [row_exec_ok(item, params.fill == "open") for item in rows]
+    z_series = _precompute_row_z(rows, params, vol_ok)
     state = _SimState(cost_totals=dict.fromkeys(ctx.cost_components, 0.0))
     row_count = len(rows)
     for index, row in enumerate(rows):
-        signal_z = _row_signal_z(index, params, spread_ticks)
-        action = _step_row_decision(ctx, state, row, index, row_count, signal_z)
+        signal_z = z_series[index]
+        action = _step_row_decision(ctx, state, row, index, row_count, signal_z, exec_ok[index])
         funding_today = _apply_row_funding(ctx, state, str(row["date"]), lot_size)
         unrealized = (
             0.0

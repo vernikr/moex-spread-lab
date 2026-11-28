@@ -156,7 +156,9 @@ def build_sim_context(series: dict[str, Any], params: Any) -> SimContext:
             f"ГО для выбранного размера ({margin_per_pair * params.quantity:.2f} ₽) превышает "
             f"стартовый капитал ({params.initial_capital:.2f} ₽). Допуск по стресс-тесту не пополняет счёт."
         )
-    if params.fill == "open" and not all("near_open" in r and "far_open" in r for r in rows):
+    if params.fill == "open" and not any(
+        r.get("near_open") is not None and r.get("far_open") is not None for r in rows
+    ):
         raise AnalyticsError("open fills require open prices in the series")
     if params.funding_swaprates and series.get("timeframe", "1d") != "1d":
         raise AnalyticsError("daily funding_swaprates cannot be applied to intraday series")
@@ -217,8 +219,11 @@ def _parse_candle_row(secid: str, row: Any) -> tuple[str, dict[str, Any]]:
     raw_open = row.get("open")
     open_px = (
         float(raw_open)
-        if not isinstance(raw_open, bool) and isinstance(raw_open, (int, float)) and raw_open > 0
-        else close
+        if not isinstance(raw_open, bool)
+        and isinstance(raw_open, (int, float))
+        and math.isfinite(float(raw_open))
+        and float(raw_open) > 0
+        else None
     )
     return timestamp, {
         "date": date_key,

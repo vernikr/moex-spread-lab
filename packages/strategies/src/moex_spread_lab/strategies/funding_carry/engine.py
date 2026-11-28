@@ -15,7 +15,12 @@ from moex_spread_lab.accounting.account_risk import assess_vtb_pair
 from moex_spread_lab.core.derived_cache import HashedJSONCache
 from moex_spread_lab.core.w0 import W0Error, load_contracts, read_hashed_json
 
-from .report import build_carry_report, build_cost_profile, transaction_cost_profile
+from .report import (
+    build_carry_report,
+    build_cost_profile,
+    row_side_costs,
+    transaction_cost_profile,
+)
 from .study import CARRY_SCHEMA, CarryStrategyError, _round
 
 __all__ = ["build_carry_strategy", "transaction_cost_profile"]
@@ -125,24 +130,52 @@ _CFG_KEYS = frozenset(
 )
 
 
+def _cfg_float(val: Any) -> float:
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        raise CarryStrategyError("invalid carry strategy parameters")
+    num = float(val)
+    if not math.isfinite(num):
+        raise CarryStrategyError("invalid carry strategy parameters")
+    return num
+
+
+def _cfg_int(val: Any) -> int:
+    if isinstance(val, bool) or not isinstance(val, int):
+        raise CarryStrategyError("invalid carry strategy parameters")
+    return val
+
+
+def _cfg_bool(val: Any) -> bool:
+    if not isinstance(val, bool):
+        raise CarryStrategyError("invalid carry strategy parameters")
+    return val
+
+
+def _cfg_str(val: Any) -> str:
+    if not isinstance(val, str):
+        raise CarryStrategyError("invalid carry strategy parameters")
+    return val
+
+
 def _parse_cfg(opts: dict[str, Any]) -> _Cfg:
     if unknown := set(opts) - _CFG_KEYS:
         raise TypeError(f"unexpected keyword argument(s): {sorted(unknown)}")
     cfg = _Cfg(
-        str(opts.get("transaction_cost_scenario", "base")),
-        float(opts.get("initial_capital", 30000.0)),
-        int(opts.get("warmup_observations", 20)),
-        int(opts.get("expiry_buffer_days", 5)),
-        int(opts.get("assignment_window_trading_days", 10)),
-        str(opts.get("strategy_variant", "basis_median")),
-        int(opts.get("quantity", 1)),
-        int(opts.get("execution_delay_rows", 1)),
-        bool(opts.get("cash_in_lqdt", False)),
-        float(opts.get("slippage_ticks", 1.0)),
-        bool(opts.get("metrics_only", False)),
+        _cfg_str(opts.get("transaction_cost_scenario", "base")),
+        _cfg_float(opts.get("initial_capital", 30000.0)),
+        _cfg_int(opts.get("warmup_observations", 20)),
+        _cfg_int(opts.get("expiry_buffer_days", 5)),
+        _cfg_int(opts.get("assignment_window_trading_days", 10)),
+        _cfg_str(opts.get("strategy_variant", "basis_median")),
+        _cfg_int(opts.get("quantity", 1)),
+        _cfg_int(opts.get("execution_delay_rows", 1)),
+        _cfg_bool(opts.get("cash_in_lqdt", False)),
+        _cfg_float(opts.get("slippage_ticks", 1.0)),
+        _cfg_bool(opts.get("metrics_only", False)),
     )
     if (
         cfg.capital <= 0
+        or cfg.slip_ticks < 0
         or cfg.warmup < 1
         or cfg.buf_days < 0
         or cfg.assign_days < 1
@@ -166,7 +199,7 @@ def _expiry_windows(
         raise CarryStrategyError(f"invalid expiry for {far}") from exc
     cutoff = (exp - timedelta(days=buf_days)).isoformat()
     obs = [date.fromisoformat(r["date"]) for r in rows if date.fromisoformat(r["date"]) < exp]
-    if obs and obs[-1] >= exp - timedelta(days=15) and len(obs) >= assign_days:
+    if obs and obs[-1] >= exp - timedelta(days=4) and len(obs) >= assign_days:
         return cutoff, obs[-assign_days].isoformat(), "observed_common_eod_calendar"
     return cutoff, None, "not_observable_in_input_window"
 
@@ -175,8 +208,8 @@ def _expiry_windows(
 class _Sim:
     cfg: _Cfg
     rows: list[dict[str, Any]]
-    entry_cost: float
-    exit_cost: float
+    entry_fees: list[float]
+    exit_fees: list[float]
     cutoff: str
     assign_start: str | None
     funding: list[float]
@@ -201,12 +234,13 @@ def _exec_order(s: _Sim, order: dict[str, Any], idx: int, d: str) -> None:
         if s.pos:
             raise CarryStrategyError("entry attempted while a position is open")
         s.pos, s.entry_idx, s.entry_dec, s.trade_gross = True, idx, order["decision_date"], 0.0
-        s.cum_cost += s.entry_cost
+        s.cum_cost += s.entry_fees[idx]
         return
     if not s.pos or s.entry_idx is None or s.entry_dec is None:
         raise CarryStrategyError("exit attempted without an open position")
-    s.cum_cost += s.exit_cost
-    rt_cost = s.entry_cost + s.exit_cost
+    exit_fee = s.exit_fees[idx]
+    s.cum_cost += exit_fee
+    rt_cost = _round(s.entry_fees[s.entry_idx] + exit_fee)
     s.trades.append(
         {
             "entry_decision_date": s.entry_dec,
@@ -379,6 +413,7 @@ def _run_sim(
             inc, fund = _step_signal(s, idx, d, tr_f, tr_b, inc, fund)
         _push_daily(s, row, idx, d, (inc, fund), (mark_fn, start_b))
     if s.pos and s.entry_idx is not None and s.entry_dec is not None:
+        entry_fee = _round(s.entry_fees[s.entry_idx])
         s.trades.append(
             _kv(
                 _TRADE_KEYS,
@@ -389,8 +424,8 @@ def _run_sim(
                     None,
                     "open_at_data_end_no_executable_exit",
                     _round(s.trade_gross),
-                    s.entry_cost,
-                    _round(s.trade_gross - s.entry_cost),
+                    entry_fee,
+                    _round(s.trade_gross - entry_fee),
                 ),
             )
         )
@@ -420,11 +455,15 @@ def build_carry_strategy(
     cost_prof = build_cost_profile(
         cfg.cost_scenario, cfg.slip_ticks, contracts[near], contracts[far], rows[-1]
     )
+    row_fees = [
+        row_side_costs(cfg.cost_scenario, cfg.slip_ticks, contracts[near], contracts[far], r)
+        for r in rows
+    ]
     sim = _Sim(
         cfg=cfg,
         rows=rows,
-        entry_cost=float(cost_prof["entry_cost"]) * cfg.qty,
-        exit_cost=float(cost_prof["exit_cost"]) * cfg.qty,
+        entry_fees=[e * cfg.qty for e, _ in row_fees],
+        exit_fees=[x * cfg.qty for _, x in row_fees],
         cutoff=cutoff,
         assign_start=assign_start,
         funding=[float(r["daily_funding_received_short_near"]) for r in rows],

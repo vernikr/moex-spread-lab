@@ -133,6 +133,22 @@ def strategy_name_of(spec: ReplaySpec) -> str:
     return plugin.strategy_id if plugin is not None else "funding_only"
 
 
+def row_costs(state: CarryWindowState, row: Mapping[str, Any]) -> dict[str, float]:
+    """One-unit taker cost at a specific row's settlement, by cost component."""
+    spec = state.spec
+    near, far = spec.pair["near"], spec.pair["far"]
+    leg_contracts = load_contracts_for_side_cost(spec.inputs.contracts, near, far)
+    return side_cost(
+        tariff_profile(float(spec.execution["slippage_ticks"])),
+        [
+            (leg_contracts[near], float(row["near_settle"])),
+            (leg_contracts[far], float(row["far_settle"])),
+        ],
+        1,
+        as_of=str(row["date"]),
+    )
+
+
 def reference_costs(state: CarryWindowState) -> dict[str, float]:
     """One-unit taker cost at the reference settlement, by cost component."""
     spec = state.spec
@@ -187,7 +203,7 @@ def _pluginreport_for(
         state.study,
         intents,
         quantity=int(execution["quantity"]),
-        side_cost=round(sum(reference_costs(state).values()), 8),
+        side_cost=lambda r: round(sum(row_costs(state, r).values()), 8),
         far_expiry=leg_contracts[far].get("expiry"),
         account=account,
     )

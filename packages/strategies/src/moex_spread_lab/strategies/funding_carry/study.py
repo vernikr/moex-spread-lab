@@ -49,11 +49,9 @@ def _round(value: float) -> float:
 
 
 def _funding_regime(date_key: str, regimes: tuple[dict[str, Any], ...]) -> dict[str, Any] | None:
-    if not regimes:
-        return None
-    regime = regimes[0]
-    for candidate in regimes:
-        if date_key >= candidate["effective_from"]:
+    regime: dict[str, Any] | None = None
+    for candidate in sorted(regimes, key=lambda item: str(item["effective_from"])):
+        if date_key >= str(candidate["effective_from"]):
             regime = candidate
     return regime
 

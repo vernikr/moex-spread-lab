@@ -227,14 +227,14 @@ def test_build_result_branches_preserve_deterministic_run_ids(tmp_path: Path) ->
         },
         validation_share=20.0,
     )
-    assert carry_cny["run_id"] == "6e6d2613a5951dea"  # re-recorded for #272
+    assert carry_cny["run_id"] == "63d79585f8498670"  # re-recorded for #258: causal row carry fees
     assert all("Non-CNY" not in note for note in carry_cny["notes"])
 
     carry_gld = build_result(
         inputs,
         {"pair": "GLDRUBF/GLZ6", "strategy": "funding_only", "parameters": {"lookback": 10}},
     )
-    assert carry_gld["run_id"] == "a8d155d159e546cd"  # re-recorded for #272
+    assert carry_gld["run_id"] == "7f7263b0dcbef98e"  # re-recorded for #258: causal row carry fees
     assert any("Non-CNY funding-rule caps" in note for note in carry_gld["notes"])
 
 

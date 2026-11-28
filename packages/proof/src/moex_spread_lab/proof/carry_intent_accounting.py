@@ -19,13 +19,28 @@ type Row = Mapping[str, Any]
 type Trade = Mapping[str, Any]
 type Acct = tuple[float, float, Callable[[str], float], float]
 type AccountTerms = tuple[float, float, Mapping[str, float]]
+type SideCostSpec = float | Callable[[Row], float]
+
+
+def _valid_side_cost(side_cost: SideCostSpec) -> bool:
+    if callable(side_cost):
+        return True
+    return type(side_cost) in (int, float) and math.isfinite(side_cost) and side_cost >= 0
+
+
+def _row_fee(side_cost: SideCostSpec, row: Row, quantity: int) -> float:
+    unit = float(side_cost(row)) if callable(side_cost) else float(side_cost)
+    fee = unit * quantity
+    if not math.isfinite(unit) or unit < 0 or not math.isfinite(fee):
+        raise W0Error("Переполнение издержек carry.")
+    return fee
 
 
 def _validate_inputs(
     study: object,
     intents: object,
     quantity: int,
-    side_cost: float,
+    side_cost: SideCostSpec,
     buffer_days: int,
     window_days: int,
 ) -> None:
@@ -38,9 +53,7 @@ def _validate_inputs(
         or not isinstance(intents, list)
         or type(quantity) is not int
         or quantity < 1
-        or type(side_cost) not in (int, float)
-        or not math.isfinite(side_cost)
-        or side_cost < 0
+        or not _valid_side_cost(side_cost)
         or type(buffer_days) is not int
         or buffer_days < 0
         or type(window_days) is not int
@@ -187,7 +200,7 @@ def _expiry_cutoff(dates: list[date], expiry: date, buffer_days: int, window_day
     observed = [d for d in dates if d < expiry]
     assignment = (
         observed[-window_days]
-        if observed and observed[-1] >= expiry - timedelta(days=15) and len(observed) >= window_days
+        if observed and observed[-1] >= expiry - timedelta(days=4) and len(observed) >= window_days
         else None
     )
     cutoff = expiry - timedelta(days=buffer_days)
@@ -202,7 +215,7 @@ def _settle_carry_exit(
     row: Row,
     gross: float,
     funding: float,
-    fee: float,
+    rt_fee: float,
     output: tuple[list[dict[str, Any]], list[dict[str, Any]]],
 ) -> float:
     signals, trades = output
@@ -217,6 +230,7 @@ def _settle_carry_exit(
             "execution_available": True,
         }
     )
+    costs = round(rt_fee, 8)
     trades.append(
         {
             "entry_decision_date": trade["signal_date"],
@@ -225,8 +239,8 @@ def _settle_carry_exit(
             "exit_execution_date": row["date"],
             "status": "closed_proxy_round_trip",
             "gross_pnl": round(gross, 8),
-            "transaction_costs": 2 * fee,
-            "net_pnl": round(gross - 2 * fee, 8),
+            "transaction_costs": costs,
+            "net_pnl": round(gross - costs, 8),
         }
     )
     return gross
@@ -252,6 +266,7 @@ def _append_open_trade(
         return
     if not active["open_at_end"]:
         raise W0Error("Незакрытая позиция carry не помечена как конечная.")
+    costs = round(fee, 8)
     trades.append(
         {
             "entry_decision_date": active["signal_date"],
@@ -260,8 +275,8 @@ def _append_open_trade(
             "exit_execution_date": None,
             "status": "open_at_data_end_no_executable_exit",
             "gross_pnl": round(gross, 8),
-            "transaction_costs": fee,
-            "net_pnl": round(gross - fee, 8),
+            "transaction_costs": costs,
+            "net_pnl": round(gross - costs, 8),
         }
     )
 
@@ -271,7 +286,7 @@ def replay_carry_intents(
     intents: list[Any],
     *,
     quantity: int,
-    side_cost: float,
+    side_cost: SideCostSpec,
     far_expiry: str | None,
     window: tuple[int, int] = (5, 10),
     account: AccountTerms | None = None,
@@ -292,13 +307,13 @@ def replay_carry_intents(
     cutoff = _expiry_cutoff(dates, expiry, expiry_buffer_days, assignment_window_trading_days)
     entries, exits = _indexed_intents(rows, dates, expiry, cutoff, intents)
     active: Trade | None = None
+    active_entry_fee = 0.0
     trade_gross = 0.0
     daily: list[dict[str, Any]] = []
     trades: list[dict[str, Any]] = []
     signals: list[dict[str, Any]] = []
-    fee = float(side_cost) * quantity
-    if not math.isfinite(fee):
-        raise W0Error("Переполнение издержек carry.")
+    if not callable(side_cost):
+        _row_fee(side_cost, rows[0], quantity)
     cumulative_gross = cumulative_cost = 0.0
     acct: Acct | None = _account_config(*account, rows) if account is not None else None
     for i, row in enumerate(rows):
@@ -309,19 +324,28 @@ def replay_carry_intents(
             trade_gross += increment
         if i in exits:
             trade = exits[i]
+            exit_fee = _row_fee(side_cost, row, quantity)
             trade_gross = _settle_carry_exit(
-                active, trade, row, trade_gross, funding, fee, (signals, trades)
+                active,
+                trade,
+                row,
+                trade_gross,
+                funding,
+                active_entry_fee + exit_fee,
+                (signals, trades),
             )
             increment -= funding
             funding = 0.0
-            cumulative_cost += fee
+            cumulative_cost += exit_fee
             active = None
+            active_entry_fee = 0.0
         if i in entries:
             trade = entries[i]
             _begin_carry_entry(active, trade, signals)
             active = trade
+            active_entry_fee = _row_fee(side_cost, row, quantity)
             trade_gross = 0.0
-            cumulative_cost += fee
+            cumulative_cost += active_entry_fee
         cumulative_gross += increment
         if not all(
             map(math.isfinite, (increment, funding, cumulative_gross, cumulative_cost, trade_gross))
@@ -343,5 +367,5 @@ def replay_carry_intents(
         )
     if acct is not None:
         _apply_account(daily, quantity, acct)
-    _append_open_trade(active, trades, trade_gross, fee)
+    _append_open_trade(active, trades, trade_gross, active_entry_fee)
     return {"daily": daily, "trades": trades, "signals": signals}

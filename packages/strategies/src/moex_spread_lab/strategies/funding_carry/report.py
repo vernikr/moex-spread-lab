@@ -111,6 +111,17 @@ def build_cost_profile(
     )
 
 
+def row_side_costs(
+    scenario: str,
+    slip_ticks: float,
+    near_c: dict[str, Any],
+    far_c: dict[str, Any],
+    row: dict[str, Any],
+) -> tuple[float, float]:
+    prof = build_cost_profile(scenario, slip_ticks, near_c, far_c, row)
+    return float(prof["entry_cost"]), float(prof["exit_cost"])
+
+
 def _finalize_daily(
     s: Any, margin_leg_sum: float, mark_fn: Callable[[str], dict[str, Any]]
 ) -> LqdtOverlay | None:

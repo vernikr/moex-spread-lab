@@ -135,23 +135,28 @@ def test_replay_matches_native_cash_flows_on_real_study(tmp_path, quantity, pref
         for t in native["trades"]
     ]
     contracts, _ = load_contracts(inputs.contracts, pair["near"], pair["far"])
-    last = study["rows"][-1]
-    fee = sum(
-        side_cost(
-            tariff_profile(1),
-            [
-                (contracts[pair["near"]], last["near_settle"]),
-                (contracts[pair["far"]], last["far_settle"]),
-            ],
-            1,
-            as_of=last["date"],
-        ).values()
-    )
+
+    def fee_at(row):
+        return round(
+            sum(
+                side_cost(
+                    tariff_profile(1),
+                    [
+                        (contracts[pair["near"]], row["near_settle"]),
+                        (contracts[pair["far"]], row["far_settle"]),
+                    ],
+                    1,
+                    as_of=row["date"],
+                ).values()
+            ),
+            8,
+        )
+
     actual = replay_carry_intents(
         study,
         trades,
         quantity=quantity,
-        side_cost=round(fee, 8),
+        side_cost=fee_at,
         far_expiry=contracts[pair["far"]]["expiry"],
     )
     assert actual["trades"] == native["trades"]
@@ -162,7 +167,7 @@ def test_replay_matches_native_cash_flows_on_real_study(tmp_path, quantity, pref
         study,
         trades,
         quantity=quantity,
-        side_cost=round(fee, 8),
+        side_cost=fee_at,
         far_expiry=contracts[pair["far"]]["expiry"],
         account=(
             30000,

@@ -6,6 +6,7 @@ search the metrics payload and the web UI the full settlement-priced payload.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from moex_spread_lab.core.contracts import plugin_trust_tier
@@ -17,6 +18,7 @@ from .carry_route import (
     funding_head,
     reference_costs,
     report_for,
+    row_costs,
     sizing_intent_payload,
     strategy_name_of,
     study_cut,
@@ -72,16 +74,16 @@ def _settlement_fill(
     )
 
 
-def _entry_costs(state: CarryWindowState) -> dict[str, float]:
-    """Round-trip reference side cost scaled to the requested quantity."""
+def _entry_costs(state: CarryWindowState, row: Mapping[str, Any] | None = None) -> dict[str, float]:
+    """Side cost scaled to the requested quantity (row-causal when row is supplied)."""
     quantity = int(state.spec.execution["quantity"])
-    return {key: round(value * quantity, 2) for key, value in reference_costs(state).items()}
+    raw = reference_costs(state) if row is None else row_costs(state, row)
+    return {key: round(value * quantity, 2) for key, value in raw.items()}
 
 
 def _trade_rows(state: CarryWindowState, report: dict[str, Any]) -> list[dict[str, Any]]:
     """Settlement-priced trade rows for the full payload."""
     spec = state.spec
-    costs = _entry_costs(state)
     daily_by_date = {row["date"]: row for row in report["daily"]}
     last_date = report["daily"][-1]["date"]
     reasons = {(sig["date"], sig["action"]): sig.get("reason") for sig in report.get("signals", [])}
@@ -90,6 +92,8 @@ def _trade_rows(state: CarryWindowState, report: dict[str, Any]) -> list[dict[st
         open_at_end = row["status"] == PERPETUAL_OPEN_STATUS
         entry_date = row["entry_execution_date"]
         exit_date = row["exit_execution_date"] or last_date
+        ent_costs = _entry_costs(state, daily_by_date[entry_date])
+        ext_costs = {} if open_at_end else _entry_costs(state, daily_by_date[exit_date])
         trades.append(
             trade_block(
                 TradeSpec(
@@ -102,10 +106,8 @@ def _trade_rows(state: CarryWindowState, report: dict[str, Any]) -> list[dict[st
                         "date": row["entry_decision_date"],
                         "reason": reasons.get((row["entry_decision_date"], "entry")),
                     },
-                    entry=_settlement_fill(state, daily_by_date, entry_date, costs),
-                    exit=_settlement_fill(
-                        state, daily_by_date, exit_date, {} if open_at_end else costs
-                    ),
+                    entry=_settlement_fill(state, daily_by_date, entry_date, ent_costs),
+                    exit=_settlement_fill(state, daily_by_date, exit_date, ext_costs),
                     exit_reason=(
                         row.get("reason")
                         or reasons.get((row.get("exit_decision_date") or "", "exit"))

@@ -20,6 +20,7 @@ from moex_spread_lab.core.w0 import W0Error
 
 from ..base import PRICE_FILLS, validate_parameter_map
 from .engine import compute_pair_entry_bands, run_mean_reversion_baseline
+from .fast_scan import compute_rolling_z, row_vol_ok
 
 _SCHEMA = (
     ParameterSpec("lookback", "Окно · набл.", "int", 20, 5, 80, 1),
@@ -61,7 +62,7 @@ class PairMeanReversionPlugin:
         positive = [
             row
             for row in window.rows
-            if (row.get("near_volume") or 0) > 0 and (row.get("far_volume") or 0) > 0
+            if "near_volume" in row and "far_volume" in row and row_vol_ok(row)
         ]
         if len(positive) < 2:
             return CompatibilityVerdict(False, "fewer than two positive-volume common observations")
@@ -85,29 +86,30 @@ class PairMeanReversionPlugin:
         verdict = self.check_compatibility(window)
         if not verdict.compatible:
             raise W0Error(verdict.reason or "incompatible window")
-        positive_rows = [
-            row
-            for row in window.rows
-            if (row.get("near_volume") or 0) > 0 and (row.get("far_volume") or 0) > 0
-        ]
+        full_rows = list(window.rows)
         delay, fill_quote = PRICE_FILLS[fill]
         cost_profile = (
             dict(window.cost_profile)
             if window.cost_profile is not None
             else tariff_profile(float(window.slippage_ticks))
         )
+        lookback = int(validated["lookback"])
+        vol_ok = [row_vol_ok(r) for r in full_rows]
+        pre_z = compute_rolling_z(
+            [float(r["spread_ticks"]) for r in full_rows], lookback, delay, vol_ok
+        )
         series = {
             "near": window.near,
             "far": window.far,
             "timeframe": window.timeframe,
             "contracts": dict(window.contracts),
-            "rows": positive_rows,
+            "rows": full_rows,
             "provenance": dict(window.extra.get("provenance", {})),
         }
         report = run_mean_reversion_baseline(
             series,
             initial_capital=window.initial_capital_rub,
-            lookback=int(validated["lookback"]),
+            lookback=lookback,
             entry_z=float(validated["entry_z"]),
             exit_z=float(validated["exit_z"]),
             quantity=1,
@@ -119,13 +121,13 @@ class PairMeanReversionPlugin:
             funding_swaprates=dict(window.funding_swaprates) if window.funding_swaprates else None,
             sizing_intents=True,
             metrics_only=True,
+            precomputed_z=pre_z,
         )
-        delay = 0 if fill == "reference_same_bar" else 1
         signal_days_by_entry: dict[str, str] = {}
-        for index, row in enumerate(positive_rows):
+        for index, row in enumerate(full_rows):
             entry = str(row.get("timestamp", row["date"]))
             key = entry[:10] if window.timeframe == "1d" else entry[:19].replace(" ", "T")
-            signal_row = positive_rows[max(0, index - delay)]
+            signal_row = full_rows[max(0, index - delay)]
             sig_stamp = str(signal_row.get("timestamp", signal_row["date"]))
             signal_days_by_entry[key] = (
                 str(signal_row["date"])[:10] if window.timeframe == "1d" else sig_stamp

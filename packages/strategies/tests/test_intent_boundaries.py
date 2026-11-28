@@ -19,7 +19,6 @@ from moex_spread_lab.core.contracts import StrategyIntentRun, WindowSnapshot
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.strategies.calendar.intents import calendar_intent_trades
 from moex_spread_lab.strategies.funding_carry.intents import carry_settlement_intents
-from moex_spread_lab.strategies.pair_mean_reversion import plugin as plugin_module
 from moex_spread_lab.strategies.pair_mean_reversion.plugin import PairMeanReversionPlugin
 from moex_spread_lab.strategies.pair_screener.intents import pair_price_intent_trades
 
@@ -129,9 +128,31 @@ CARRY_INVALID_CHANGES = (
 )
 
 
-class PairPlugin:
-    strategy_id = "pair_example"
-    supported_fills = ("next_open", "next_close", "reference_same_bar")
+class _StubPlugin:
+    family_id: str = "stub"
+    label_ru: str = "stub"
+    short_label_ru: str = "stub"
+    supported_universes: frozenset[str] = frozenset({"pair_screen", "calendar_native"})
+    requires_daily_bars: bool = False
+
+    def parameter_schema(self, context=None):
+        return ()
+
+    def validate_parameters(self, raw, context=None):
+        return dict(raw)
+
+    def check_compatibility(self, window, settings=None):
+        from moex_spread_lab.core.contracts import CompatibilityVerdict
+
+        return CompatibilityVerdict(True)
+
+    def compute_entry_bands(self, series, params, fill, *, far_point_value_rub: float = 1.0):
+        return []
+
+
+class PairPlugin(_StubPlugin):
+    strategy_id: str = "pair_example"
+    supported_fills: tuple[str, ...] = ("next_open", "next_close", "reference_same_bar")
 
     def __init__(self, items, *, mutate: bool = False) -> None:
         self.items, self.mutate = items, mutate
@@ -143,9 +164,9 @@ class PairPlugin:
         return StrategyIntentRun(self.strategy_id, fill, {"x": 1}, tuple(self.items))
 
 
-class CalendarPlugin:
-    strategy_id = "calendar_example"
-    supported_fills = ("next_open",)
+class CalendarPlugin(_StubPlugin):
+    strategy_id: str = "calendar_example"
+    supported_fills: tuple[str, ...] = ("next_open",)
 
     def __init__(self, items, *, mutate: bool = False) -> None:
         self.items, self.mutate = items, mutate
@@ -157,14 +178,15 @@ class CalendarPlugin:
         return StrategyIntentRun(self.strategy_id, fill, {"value": 1}, tuple(self.items))
 
 
-class CarryPlugin:
-    strategy_id = "carry_example"
-    supported_fills = ("same_day_settlement",)
+class CarryPlugin(_StubPlugin):
+    strategy_id: str = "carry_example"
+    supported_fills: tuple[str, ...] = ("same_day_settlement",)
 
     def __init__(self, items, *, mutate: bool = False) -> None:
         self.items, self.mutate = items, mutate
 
     def evaluate_intents(self, window, params, fill):
+        assert window.carry_study is not None
         if self.mutate:
             window.carry_study["rows"][0]["near_settle"] = 0
             params["x"] = 5
@@ -345,8 +367,7 @@ def test_pair_missing_prices_volumes_and_cost_basis_fail_closed():
         with pytest.raises(W0Error):
             pair_run([PAIR_TRADE], rows)
     for tick in (0, -1, None):
-        contracts = deepcopy(PAIR_CONTRACTS)
-        contracts["A"]["tick_value"] = tick
+        contracts = {**PAIR_CONTRACTS, "A": {**PAIR_CONTRACTS["A"], "tick_value": tick}}
         with pytest.raises(W0Error):
             pair_run([PAIR_TRADE], contracts=contracts)
 
@@ -485,70 +506,142 @@ def test_carry_missing_volume_and_bad_row_fail():
             carry_run([CARRY_TRADE], rows)
 
 
-def test_pair_plugin_signal_day_uses_positive_volume_rows(monkeypatch):
-    rows = [
+def test_pair_plugin_preserves_full_row_indexing_across_zero_volume_gaps():
+    contracts = {
+        "N": {"initial_margin": 100, "tick_value": 1, "tick_size": 1, "lot_size": 1},
+        "F": {"initial_margin": 100, "tick_value": 1, "tick_size": 1, "lot_size": 1},
+    }
+    base = [
         {
-            "date": "2026-01-01",
-            "near_volume": 10,
-            "far_volume": 10,
-            "near_open": 100,
-            "far_open": 90,
+            "date": f"2026-02-0{d}",
+            "near_open": 100.0,
+            "far_open": 100.0,
+            "near_close": 100.0 + (d % 2),
+            "far_close": 100.0,
+            "spread_ticks": float(d % 2),
+            "benchmark_price": 1.0,
+            "benchmark_source_kind": "observed",
+            "near_volume": 100,
+            "far_volume": 100,
+        }
+        for d in range(1, 6)
+    ]
+    rows_gap_after_signal = [
+        *base,
+        {
+            "date": "2026-02-06",
+            "near_open": 100.0,
+            "far_open": 100.0,
+            "near_close": 120.0,
+            "far_close": 100.0,
+            "spread_ticks": 20.0,
+            "benchmark_price": 1.0,
+            "benchmark_source_kind": "observed",
+            "near_volume": 100,
+            "far_volume": 100,
         },
         {
-            "date": "2026-01-02",
+            "date": "2026-02-07",
+            "near_open": 120.0,
+            "far_open": 100.0,
+            "near_close": 100.0,
+            "far_close": 100.0,
+            "spread_ticks": 0.0,
+            "benchmark_price": 1.0,
+            "benchmark_source_kind": "observed",
             "near_volume": 0,
-            "far_volume": 10,
-            "near_open": 101,
-            "far_open": 91,
+            "far_volume": 100,
         },
         {
-            "date": "2026-01-03",
-            "near_volume": 10,
-            "far_volume": 10,
-            "near_open": 102,
-            "far_open": 92,
+            "date": "2026-02-08",
+            "near_open": 100.0,
+            "far_open": 100.0,
+            "near_close": 100.0,
+            "far_close": 100.0,
+            "spread_ticks": 0.0,
+            "benchmark_price": 1.0,
+            "benchmark_source_kind": "observed",
+            "near_volume": 100,
+            "far_volume": 100,
         },
         {
-            "date": "2026-01-04",
-            "near_volume": 10,
-            "far_volume": 10,
-            "near_open": 103,
-            "far_open": 93,
+            "date": "2026-02-09",
+            "near_open": 100.0,
+            "far_open": 100.0,
+            "near_close": 100.0,
+            "far_close": 100.0,
+            "spread_ticks": 0.0,
+            "benchmark_price": 1.0,
+            "benchmark_source_kind": "observed",
+            "near_volume": 100,
+            "far_volume": 100,
         },
     ]
-    contracts = {
-        "NEAR": {"tick_size": 1, "tick_value": 1, "lot_size": 1, "initial_margin": 1},
-        "FAR": {"tick_size": 1, "tick_value": 1, "lot_size": 1, "initial_margin": 1},
-    }
-
-    def fake_baseline(series, **options):
-        assert [row["date"] for row in series["rows"]] == ["2026-01-01", "2026-01-03", "2026-01-04"]
-        return {
-            "trades": [
-                {
-                    "direction": "long_near_short_far",
-                    "entry_date": "2026-01-03",
-                    "exit_date": "2026-01-04",
-                    "entry_near_fill": 102,
-                    "entry_far_fill": 92,
-                    "exit_near_fill": 103,
-                    "exit_far_fill": 93,
-                    "entry_signal_z": 2.0,
-                    "exit_reason": "mean_reversion_exit",
-                }
-            ]
-        }
-
-    monkeypatch.setattr(plugin_module, "run_mean_reversion_baseline", fake_baseline)
-    window = WindowSnapshot(
+    snap_gap = WindowSnapshot(
         universe="pair_screen",
-        pair="NEAR/FAR",
-        near="NEAR",
-        far="FAR",
-        rows=rows,
+        pair="N/F",
+        near="N",
+        far="F",
+        timeframe="1d",
+        rows=rows_gap_after_signal,
         contracts=contracts,
     )
-    result = PairMeanReversionPlugin().evaluate_intents(
-        window, {"lookback": 5, "entry_z": 2.0, "exit_z": 0.5}, "next_open"
+    plugin = PairMeanReversionPlugin()
+    params = {"lookback": 5, "entry_z": 1.5, "exit_z": 0.5}
+    assert plugin.evaluate_intents(snap_gap, params, "next_open").intents == ()
+    assert pair_price_intent_trades(plugin, snap_gap, params, "next_open") == []
+
+    rows_terminal_gap = [
+        *base,
+        {
+            "date": "2026-02-06",
+            "near_open": 100.0,
+            "far_open": 100.0,
+            "near_close": 120.0,
+            "far_close": 100.0,
+            "spread_ticks": 20.0,
+            "benchmark_price": 1.0,
+            "benchmark_source_kind": "observed",
+            "near_volume": 100,
+            "far_volume": 100,
+        },
+        {
+            "date": "2026-02-07",
+            "near_open": 120.0,
+            "far_open": 100.0,
+            "near_close": 118.0,
+            "far_close": 100.0,
+            "spread_ticks": 18.0,
+            "benchmark_price": 1.0,
+            "benchmark_source_kind": "observed",
+            "near_volume": 100,
+            "far_volume": 100,
+        },
+        {
+            "date": "2026-02-08",
+            "near_open": 118.0,
+            "far_open": 100.0,
+            "near_close": 115.0,
+            "far_close": 100.0,
+            "spread_ticks": 15.0,
+            "benchmark_price": 1.0,
+            "benchmark_source_kind": "observed",
+            "near_volume": 0,
+            "far_volume": 100,
+        },
+    ]
+    snap_term = WindowSnapshot(
+        universe="pair_screen",
+        pair="N/F",
+        near="N",
+        far="F",
+        timeframe="1d",
+        rows=rows_terminal_gap,
+        contracts=contracts,
     )
-    assert result.intents[0]["signal"]["date"] == "2026-01-01"
+    trades = pair_price_intent_trades(plugin, snap_term, params, "next_open")
+    assert len(trades) == 1
+    assert trades[0]["signal"]["date"] == "2026-02-06"
+    assert trades[0]["entry"]["date"] == "2026-02-07"
+    assert trades[0]["exit"]["date"] == "2026-02-08"
+    assert trades[0]["open_at_end"] is True

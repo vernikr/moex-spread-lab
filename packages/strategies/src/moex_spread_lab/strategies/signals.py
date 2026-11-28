@@ -60,9 +60,13 @@ def attach_entry_levels(proof: dict[str, Any]) -> None:
         if proof.get("universe") == "calendar_native"
         else float(proof["instrument"]["far_point_value_rub"])
     )
+    params: dict[str, Any] = dict(selection["parameters"])
+    if proof.get("universe") == "calendar_native":
+        params.setdefault("_asset", selection.get("asset"))
+        params.setdefault("_near_expiry", proof.get("window", {}).get("near_expiry"))
     bands = plugin.compute_entry_bands(
         proof["series"],
-        selection["parameters"],
+        params,
         fill,
         far_point_value_rub=far_point,
     )

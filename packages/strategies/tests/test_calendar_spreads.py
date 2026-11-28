@@ -27,6 +27,7 @@ from moex_spread_lab.strategies.calendar.proof_runner import (
 )
 from moex_spread_lab.strategies.calendar.study import _evaluate_asset_study
 from moex_spread_lab.strategies.calendar_eval import account_trades, evaluate_variants
+from moex_spread_lab.strategies.calendar_ruonia.engine import compute_ruonia_entry_bands
 from moex_spread_lab.strategies.calendar_zscore.engine import zscore_trades
 from synthetic_history import iso_weekdays_until as _days
 
@@ -857,6 +858,40 @@ class ProofPayloadTests(unittest.TestCase):
         self.assertEqual(fixed["trades"][0]["gross_rub"], 43.5)
         self.assertEqual(fixed["trades"][0]["net_rub"], 12.35)
         self.assertEqual(fixed["summary"]["ledger_reconciliation_rub"], 0.0)
+
+    def test_ruonia_entry_bands_suppress_dividend_expiry_buffer_and_ineligible_bars(self):
+        base = {
+            "date": "2026-06-01",
+            "spread": 500.0,
+            "far": 30500.0,
+            "dev_pp": 3.5,
+            "rate_price_per_pp": 75.0,
+            "days_to_near_expiry": 15,
+            "dividend_in_window": False,
+            "volume_eligible": True,
+            "signal_eligible": True,
+            "entry_eligible": True,
+        }
+        div_bands = compute_ruonia_entry_bands(
+            [{**base, "dividend_in_window": True}], {"threshold_pp": 1.0}, "next_open"
+        )
+        self.assertIsNone(div_bands[0].buy_level)
+        rows = [
+            base,
+            {**base, "date": "2026-06-02", "signal_eligible": False},
+            {**base, "date": "2026-06-03", "entry_eligible": False},
+            {**base, "date": "2026-06-04", "days_to_near_expiry": 2},
+        ]
+        same_bar = compute_ruonia_entry_bands(rows, {"threshold_pp": 1.0}, "reference_same_bar")
+        self.assertIsNotNone(same_bar[0].buy_level)
+        self.assertIsNone(same_bar[1].buy_level)
+        self.assertIsNone(same_bar[2].buy_level)
+        self.assertIsNone(same_bar[3].buy_level)
+        next_open = compute_ruonia_entry_bands(rows, {"threshold_pp": 1.0}, "next_open")
+        self.assertIsNotNone(next_open[0].buy_level)
+        self.assertIsNone(next_open[1].buy_level)
+        self.assertIsNotNone(next_open[2].buy_level)
+        self.assertIsNone(next_open[3].buy_level)
 
 
 def test_asset_catalog_is_reexported_from_contracts_not_redefined() -> None:

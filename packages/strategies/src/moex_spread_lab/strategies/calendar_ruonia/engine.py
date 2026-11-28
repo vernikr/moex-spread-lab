@@ -148,6 +148,25 @@ def convergence_trades(
     )
 
 
+def _ruonia_row_band_eligible(row: Mapping[str, Any], *, same_bar: bool) -> bool:
+    if not row.get("volume_eligible", True) or not row.get("signal_eligible", True):
+        return False
+    if same_bar and not row.get("entry_eligible", True):
+        return False
+    dte = row.get("days_to_near_expiry")
+    return dte is None or int(dte) > 2
+
+
+def _has_window_dividend(series: list[dict[str, Any]], params: Mapping[str, Any]) -> bool:
+    if any(bool(r.get("dividend_in_window")) for r in series):
+        return True
+    asset = params.get("_asset")
+    expiry = params.get("_near_expiry")
+    if isinstance(asset, str) and isinstance(expiry, str) and expiry:
+        return window_dividend_rub(asset, date.fromisoformat(expiry)) > 0
+    return False
+
+
 def compute_ruonia_entry_bands(
     series: list[dict[str, Any]],
     params: Mapping[str, Any],
@@ -155,12 +174,15 @@ def compute_ruonia_entry_bands(
     *,
     far_point_value_rub: float = 1.0,
 ) -> list[EntryBandPoint]:
-    del fill, far_point_value_rub
+    del far_point_value_rub
+    if not series or _has_window_dividend(series, params):
+        return [EntryBandPoint(date=str(r.get("date", ""))) for r in series]
+    same_bar = fill == "reference_same_bar"
     threshold = float(params["threshold_pp"])
     points: list[EntryBandPoint] = []
     for a in series:
         g = str(a.get("date", ""))
-        if not a.get("volume_eligible", True):
+        if not _ruonia_row_band_eligible(a, same_bar=same_bar):
             points.append(EntryBandPoint(date=g))
             continue
         b = a.get("dev_pp")

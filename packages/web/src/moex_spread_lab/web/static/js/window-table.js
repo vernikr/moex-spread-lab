@@ -73,7 +73,7 @@ function windowRow(l, onOpen, onCheck) {
   }
   cell.append(button);
   if (!l.enabled) {
-    const missing = el('span', 'window-download', '⇩ нужна загрузка');
+    const missing = el('span', 'window-download', '⇩');
     missing.dataset.icon = 'download';
     missing.title = `Нужна загрузка: ${shortReason(l.meta, 'mean_reversion')}`;
     missing.setAttribute('role', 'img');

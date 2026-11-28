@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from moex_spread_lab.data import universe as _universe
 from moex_spread_lab.data.lake.inputs_manifest import read_inputs_manifest
 from moex_spread_lab.data.lake.refresh_orchestrator import (
@@ -52,7 +54,10 @@ def test_required_inputs_separates_a_b_c_classes(tmp_path: Path) -> None:
     assert plan["required"][0]["pair_id"] == p1["pair_id"]
 
 
-def test_zero_tolerance_one_missing_blocks_entire_apply(tmp_path: Path) -> None:
+def test_zero_tolerance_one_missing_blocks_entire_apply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("MOEX_OFFLINE_ONLY", raising=False)
     p0, p1 = _universe.PAIRS[0], _universe.PAIRS[1]
 
     def fetcher(seg: dict[str, object]) -> SegmentFetchResult:
@@ -75,7 +80,10 @@ def test_zero_tolerance_one_missing_blocks_entire_apply(tmp_path: Path) -> None:
     assert read_last_refresh_report(tmp_path) == report
 
 
-def test_resumable_download_and_idempotent_sha256_apply(tmp_path: Path) -> None:
+def test_resumable_download_and_idempotent_sha256_apply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("MOEX_OFFLINE_ONLY", raising=False)
     p0, p1 = _universe.PAIRS[0], _universe.PAIRS[1]
     calls: list[str] = []
 

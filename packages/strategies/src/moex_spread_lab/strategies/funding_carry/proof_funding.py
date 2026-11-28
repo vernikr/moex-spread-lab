@@ -189,8 +189,8 @@ class ProofFunding:
         for name, files in (("mean_reversion", price_files), ("funding_only", funding_files)):
             if name == "funding_only" and not is_perp:
                 reasons[name] = "Стратегия фондирования требует вечного фьючерса."
-            elif missing := next((p for p in files if not p.is_file()), None):
-                reasons[name] = f"Нет локальных данных: {missing.name}."
+            elif any(not p.is_file() for p in files):
+                reasons[name] = "Нет локальных данных для выбранного интервала."
         if is_perp and len(reasons) < 2:
             self._verify_perpetual_funding(pair, positive_days, funding_files, reasons, through)
         return {s: s not in reasons for s in ("mean_reversion", "funding_only")}, reasons

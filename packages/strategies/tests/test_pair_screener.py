@@ -467,3 +467,32 @@ def test_daily_volumes_voids_non_numeric_and_overflow_rows() -> None:
         ]
     )
     assert vols == {"2026-06-01": None, "2026-06-02": None, "2026-06-03": 50.0}
+
+
+def test_catalog_missing_h1_reports_diagnostics_without_filenames(tmp_path: Path) -> None:
+    from moex_spread_lab.strategies.pair_screener.catalog import catalog
+
+    pair = PAIRS[0]
+    inputs = ScreenerInputs(tmp_path)
+
+    h1_cat = catalog(inputs, registry=(pair,), timeframe="1h")
+    h1_entry = h1_cat["pairs"][0]
+    for reason in h1_entry["data_reasons"].values():
+        assert ".json" not in reason
+    diag_h1 = h1_entry["data_diagnostics"]
+    assert diag_h1 is not None
+    assert diag_h1["code"] in {"h1_outside_known_paths", "no_local_file"}
+    assert diag_h1["code"] == "h1_outside_known_paths"
+    assert diag_h1["timeframe"] == "1h"
+    assert diag_h1["secid"] in {pair["near"], pair["far"]}
+    assert diag_h1["expected_paths"]
+    assert diag_h1["action"] == "run_intake"
+
+    d1_cat = catalog(inputs, registry=(pair,), timeframe="1d")
+    d1_entry = d1_cat["pairs"][0]
+    for reason in d1_entry["data_reasons"].values():
+        assert ".json" not in reason
+    diag_d1 = d1_entry["data_diagnostics"]
+    assert diag_d1 is not None
+    assert diag_d1["code"] == "no_local_file"
+    assert diag_d1["timeframe"] == "1d"

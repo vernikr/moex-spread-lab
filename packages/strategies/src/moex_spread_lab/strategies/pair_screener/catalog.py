@@ -175,7 +175,9 @@ def _resolve_proof_availability(
         }
         reasons = {}
         if missing_price is not None:
-            reasons["mean_reversion"] = f"Нет локальных данных: {missing_price.name}."
+            reasons["mean_reversion"] = (
+                f"{spec.label}: нет локальных данных для выбранного интервала."
+            )
         elif obs < 2:
             reasons["mean_reversion"] = "Меньше двух общих ценовых наблюдений."
     if not spec.supports_pair_proof:
@@ -208,6 +210,69 @@ def _pair_margin_metrics(
     margin_pct = round(margin / cap * 100, 2)
     passes_cap = 3 * margin + DEFAULT_STRESS_VM_BUFFER + DEFAULT_UNCERTAINTY_BUFFER <= cap
     return margin_pct, margin, passes_cap
+
+
+def _relative_paths(root: Path, paths: Sequence[Path]) -> list[str]:
+    return [str(p.relative_to(root)) if p.is_relative_to(root) else str(p) for p in paths]
+
+
+def _diagnostic_code(
+    spec: TimeframeSpec,
+    missing_paths: Sequence[Path],
+    tradable: bool,
+    has_volumes: bool,
+    obs: int,
+) -> str:
+    if has_volumes and not tradable:
+        return "thin_leg"
+    if not spec.supports_pair_proof and not spec.supports_funding_strategy:
+        return "intraday_not_supported"
+    if missing_paths:
+        return "h1_outside_known_paths" if spec.id == "1h" else "no_local_file"
+    if obs < 2:
+        return "few_observations"
+    return "unknown"
+
+
+def _build_data_diagnostics(
+    inputs: ScreenerInputs,
+    pair: dict[str, str],
+    spec: TimeframeSpec,
+    price_files: FileSet,
+    available: dict[str, bool],
+    stats: tuple[str | None, str | None, int, bool, bool],
+    through: str | None,
+) -> dict[str, Any] | None:
+    if any(available.values()):
+        return None
+    h_from, h_to, obs, tradable, has_volumes = stats
+    missing_paths = [p for p in price_files if not inputs.bar_store.source_available(p)]
+    secid = (
+        pair["far"] if len(price_files) > 1 and price_files[1] in missing_paths else pair["near"]
+    )
+    code = _diagnostic_code(spec, missing_paths, tradable, has_volumes, obs)
+    cached_from, cached_till = h_from, h_to
+    if spec.id != "1d" and cached_till is None:
+        d_from, d_to, _, _, _ = _pair_bar_stats(
+            inputs, pair["pair_id"], pair["near"], pair["far"], "1d", through=through
+        )
+        cached_from, cached_till = d_from, d_to
+    action = (
+        "relax_volume"
+        if code == "thin_leg"
+        else "switch_to_1d"
+        if spec.id != "1d" and cached_till is not None
+        else "run_intake"
+    )
+    return {
+        "code": code,
+        "secid": secid,
+        "timeframe": spec.id,
+        "expected_paths": _relative_paths(inputs.root, missing_paths or price_files[:2]),
+        "cached_from": cached_from,
+        "cached_till": cached_till,
+        "action": action,
+    }
 
 
 def _catalog_pair_entry(
@@ -258,6 +323,15 @@ def _catalog_pair_entry(
         if any(proof_available.values())
         else "intake_required"
     )
+    diagnostics = _build_data_diagnostics(
+        inputs,
+        pair,
+        spec,
+        price_files,
+        available,
+        (h_from, h_to, obs, tradable, volumes is not None),
+        through,
+    )
     entry: PairEntry = {
         "id": pair_id,
         "timeframe": timeframe,
@@ -277,6 +351,7 @@ def _catalog_pair_entry(
         "strategies": available,
         "proof_strategies": proof_available,
         "data_reasons": reasons,
+        "data_diagnostics": diagnostics,
         "status": status,
     }
     return entry

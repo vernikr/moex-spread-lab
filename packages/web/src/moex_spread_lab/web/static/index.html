@@ -59,6 +59,25 @@
     </div>
   </dialog>
 
+  <dialog id="how-to-load-dialog" class="settings-dialog review" aria-labelledby="how-to-load-title">
+    <div class="dialog-scroll">
+      <div class="settings-body">
+        <div class="eyebrow">Локальные данные</div>
+        <h2 id="how-to-load-title">Как загрузить данные</h2>
+        <p id="how-to-load-desc">Выполните команду загрузки на рабочей станции и обновите страницу:</p>
+        <pre class="intake-code"><code id="how-to-load-cmd"></code></pre>
+        <p class="intake-doc-link">Подробнее о локальном хранении данных: <a href="https://github.com/vernikr/moex-spread-lab/blob/main/docs/development/data-locality.md" target="_blank" rel="noopener">docs/development/data-locality.md</a></p>
+      </div>
+      <div class="settings-footer">
+        <span id="copy-intake-status" role="status" aria-live="polite"></span>
+        <div class="settings-actions">
+          <button type="button" class="ghost" id="copy-intake-cmd">Копировать команду</button>
+          <button type="button" class="ghost apply" id="close-how-to-load" autofocus>Закрыть</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
   <div class="layout" id="layout">
     <aside class="panel side" id="col-selection">
       <div id="selection-controls">

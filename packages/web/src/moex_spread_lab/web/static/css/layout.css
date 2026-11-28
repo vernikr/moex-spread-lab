@@ -248,6 +248,13 @@ tr.recon.warn b{color:#e7bd82}
 tr.note td{background:#2a1f12;color:#e7c98e;font-size:10px}
 .notes{flex:0 0 auto;color:#8da1b4;font-size:9.5px;line-height:1.5;padding:8px 12px;border-top:1px solid #223142}
 .empty{color:#8da1b4;padding:26px;text-align:center;font-size:12px}
+.shortfall-banner{margin:24px auto;max-width:520px;padding:18px 20px;border-radius:12px;background:#111d2a;border:1px solid #2a3e52;color:#dce7f0;text-align:left}
+.shortfall-title{font-size:14px;font-weight:700;color:#eef4f8;margin:0 0 8px}
+.shortfall-body{font-size:12px;color:#9eb3c5;margin:0 0 14px;line-height:1.5}
+.shortfall-actions{display:flex;gap:8px;flex-wrap:wrap}
+.intake-code{margin:10px 0;padding:10px 12px;border-radius:8px;background:#0b141e;border:1px solid #223548;color:#d6e4f0;font-size:11.5px;overflow-x:auto}
+.intake-doc-link{font-size:11.5px;color:#9eb3c5}
+.intake-doc-link a{color:#7bc0f7}
 .validation-start td{border-top:2px dashed #d5a562}
 .validation-tag{color:#f1c98f;font-size:9px;font-weight:650}
 @media (max-width:940px){body{overflow:auto;height:auto;min-height:100vh}.app{height:auto;min-height:100vh}.layout{display:flex;flex-direction:column;height:auto;gap:10px}.column-resizer{display:none}#col-selection{min-height:700px}#calendar-controls{flex:none}.maintabs{min-height:420px}.selection-lists{flex:1 1 auto;min-height:360px}#norm{min-height:130px}.pick-panel{height:260px}#charts{max-height:520px}}

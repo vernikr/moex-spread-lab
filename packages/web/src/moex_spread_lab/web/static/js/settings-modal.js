@@ -242,6 +242,26 @@ export function bindSettings(runShow) {
   window.addEventListener('storage', e => {
     if (e.key === SETTINGS_EVENT_KEY) void refreshGlobalSettings();
   });
+  document.addEventListener('moex:switch-timeframe', async e => {
+    const nextTf = e.detail || '1d';
+    if (state.savingSettings) return;
+    state.savingSettings = true;
+    try {
+      const x = await api('/api/settings', { ...state.preferences, timeframe: nextTf });
+      setPreferences(x);
+      try {
+        localStorage.setItem(SETTINGS_EVENT_KEY, JSON.stringify([Date.now(), settingsKey()]));
+      } catch (_) {}
+      if (state.catalog) {
+        const hasAvailable = await refreshCatalog();
+        if (hasAvailable) void runShow();
+      }
+    } catch (err) {
+      status(err.message);
+    } finally {
+      state.savingSettings = false;
+    }
+  });
   document.addEventListener('visibilitychange', () => {
     if (state.catalog && !document.hidden) void refreshGlobalSettings();
   });

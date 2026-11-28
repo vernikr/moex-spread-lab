@@ -1,6 +1,6 @@
 import { applyNormHint, buildCharts, destroyCharts, fitChartsToVisibleArea } from './charts.js';
-import { buildShortfallBanner } from './data-reasons.js';
-import { $, api, apiStream, el, finishProgress, fmt, signed, startProgress, status, updateProgressChannel } from './dom.js';
+import { buildShortfallBanner, intakeCommandFor } from './data-reasons.js';
+import { $, api, apiStream, bindBackdropClose, el, finishProgress, fmt, signed, startProgress, status, updateProgressChannel } from './dom.js';
 import { copyRunId, downloadCsv, renderPeriodResult, renderEvidence, renderSummary, renderTable, toggleSummaryBlock } from './ledger.js';
 import { buildPicker, findAvailableBranch, initColumnResizers, openBranch } from './picker.js';
 import { paintPlateaus } from './plateau-lamps.js';
@@ -182,6 +182,29 @@ document.addEventListener('moex:schedule', e => scheduleShow(e.detail));
 document.addEventListener('moex:invalidate', () => invalidateProof());
 document.addEventListener('moex:stale-settings', () => void refreshGlobalSettings(true));
 document.addEventListener('moex:unavailable', e => showShortfallState(e.detail?.pair || null));
+document.addEventListener('moex:how-to-load', e => {
+  const dlg = $('how-to-load-dialog');
+  if (!dlg) return;
+  $('how-to-load-cmd').textContent = intakeCommandFor(e.detail);
+  $('copy-intake-status').textContent = '';
+  dlg.showModal();
+});
+
+(() => {
+  const dlg = $('how-to-load-dialog');
+  if (!dlg) return;
+  $('close-how-to-load')?.addEventListener('click', () => dlg.close());
+  bindBackdropClose(dlg, () => dlg.close());
+  $('copy-intake-cmd')?.addEventListener('click', async () => {
+    const cmd = $('how-to-load-cmd').textContent || '';
+    try {
+      await navigator.clipboard?.writeText(cmd);
+      $('copy-intake-status').textContent = 'Команда скопирована.';
+    } catch (_) {
+      $('copy-intake-status').textContent = 'Не удалось скопировать автоматически.';
+    }
+  });
+})();
 
 Object.assign(window, {
   branches: state.branches,

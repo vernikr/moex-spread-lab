@@ -44,6 +44,13 @@ _EXACT_POLICIES: dict[str, _Policy] = {
         ("pair screen", "calendar proof", "contract terms"),
         "Current local contract snapshot used by offline readers.",
     ),
+    "inputs-manifest.json": _Policy(
+        "inputs-manifest",
+        "active_input",
+        "keep",
+        ("pair screen", "coverage health", "data-verify"),
+        "Deterministic offline coverage manifest (msl.inputs-manifest.v1).",
+    ),
     "w1/historical-contracts.json": _Policy(
         "w1/historical-contracts",
         "active_input",

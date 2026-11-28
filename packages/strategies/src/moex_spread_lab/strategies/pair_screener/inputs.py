@@ -43,7 +43,6 @@ __all__ = [
     "_history_source",
     "_leg_volumes",
     "_make_proof_funding",
-    "_offline_only",
     "_pair",
     "_pair_history_span",
     "_positive_leg_volume_dates",
@@ -84,10 +83,6 @@ class ScreenerInputs:
     def contracts(self) -> Path:
         return self.root / "data/w1/current-intake.json"
 
-    @property
-    def history(self) -> Path:
-        return self.root / "data/analytics/screener-runs.jsonl"
-
     def candles(self, pair_id: str, secid: str, timeframe: str = DEFAULT_TIMEFRAME) -> Path:
         spec = get_timeframe(timeframe)
         if spec.id == "1h":
@@ -108,11 +103,6 @@ class ScreenerInputs:
 
     def history_cache(self, pair_id: str) -> Path:
         return history_cache_dir(self.root, pair_id)
-
-
-def _offline_only(*_args: Any, **_kwargs: Any) -> Any:
-    """The screener never downloads; the intake run owns every ISS request."""
-    raise OSError("local screener does not download data; run the documented intake first")
 
 
 def _pair(pair_id: Any) -> dict[str, str]:

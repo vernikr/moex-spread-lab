@@ -99,7 +99,7 @@ class ScreenerStore:
                 handle.write(prefix + line.encode("utf-8") + b"\n")
 
     def save_proof_search(self, result: dict[str, Any]) -> None:
-        self._save(self.inputs.history.parent / "proof-searches.jsonl", result)
+        self._save(self.inputs.root / "data/analytics/proof-searches.jsonl", result)
 
 
 def make_handler(store: ScreenerStore) -> type[BaseHTTPRequestHandler]:

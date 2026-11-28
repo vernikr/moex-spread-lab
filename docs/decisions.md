@@ -29,6 +29,8 @@ The proof workbench supersedes the S2 pair table at `/`: library-based auto-tuni
 
 ## Implementation decisions (2026-11-26 – 2026-11-28)
 
+- **Obsolete data-availability cleanup (#383, workstream #378).** Removed duplicate `_offline_only` definition in `pair_screener/inputs.py` (consolidated onto `pair_data._offline_only`), removed dead `ScreenerInputs.history` property (only caller `web/server.py` now writes directly to `data/analytics/proof-searches.jsonl`), removed duplicated calendar H1 path selection in `calendar/h1_candles.py` and `calendar/data_cache.py` (replaced by `resolve_h1_source`), and removed unreachable frontend fallback strings (`'нет локальных данных'`, `p.status.replaceAll('_', ' ')`) replaced by `data-reasons.js`. Invariants are guarded by `packages/strategies/tests/test_cleanup_invariants.py`.
+
 - **Single H1 source resolver and `data/w1/candles/1h/` support (#380).** `resolve_h1_source(root, secid)` in `packages/data/src/moex_spread_lab/data/lake/bar_types.py` is the single offline H1 path resolver shared by the pair screener, calendar H1 windows, H1 seal, and intake. Priority is activated H1 seal (`plan.screen_selection`) → `data/w1/candles-screen/{secid}_1h.json` → `data/w1/candles/{secid}_1h.json` → `data/w1/candles/1h/{secid}_1h.json`. `data/w1/candles/1h/` is officially supported and accounted for in `h1_migration` and `data_inventory`. `DataLakeError` from seal desynchronisation is surfaced as `seal_mismatch`, never masked as `no_local_file`.
 
 - **Test-fixture ownership (#369).** Strategy-only helpers live with strategy tests; shared synthetic workspace builders live under root `tests/` and are imported by proof and browser fixtures rather than by importing test modules. No production or data contract changed.

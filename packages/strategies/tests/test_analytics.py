@@ -381,6 +381,40 @@ class AnalyticsTests(unittest.TestCase):
             )
             self.assertEqual(len(trades), 1)
 
+    def test_intraday_series_rejects_daily_swaprates_in_baseline(
+        self,
+    ):
+        contract = {"initial_margin": 100, "tick_value": 1, "tick_size": 1, "lot_size": 1000}
+        rows_1h = [
+            {
+                "date": "2026-01-05",
+                "timestamp": f"2026-01-05 {10 + i:02d}:00:00",
+                "near_open": 100.0,
+                "far_open": 100.0,
+                "near_close": 100.0 + (5.0 if i == 3 else 0.0),
+                "far_close": 100.0,
+                "spread_ticks": (5.0 if i == 3 else (0.1 if i == 0 else 0.0)),
+                "benchmark_price": 1.0,
+                "benchmark_source_kind": "observed",
+            }
+            for i in range(6)
+        ]
+        with self.assertRaises(AnalyticsError):
+            run_mean_reversion_baseline(
+                {
+                    "near": "N",
+                    "far": "F",
+                    "timeframe": "1h",
+                    "contracts": {"N": contract, "F": contract},
+                    "rows": rows_1h,
+                    "provenance": {},
+                },
+                lookback=3,
+                entry_z=1.5,
+                exit_z=0.5,
+                funding_swaprates={"2026-01-05": 0.01},
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

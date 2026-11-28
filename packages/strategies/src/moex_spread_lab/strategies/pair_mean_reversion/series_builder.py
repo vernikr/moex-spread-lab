@@ -158,6 +158,8 @@ def build_sim_context(series: dict[str, Any], params: Any) -> SimContext:
         )
     if params.fill == "open" and not all("near_open" in r and "far_open" in r for r in rows):
         raise AnalyticsError("open fills require open prices in the series")
+    if params.funding_swaprates and series.get("timeframe", "1d") != "1d":
+        raise AnalyticsError("daily funding_swaprates cannot be applied to intraday series")
     fast_intents = params.metrics_only and params.sizing_intents
     norm_cost = (
         None

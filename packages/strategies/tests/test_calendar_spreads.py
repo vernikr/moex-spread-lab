@@ -790,6 +790,74 @@ class ProofPayloadTests(unittest.TestCase):
         self.assertEqual(payload["trades"][0]["exit"]["spread_fill"], 40.0)
         self.assertEqual(payload["summary"]["ledger_reconciliation_rub"], 0.0)
 
+    def test_fixed_and_sized_calendar_proof_reconcile_on_fx_scaled_next_open(self):
+        terms = {"mult": 14.0, "tick_size": 1.0, "margin_rate": 0.01, "reference_contract": "SiM6"}
+        rows = []
+        for d, mult, n_op, f_op, n_cl, f_cl in (
+            ("2026-01-05", 14.0, 1000.0, 1010.0, 1000.0, 1010.0),
+            ("2026-01-06", 14.5, 1000.0, 1012.0, 1000.0, 1015.0),
+            ("2026-01-07", 15.0, 1000.0, 1009.0, 1000.0, 1008.0),
+        ):
+            sp = (f_cl - n_cl) * mult
+            op_sp = (f_op - n_op) * mult
+            rows.append(
+                {
+                    **_proof_row(d, n_cl, f_cl),
+                    "spread": sp,
+                    "open_spread": op_sp,
+                    "spread_price": f_cl - n_cl,
+                    "spread_open_price": f_op - n_op,
+                    "near_close": n_cl * mult,
+                    "far_close": f_cl * mult,
+                    "near_open_price": n_op,
+                    "far_open_price": f_op,
+                    "margin": 0.01 * (n_cl + f_cl) * mult,
+                    "mult": mult,
+                    "dividend_in_window": False,
+                }
+            )
+        trade = {
+            "entry": rows[1],
+            "exit": rows[2],
+            "direction": -1,
+            "reason": "z_reverted",
+            "entry_price": rows[1]["open_spread"],
+            "exit_price": rows[2]["open_spread"],
+            "signal": {"kind": "z", "date": "2026-01-05", "value": 2.0},
+        }
+        prof = {**tariff_profile(1.0), "tariff_group": contracts.ASSETS["Si"]["group"]}
+        bm = {r["date"]: 1.0 for r in rows}
+        acc = account_trades(
+            "next_open",
+            {"SiH6-SiM6": [trade]},
+            bm,
+            prof,
+            native_spread=True,
+            quantity=1,
+            terms=terms,
+            window_rows={"SiH6-SiM6": rows},
+        )
+        win = {**_proof_window(rows), "pair": "SiH6-SiM6", "spread_instrument": "SiH6-SiM6"}
+        meta = {
+            **_proof_meta(quantity=1),
+            "asset": "Si",
+            "terms": terms,
+            "initial_capital": 600.0,
+        }
+        fixed = build_proof_payload(win, acc, meta)
+        self.assertEqual(
+            fixed["trades"][0]["entry"]["costs"],
+            {"exchange_clearing": 1.3, "broker": 0.0, "slippage": 14.0},
+        )
+        self.assertEqual(
+            fixed["trades"][0]["exit"]["costs"],
+            {"exchange_clearing": 1.35, "broker": 0.0, "slippage": 14.5},
+        )
+        self.assertEqual(fixed["trades"][0]["margin_rub"], 281.68)
+        self.assertEqual(fixed["trades"][0]["gross_rub"], 43.5)
+        self.assertEqual(fixed["trades"][0]["net_rub"], 12.35)
+        self.assertEqual(fixed["summary"]["ledger_reconciliation_rub"], 0.0)
+
 
 def test_asset_catalog_is_reexported_from_contracts_not_redefined() -> None:
     for name in (

@@ -41,10 +41,14 @@ BYTE_EXACT_PLATFORM = "Linux"
 # Re-recorded again for #344: simulate_marked_ledger now closes same-bar terminal
 # calendar trades on the entry bar instead of skipping exit costs; verified diff is
 # isolated to trial 7 SRH3/SRM3 (-7.417343105 -> -7.650809905 pp).
-BYTE_EXACT_RUN_ID = "eb7f4a44bc2e2d20"
-BYTE_EXACT_DIGEST = "bc344d71b6f213ac9ba72960be84b3b2b35d1ea3d73ebfabee352f9317ff949e"
+# Re-recorded again for #334: fixed-size calendar account_trades and simulate_marked_ledger
+# now price next_open tariffs, margins, and exit marks at causal open leg quotes and
+# fill_point instead of same-day EOD closes; verified diff is isolated to SRH3/SRM3
+# window 0 while pair window 1 is unchanged to 9 decimals.
+BYTE_EXACT_RUN_ID = "63d2ea90c684d46a"
+BYTE_EXACT_DIGEST = "210b486eafb753e3db8e81efdaf86dd503891d96978bc6d0a4b20a78e34cd98a"
 # Platform-independent: floats rounded to 9 decimals, generated ids replaced.
-NUMERIC_DIGEST = "8e025ee6ea3f6ed31437042e00b9516895c5b94f6e880f21e576932d6a857257"
+NUMERIC_DIGEST = "2ad255147e9d977ce22aa0c6ec52381e64025a0862588ae36c2c0bc73808382c"
 ROUND_DIGITS = 9
 
 

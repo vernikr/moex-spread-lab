@@ -33,7 +33,7 @@ from .calendar_zscore.engine import zscore_trades
 REFERENCE_ROUND_TRIP_COST = 4 * 5.5 + 2 * 2.0
 SPREAD_MULTIPLIER = {"secid": "SR", "tariff_group": "stock", "tick_value": 1.0, "tick_size": 1.0}
 FILLS = CALENDAR_FILLS
-_ACCOUNT_OPTS = frozenset({"native_spread", "quantity", "benchmark_dates"})
+_ACCOUNT_OPTS = frozenset({"native_spread", "quantity", "benchmark_dates", "terms", "window_rows"})
 _EVAL_OPTS = frozenset(
     {
         "native_spread",
@@ -42,6 +42,8 @@ _EVAL_OPTS = frozenset(
         "close_at_end",
         "zscore_options",
         "quantity",
+        "terms",
+        "window_rows",
     }
 )
 _RUNNER_OPTS = frozenset({"threshold", "zscore_options", "z_cache", "z_cache_key"})
@@ -196,17 +198,56 @@ def calendar_entry_bands(
     return plugin.band_engine(series, a, fill, far_point_value_rub=far_point_value_rub)
 
 
+def _quote_legs(row: Mapping[str, Any], pt: float, *, at_open: bool) -> tuple[float, float]:
+    if at_open and row.get("near_open_price") and row.get("far_open_price"):
+        return float(row["near_open_price"]), float(row["far_open_price"])
+    if row.get("near_price") and row.get("far_price"):
+        return float(row["near_price"]), float(row["far_price"])
+    return float(row["near_close"]) / pt, float(row["far_close"]) / pt
+
+
+def _fill_point(
+    row: Mapping[str, Any],
+    w_rows: Sequence[dict[str, Any]] | None,
+    row_idx: dict[str, int],
+    *,
+    at_open: bool,
+    ref_pt: float | None,
+) -> float:
+    cur_pt = float(row.get("mult", 1.0))
+    if not at_open or "mult" not in row:
+        return cur_pt
+    idx = row_idx.get(str(row["date"]))
+    if w_rows is not None and idx is not None:
+        if idx > 0:
+            return float(w_rows[idx - 1].get("mult", cur_pt))
+        return float(ref_pt) if ref_pt is not None else cur_pt
+    return float(ref_pt) if ref_pt is not None else cur_pt
+
+
 def trade_costs(
-    profile: dict[str, Any] | None, row: dict[str, Any], quantity: int, native_spread: bool
+    profile: dict[str, Any] | None,
+    row: dict[str, Any],
+    quantity: int,
+    native_spread: bool,
+    *,
+    point: float | None = None,
+    tick_size: float = 1.0,
+    at_open: bool = False,
 ) -> dict[str, float]:
     if profile is None:
-        return {"reference_flat": REFERENCE_ROUND_TRIP_COST / 2 * quantity}
-    a = {**SPREAD_MULTIPLIER, "tariff_group": profile.get("tariff_group", "stock")}
-    b = [
-        ({**a, "secid": "near"}, float(row["near_close"])),
-        ({**a, "secid": "far"}, float(row["far_close"])),
-    ]
-    return side_cost(profile, b, quantity, as_of=str(row["date"]), native_spread=native_spread)
+        return {"reference_flat": round(REFERENCE_ROUND_TRIP_COST / 2 * quantity, 2)}
+    pt = float(point) if point is not None else float(row.get("mult", 1.0))
+    near, far = _quote_legs(row, pt, at_open=at_open)
+    base = {
+        **SPREAD_MULTIPLIER,
+        "tick_size": tick_size,
+        "tick_value": pt * tick_size,
+        "tariff_group": profile.get("tariff_group", "stock"),
+    }
+    legs = [({**base, "secid": "near"}, near), ({**base, "secid": "far"}, far)]
+    unit = side_cost(profile, legs, 1, as_of=str(row["date"]), native_spread=native_spread)
+    return {key: round(val * quantity, 2) for key, val in unit.items()}
 
 
 def _benchmark_price_at(
@@ -223,6 +264,65 @@ def _benchmark_price_at(
     return benchmark[dates[max(0, d)]]
 
 
+def _account_single_trade(
+    pair: str,
+    item: dict[str, Any],
+    ctx: tuple[str, int, bool, dict[str, Any] | None, dict[str, float], list[str]],
+    terms_cfg: tuple[float | None, float, float | None],
+    win_ctx: tuple[Sequence[dict[str, Any]] | None, dict[str, int]],
+) -> tuple[dict[str, Any], float, float, float]:
+    label, quantity, native_spread, profile, benchmark, dates = ctx
+    ref_pt, tick_size, margin_rate = terms_cfg
+    w_rows, row_idx = win_ctx
+    a, b = item["entry"], item["exit"]
+    g = int(item["direction"])
+    at_open_ent = label == "next_open"
+    at_open_ext = at_open_ent and item.get("reason") != "end_of_window"
+    ent_pt = _fill_point(a, w_rows, row_idx, at_open=at_open_ent, ref_pt=ref_pt)
+    ext_pt = _fill_point(b, w_rows, row_idx, at_open=at_open_ext, ref_pt=ref_pt)
+    near_ent, far_ent = _quote_legs(a, ent_pt, at_open=at_open_ent)
+    h = g * (float(item["exit_price"]) - float(item["entry_price"])) * quantity
+    i = trade_costs(
+        profile, a, quantity, native_spread, point=ent_pt, tick_size=tick_size, at_open=at_open_ent
+    )
+    j = trade_costs(
+        profile, b, quantity, native_spread, point=ext_pt, tick_size=tick_size, at_open=at_open_ext
+    )
+    k = sum(i.values()) + sum(j.values())
+    q = _benchmark_price_at(benchmark, dates, a)
+    r = _benchmark_price_at(benchmark, dates, b)
+    unit_margin = (
+        margin_rate * (near_ent + far_ent) * ent_pt
+        if margin_rate is not None
+        else float(a["margin"])
+    )
+    margin_rub = round(unit_margin * quantity, 2)
+    m = margin_rub * (r / q - 1)
+    rec = row_dict(
+        _TRADE_KEYS,
+        (
+            pair,
+            a["date"],
+            b["date"],
+            g,
+            quantity,
+            item["entry_price"],
+            item["exit_price"],
+            round(h, 2),
+            round(k, 2),
+            i,
+            j,
+            item["reason"],
+            item["signal"],
+            margin_rub,
+            round(m, 2),
+            a,
+            b,
+        ),
+    )
+    return rec, h, k, m
+
+
 def account_trades(
     label: str,
     per_pair: dict[str, list[dict[str, Any]]],
@@ -237,46 +337,25 @@ def account_trades(
     quantity = int(options.get("quantity", 1))
     benchmark_dates: list[str] | None = options.get("benchmark_dates")
     dates = benchmark_dates if benchmark_dates is not None else sorted(benchmark)
+    terms: Mapping[str, Any] | None = options.get("terms")
+    window_rows: Mapping[str, Sequence[dict[str, Any]]] | None = options.get("window_rows")
+    terms_cfg = (
+        float(terms["mult"]) if terms and "mult" in terms else None,
+        float(terms.get("tick_size", 1.0)) if terms else 1.0,
+        float(terms["margin_rate"]) if terms and "margin_rate" in terms else None,
+    )
+    ctx = (label, quantity, native_spread, profile, benchmark, dates)
     c = d = e = 0.0
     trades: list[dict[str, Any]] = []
     for o, p in per_pair.items():
+        w_rows = window_rows.get(o) if window_rows is not None else None
+        row_idx = {str(r["date"]): idx for idx, r in enumerate(w_rows)} if w_rows else {}
         for item in p:
-            a, b = item["entry"], item["exit"]
-            g = int(item["direction"])
-            h = g * (float(item["exit_price"]) - float(item["entry_price"])) * quantity
-            i = trade_costs(profile, a, quantity, native_spread)
-            j = trade_costs(profile, b, quantity, native_spread)
-            k = sum(i.values()) + sum(j.values())
-            q = _benchmark_price_at(benchmark, dates, a)
-            r = _benchmark_price_at(benchmark, dates, b)
-            m = float(a["margin"]) * quantity * (r / q - 1)
+            rec, h, k, m = _account_single_trade(o, item, ctx, terms_cfg, (w_rows, row_idx))
             c += h
             d += k
             e += m
-            trades.append(
-                row_dict(
-                    _TRADE_KEYS,
-                    (
-                        o,
-                        a["date"],
-                        b["date"],
-                        g,
-                        quantity,
-                        item["entry_price"],
-                        item["exit_price"],
-                        round(h, 2),
-                        round(k, 2),
-                        i,
-                        j,
-                        item["reason"],
-                        item["signal"],
-                        round(float(a["margin"]) * quantity, 2),
-                        round(m, 2),
-                        a,
-                        b,
-                    ),
-                )
-            )
+            trades.append(rec)
     n = c - d
     return row_dict(
         _ACCOUNT_KEYS,
@@ -349,6 +428,8 @@ def evaluate_variants(
     close_at_end = bool(options.get("close_at_end", False))
     zscore_options: dict[str, Any] | None = options.get("zscore_options")
     quantity = int(options.get("quantity", 1))
+    terms = options.get("terms")
+    window_rows = options.get("window_rows") or pairs
     variants: list[dict[str, Any]] = []
     for label, delay, fill in FILLS:
         for strategy in ("convergence_to_ruonia", "zscore_mean_reversion"):
@@ -366,7 +447,15 @@ def evaluate_variants(
                     {
                         "strategy": strategy,
                         "cost_model": "reference_flat_round_trip",
-                        **account_trades(label, per_pair, benchmark, None, quantity=quantity),
+                        **account_trades(
+                            label,
+                            per_pair,
+                            benchmark,
+                            None,
+                            quantity=quantity,
+                            terms=terms,
+                            window_rows=window_rows,
+                        ),
                     }
                 )
             variants.append(
@@ -380,6 +469,8 @@ def evaluate_variants(
                         profile,
                         native_spread=native_spread,
                         quantity=quantity,
+                        terms=terms,
+                        window_rows=window_rows,
                     ),
                 }
             )

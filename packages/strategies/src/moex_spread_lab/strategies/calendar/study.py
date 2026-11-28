@@ -183,7 +183,11 @@ def _evaluated_span_years(windows: list[dict[str, Any]], liquid: list[dict[str, 
 
 
 def _evaluate_asset_study(
-    asset: str, windows: list[dict[str, Any]], benchmark: dict[str, float], profile: dict[str, Any]
+    asset: str,
+    windows: list[dict[str, Any]],
+    benchmark: dict[str, float],
+    profile: dict[str, Any],
+    asset_terms: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if not windows:
         return {"status": "no_complete_windows"}
@@ -201,6 +205,8 @@ def _evaluate_asset_study(
             skip_dividend_windows_in_zscore=False,
             close_at_end=True,
             zscore_options=zscore_options(asset),
+            terms=asset_terms,
+            window_rows={a["pair"]: a["rows"] for a in liquid},
         )
         if c
         else []
@@ -273,6 +279,7 @@ def run_calendar_study(
             build_windows(histories, asset, b[asset], c, factors) if asset in b else [],
             benchmark,
             profile,
+            asset_terms=b.get(asset),
         )
         for asset in a
     }

@@ -153,7 +153,12 @@ def _accumulate_trades(
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Mark every trade against the daily ledger and return it with the payload summary."""
     ledger, marked, cumulative = simulate_marked_ledger(
-        ctx.window["rows"], trades, ctx.quantity, compact=compact
+        ctx.window["rows"],
+        trades,
+        ctx.quantity,
+        compact=compact,
+        open_fill=ctx.fill_label == "next_open",
+        reference_point=float(ctx.terms["mult"]),
     )
     fx_drift = 0.0
     for trade in trades:

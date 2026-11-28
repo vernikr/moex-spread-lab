@@ -276,13 +276,15 @@ def execute_calendar_proof(
         }
     else:
         account = account_trades(
-            "proof",
+            fill_label,
             per_pair,
             data["benchmark"],
             profile,
             native_spread=native_order,
             quantity=quantity,
             benchmark_dates=data["benchmark_dates"],
+            terms=data["terms"][asset],
+            window_rows={pair: window["rows"]},
         )
     series_cache = cache.setdefault("series", {}) if (cache is not None and metrics_only) else None
     series_key = (*scope, through, fill, quantity) if timeframe == "1h" else (*scope, through)

@@ -40,29 +40,44 @@ class _LedgerSim:
     by_entry: dict[str, dict[str, Any]]
     by_num: dict[int, dict[str, Any]]
     marked: dict[int, float]
+    disp_marked: dict[int, float] = field(default_factory=dict)
     position: dict[str, Any] | None = None
     cumulative: float = 0.0
     ledger: list[dict[str, Any]] = field(default_factory=list)
 
 
+def _record_mark(sim: _LedgerSim, num: int, raw_delta: float) -> float:
+    sim.marked[num] += raw_delta
+    target = round(sim.marked[num], 2)
+    step = round(target - sim.disp_marked.get(num, 0.0), 2)
+    sim.disp_marked[num] = target
+    return step
+
+
 def _step_open_position(
-    sim: _LedgerSim, row: dict[str, Any], day: str, point: float, vol_ok: bool, ext_ok: bool
+    sim: _LedgerSim,
+    row: dict[str, Any],
+    day: str,
+    pts: tuple[float, float, bool],
+    vol_ok: bool,
+    ext_ok: bool,
 ) -> tuple[float, float]:
     if sim.position is None:
         return 0.0, 0.0
-    trade = sim.by_num[sim.position["number"]]
+    close_pt, open_pt, open_fill = pts
+    num = int(sim.position["number"])
+    trade = sim.by_num[num]
     forced = trade["reason"] == "end_of_window"
     if trade["exit"]["date"] == day and (ext_ok or forced):
         end = float(trade["exit"]["spread_fill"])
-        b = sim.position["sign"] * (end - sim.position["mark"]) * point
-        sim.marked[sim.position["number"]] += b
+        pt = open_pt if (open_fill and not forced) else close_pt
+        b = _record_mark(sim, num, sim.position["sign"] * (end - sim.position["mark"]) * pt)
         e = sum(trade["exit"]["costs"].values())
         sim.position = None
         return b, e
     if vol_ok:
         c = float(row["spread_price"])
-        b = sim.position["sign"] * (c - sim.position["mark"]) * point
-        sim.marked[sim.position["number"]] += b
+        b = _record_mark(sim, num, sim.position["sign"] * (c - sim.position["mark"]) * close_pt)
         sim.position["mark"] = c
         return b, 0.0
     return 0.0, 0.0
@@ -74,6 +89,7 @@ def _step_entry_position(
     a = sim.by_entry.get(day) if ent_ok else None
     if not a:
         return 0.0, 0.0
+    num = int(a["number"])
     c = 1 if a["side"] == "long_spread" else -1
     g = sum(a["entry"]["costs"].values())
     d = float(a["entry"]["spread_fill"])
@@ -81,22 +97,26 @@ def _step_entry_position(
         bool(row.get("exit_eligible", vol_ok)) or a["reason"] == "end_of_window"
     ):
         end = float(a["exit"]["spread_fill"])
-        b = c * (end - d) * point
-        sim.marked[a["number"]] += b
+        b = _record_mark(sim, num, c * (end - d) * point)
         return b, g + sum(a["exit"]["costs"].values())
     if vol_ok:
         e = float(row["spread_price"])
-        b = c * (e - d) * point
-        sim.marked[a["number"]] += b
+        b = _record_mark(sim, num, c * (e - d) * point)
         f = e
     else:
         b, f = 0.0, d
-    sim.position = {"sign": c, "mark": f, "number": int(a["number"])}
+    sim.position = {"sign": c, "mark": f, "number": num}
     return b, g
 
 
 def simulate_marked_ledger(
-    rows: list[dict[str, Any]], trades: list[dict[str, Any]], quantity: int, *, compact: bool
+    rows: list[dict[str, Any]],
+    trades: list[dict[str, Any]],
+    quantity: int,
+    *,
+    compact: bool,
+    open_fill: bool = False,
+    reference_point: float | None = None,
 ) -> tuple[list[dict[str, Any]], dict[int, float], float]:
     sim = _LedgerSim(
         quantity=quantity,
@@ -104,16 +124,22 @@ def simulate_marked_ledger(
         by_num={int(a["number"]): a for a in trades},
         marked={int(a["number"]): 0.0 for a in trades},
     )
-    for row in rows:
+    for idx, row in enumerate(rows):
         day = row["date"]
-        point = float(row["mult"]) * quantity
+        close_pt = float(row["mult"]) * quantity
+        raw_open_mult = (
+            float(rows[idx - 1]["mult"])
+            if idx > 0
+            else float(reference_point if reference_point is not None else row["mult"])
+        )
+        open_pt = raw_open_mult * quantity
         vol_ok = bool(
             row.get("volume_eligible", row.get("min_volume") is not None and row["min_volume"] > 0)
         )
         ent_ok = bool(row.get("entry_eligible", vol_ok))
         ext_ok = bool(row.get("exit_eligible", vol_ok))
-        c, d = _step_open_position(sim, row, day, point, vol_ok, ext_ok)
-        e, f = _step_entry_position(sim, row, day, point, vol_ok, ent_ok)
+        c, d = _step_open_position(sim, row, day, (close_pt, open_pt, open_fill), vol_ok, ext_ok)
+        e, f = _step_entry_position(sim, row, day, close_pt, vol_ok, ent_ok)
         a, b = c + e, d + f
         sim.cumulative += a - b
         sim.ledger.append(

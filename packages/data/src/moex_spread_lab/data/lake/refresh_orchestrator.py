@@ -176,22 +176,14 @@ def _save_report(root: Path, report: dict[str, Any]) -> dict[str, Any]:
     return report
 
 
-def _run(
+def _collect(
     root: Path,
     fetcher: SegmentFetcher,
     options: RefreshOptions,
+    plan: dict[str, Any],
     progress: ProgressCallback | None,
     cancelled: Callable[[], None] | None,
-) -> dict[str, Any]:
-    if progress:
-        progress({"stage": "checking", "percent": 5, "label": "Проверка обязательного набора…"})
-    plan = required_inputs(
-        root,
-        registry=options.registry,
-        timeframes=options.timeframes,
-        as_of=options.as_of,
-        trading_days=options.trading_days,
-    )
+) -> tuple[dict[str, bytes], list[dict[str, Any]]]:
     staging, cache = _prepare_staging(root, plan)
     inputs = RefreshStaging(staging, cache)
     reports: list[dict[str, Any]] = []
@@ -212,6 +204,19 @@ def _run(
         reports.append(_fetch_segment(seg, fetcher, options, inputs))
     if cancelled:
         cancelled()
+    contract_files: dict[str, bytes] = {}
+    contract_reports: list[dict[str, Any]] = []
+    prepare_contracts = getattr(fetcher, "prepare_contracts", None)
+    if prepare_contracts is not None:
+        if progress:
+            progress(
+                {
+                    "stage": "contracts",
+                    "percent": 86,
+                    "label": "Загрузка недостающих спецификаций контрактов…",
+                }
+            )
+        contract_files, contract_reports = prepare_contracts(staging, plan["required"])
     staged: dict[str, bytes] = {}
     if all(item["obtained"] for item in reports):
         if progress:
@@ -223,6 +228,30 @@ def _run(
                 }
             )
         staged = inputs.validate(plan["required"], reports, cancelled)
+    staged.update(contract_files)
+    reports.extend(contract_reports)
+    return staged, reports
+
+
+def _run(
+    root: Path,
+    fetcher: SegmentFetcher,
+    options: RefreshOptions,
+    progress: ProgressCallback | None,
+    cancelled: Callable[[], None] | None,
+) -> dict[str, Any]:
+    if progress:
+        progress({"stage": "checking", "percent": 5, "label": "Проверка обязательного набора…"})
+    plan = required_inputs(
+        root,
+        registry=options.registry,
+        timeframes=options.timeframes,
+        as_of=options.as_of,
+        trading_days=options.trading_days,
+    )
+    staged, reports = _collect(root, fetcher, options, plan, progress, cancelled)
+    total = len(plan["required"])
+    prepare_contracts = getattr(fetcher, "prepare_contracts", None)
     failed = [s for s in reports if not s["obtained"]]
     report: dict[str, Any] = {
         "segments": reports,
@@ -251,6 +280,8 @@ def _run(
         "timeframes": options.timeframes,
         "as_of": options.as_of,
         "trading_days": options.trading_days,
+        "require_contracts": prepare_contracts is not None,
+        "contract_segments": plan["required"],
     }
     try:
         applied, unchanged, message, digest = publish_inputs(

@@ -143,3 +143,17 @@ fetched. Reuse requires the same required-set plan, local input baseline and
 staging date. A changed scope, baseline or date can require a fresh download.
 Neither action publishes a partial set; automatic transient-error retries are
 bounded, and there is no background retry loop.
+
+Resume only checks safe file membership and presence. Full checksum, candle
+semantics and per-window coverage validation runs once per unique staged file
+when the complete required set is collected, immediately before publication.
+Invalid segments block the whole apply and lose their completion marker for
+the next manual retry. Validation does not rewrite retained candle files.
+
+Live global refresh also requires exact contract specifications. Missing or
+invalid lot size, tick size/value, margin or source vintage blocks publication,
+even when all candles exist. Exact ISS rows keep their receipt/source identity;
+an empty response for an expired instrument is not permission to borrow another
+contract's terms. Existing specifications retain current-intake precedence over
+historical fallback. Candle coverage and specification completeness are reported
+separately; neither is a guarantee of research or execution readiness.

@@ -13,9 +13,11 @@ from typing import Any
 
 import truststore
 
+from ..iss.catalog import normalize_iss_payload
 from ..iss.iss_candles import fetch_candle_series
-from ..iss.iss_http import IssIntakeError
+from ..iss.iss_http import IssIntakeError, fetch_json_with_raw
 from .bar_types import DataLakeError
+from .contract_refresh import prepare_contracts
 from .inputs_manifest import resolve_candle_source
 from .legacy_series import read_legacy_series
 from .refresh_merge import overlap_start, payload_watermark
@@ -112,6 +114,7 @@ class IssRefreshFetcher:
         check_cancelled: Callable[[], None] | None,
     ):
         self.root = root.resolve()
+        self.options = options
         self.opener = opener or partial(
             urllib.request.urlopen, context=truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         )
@@ -171,6 +174,36 @@ class IssRefreshFetcher:
         return rel, (
             json.dumps(merged, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
         ).encode()
+
+    def _contract(self, secid: str) -> dict[str, Any] | str:
+        url = f"https://iss.moex.com/iss/engines/futures/markets/forts/securities/{secid}.json"
+        try:
+            payload, received, digest, _ = fetch_json_with_raw(url, timeout=20, opener=self._open)
+            normalized = normalize_iss_payload(
+                payload, url=url, received_at=received, raw_sha256=digest
+            )
+            rows = [r for r in normalized["instruments"] if r["secid"] == secid]
+            return (
+                {**rows[0], "source": normalized["source"]}
+                if len(rows) == 1
+                else "contract_terms_missing"
+            )
+        except IssIntakeError as exc:
+            return _failure(exc)
+
+    def prepare_contracts(
+        self, staging: Path, segments: list[dict[str, Any]]
+    ) -> tuple[dict[str, bytes], list[dict[str, Any]]]:
+        self.check_cancelled()
+        return prepare_contracts(
+            self.root,
+            staging,
+            segments,
+            self._contract,
+            self.options.max_retries,
+            self.options.sleep_fn,
+            self.options.base_delay,
+        )
 
     def __call__(self, seg: dict[str, Any]) -> SegmentFetchResult:
         files: dict[str, bytes] = {}

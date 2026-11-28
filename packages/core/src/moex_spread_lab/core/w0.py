@@ -282,6 +282,11 @@ def _selected_contract(
     }
 
 
+def validate_contract_terms(secid: str, instrument: dict[str, Any] | None) -> dict[str, Any]:
+    """The shared proof/refresh boundary for complete, positive financial terms."""
+    return _selected_contract(secid, instrument, set(), W0Error)
+
+
 def load_contracts(
     path: Path,
     near: str,

@@ -260,7 +260,7 @@ bindSettings(show);
       status(`${(c.assets || []).length} календарных активов · ${(c.pair_screen?.pairs || []).length} пар в реестре · кэш до ${c.till || '—'}`, true);
       void api('/api/proof/coverage').then(coverage => {
         if (state.catalog === c && typeof coverage?.pairs_total === 'number') {
-          status(`Данные: ${coverage.pairs_ready} из ${coverage.pairs_total} пар · часовые до ${coverage.h1_till || '—'}`, true);
+          status(`Дневные свечи: ${coverage.pairs_ready} из ${coverage.pairs_total} пар · часовые до ${coverage.h1_till || '—'}${coverage.contracts_missing?.length ? ` · неполные спецификации: ${coverage.contracts_missing.length}` : ''}`, true);
         }
       }).catch(() => {});
     }

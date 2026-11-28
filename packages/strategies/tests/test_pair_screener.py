@@ -571,3 +571,21 @@ def test_catalog_derives_unavailability_from_manifest_cold_start(tmp_path: Path)
     assert entry["status"] == "intake_required"
     assert entry["proof_strategies"] == {"mean_reversion": False, "funding_only": False}
     assert entry["data_diagnostics"]["code"] == "h1_outside_known_paths"
+
+
+def test_catalog_blocks_missing_terms_before_proof_despite_existing_candles(tmp_path):
+    from moex_spread_lab.strategies.pair_screener.catalog import catalog
+
+    _write_fixture(tmp_path)
+    inputs = ScreenerInputs(tmp_path)
+    payload = json.loads(inputs.contracts.read_text())
+    payload["instruments"] = [r for r in payload["instruments"] if r["secid"] != "CRZ6"]
+    inputs.contracts.write_text(json.dumps(payload))
+    entry = catalog(
+        inputs, registry=(next(p for p in PAIRS if p["pair_id"] == "CNYRUBF/CRZ6"),), timeframe="1d"
+    )["pairs"][0]
+    assert entry["observations"] >= 2
+    assert entry["status"] == "intake_required"
+    assert entry["data_diagnostics"]["code"] == "contract_terms_missing"
+    assert not any(entry["proof_strategies"].values())
+    assert "CRZ6" in entry["data_reasons"]["mean_reversion"]

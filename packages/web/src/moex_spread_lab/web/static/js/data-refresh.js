@@ -9,6 +9,7 @@ const REASONS = {
   source_refused: 'MOEX отказала в доступе к данным.',
   not_exists: 'Источник не предоставляет необходимую историю.',
   empty_response: 'MOEX вернула пустой ответ. Наличие истории не подтверждено.',
+  contract_terms_missing: 'Отсутствует полная спецификация контракта. Нужны подтверждённые параметры лота, шага цены и ГО; свечей недостаточно.',
   invalid_data: 'Полученные данные не прошли проверку.',
   invalid_window: 'Не удалось определить период загрузки.',
   publication_failed: 'Не удалось безопасно применить полный набор.',
@@ -73,7 +74,7 @@ export async function syncRefreshButtonStatus({ preserveReport = false } = {}) {
       : 'Успешная проверка обновлений ещё не выполнялась.';
     const cov = info.coverage;
     $('refresh-data-coverage').textContent = cov
-      ? `Пары с доступными дневными данными: ${cov.pairs_ready} из ${cov.pairs_total}. Последняя дата среди часовых рядов: ${cov.h1_till || '—'}. Покрытие отдельных рядов различается.` : '';
+      ? `Пары с доступными дневными свечами: ${cov.pairs_ready} из ${cov.pairs_total}. Последняя дата среди часовых рядов: ${cov.h1_till || '—'}. Покрытие отдельных рядов различается.${cov.contracts_missing?.length ? ` Неполные спецификации: ${cov.contracts_missing.join(', ')}. Расчёт этих контрактов недоступен.` : ''}` : '';
   } catch (_) {
     if (request !== statusRequest || controller) return;
     refreshBlocked = true;

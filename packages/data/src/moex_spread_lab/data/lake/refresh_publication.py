@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from .bar_types import DataLakeError
+from .contract_refresh import validate_required_terms
 from .inputs_manifest import build_inputs_manifest, read_inputs_manifest
 from .io import atomic_write_json
 
@@ -62,7 +63,10 @@ def _build_generation(
         target = candidate / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(raw)
-    manifest = build_inputs_manifest(candidate, **manifest_options)
+    options = dict(manifest_options)
+    require_contracts = options.pop("require_contracts", False)
+    options.pop("contract_segments", None)
+    manifest = build_inputs_manifest(candidate, **options)
     required = [
         entry
         for tf_map in manifest["pairs"].values()
@@ -71,6 +75,10 @@ def _build_generation(
     ]
     if any(entry["status"] != "complete" for entry in required):
         raise DataLakeError("incomplete_pair_coverage")
+    if require_contracts:
+        validate_required_terms(
+            candidate, [{"near": entry["near"], "far": entry["far"]} for entry in required]
+        )
     atomic_write_json(candidate / GENERATION_MANIFEST, manifest)
     return manifest
 
@@ -102,6 +110,8 @@ def publish_inputs(
         digest = current.get("manifest_sha256") if current else None
         changed = _content_changed(root, files)
         if not changed and current:
+            if manifest_options.get("require_contracts"):
+                validate_required_terms(root, manifest_options["contract_segments"])
             return False, True, "Проверено. Новых данных нет", digest
         with tempfile.TemporaryDirectory(
             prefix="refresh-generation-", dir=root / "data", ignore_cleanup_errors=True

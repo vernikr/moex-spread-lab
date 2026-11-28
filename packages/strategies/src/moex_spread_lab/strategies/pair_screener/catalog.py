@@ -14,7 +14,7 @@ from moex_spread_lab.accounting.account_risk import (
 )
 from moex_spread_lab.core.settings import INITIAL_CAPITAL, MIN_DAILY_VOLUME
 from moex_spread_lab.core.timeframes import DEFAULT_TIMEFRAME, TimeframeSpec, get_timeframe
-from moex_spread_lab.core.w0 import W0Error
+from moex_spread_lab.core.w0 import W0Error, validate_contract_terms
 from moex_spread_lab.data import universe as _catalog
 from moex_spread_lab.data.lake.bar_types import DataLakeError
 from moex_spread_lab.data.lake.inputs_manifest import read_inputs_manifest
@@ -85,8 +85,8 @@ def _read_instruments(path: Path) -> Instruments:
 
 def _load_instruments(inputs: ScreenerInputs) -> Instruments:
     """Current intake first, then historical terms layered on top (unknown keys kept)."""
-    instruments = _read_instruments(inputs.contracts)
-    instruments.update(_read_instruments(inputs.root / "data/w1/historical-contracts.json"))
+    instruments = _read_instruments(inputs.root / "data/w1/historical-contracts.json")
+    instruments.update(_read_instruments(inputs.contracts))
     return instruments
 
 
@@ -415,6 +415,29 @@ def _catalog_pair_entry(
     return entry
 
 
+def _gate_contract_terms(entry: PairEntry, instruments: Instruments) -> None:
+    if entry["observations"] < 2:
+        return
+    for secid in (entry["near"], entry["far"]):
+        try:
+            validate_contract_terms(secid, instruments.get(secid))
+        except W0Error:
+            reason = f"Неполная спецификация контракта {secid}: нужны проверенные параметры лота, шага цены и ГО."
+            entry.update(
+                status="intake_required",
+                strategies={"mean_reversion": False, "funding_only": False},
+                proof_strategies={"mean_reversion": False, "funding_only": False},
+                data_reasons={"mean_reversion": reason, "funding_only": reason},
+                data_diagnostics={
+                    "code": "contract_terms_missing",
+                    "secid": secid,
+                    "timeframe": entry["timeframe"],
+                    "action": "run_intake",
+                },
+            )
+            return
+
+
 def catalog(
     inputs: ScreenerInputs,
     *,
@@ -452,6 +475,8 @@ def catalog(
                     through=through,
                 )
             )
+    for entry in pairs:
+        _gate_contract_terms(entry, instruments)
     return {
         "timeframe": timeframe,
         "pairs": pairs,

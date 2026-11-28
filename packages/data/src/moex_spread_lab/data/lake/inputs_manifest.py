@@ -8,10 +8,16 @@ from datetime import date
 from pathlib import Path
 from typing import Any, cast
 
-from moex_spread_lab.core.w0 import canonical_bytes, sha256_bytes, sha256_file
+from moex_spread_lab.core.w0 import (
+    canonical_bytes,
+    sha256_bytes,
+    sha256_file,
+    validate_contract_terms,
+)
 from moex_spread_lab.data import universe as _universe
 
 from .bar_types import DataLakeError, resolve_h1_source
+from .contract_refresh import read_terms
 from .io import atomic_write_json
 
 INPUTS_MANIFEST_SCHEMA = "msl.inputs-manifest.v1"
@@ -27,7 +33,7 @@ def manifest_path(root: Path) -> Path:
 
 def load_contracts(root: Path) -> dict[str, dict[str, Any]]:
     instruments: dict[str, dict[str, Any]] = {}
-    for rel in ("data/w1/current-intake.json", "data/w1/historical-contracts.json"):
+    for rel in ("data/w1/historical-contracts.json", "data/w1/current-intake.json"):
         path = root / rel
         try:
             payload: object = json.loads(path.read_text(encoding="utf-8"))
@@ -281,7 +287,32 @@ def read_inputs_manifest(root: Path) -> dict[str, Any] | None:
     return data
 
 
+def _missing_terms(root: Path, manifest: dict[str, Any]) -> list[str]:
+    try:
+        terms = read_terms(root)
+    except (OSError, ValueError, KeyError, TypeError):
+        terms = {}
+    secids = {
+        entry[leg]
+        for tfs in manifest.get("pairs", {}).values()
+        for entry in tfs.values()
+        if entry.get("status") != "not_applicable"
+        for leg in ("near", "far")
+    }
+    missing: list[str] = []
+    for secid in sorted(secids):
+        try:
+            validate_contract_terms(secid, terms.get(secid))
+        except ValueError:
+            missing.append(secid)
+    return missing
+
+
 def coverage_health(root: Path, *, timeframe: str = "1d") -> dict[str, Any]:
     manifest = read_inputs_manifest(root) or build_inputs_manifest(root)
     summary = _summarize_manifest(manifest.get("pairs", {}), timeframe=timeframe)
-    return {**summary, "manifest_sha256": manifest.get("manifest_sha256")}
+    return {
+        **summary,
+        "manifest_sha256": manifest.get("manifest_sha256"),
+        "contracts_missing": _missing_terms(root, manifest),
+    }

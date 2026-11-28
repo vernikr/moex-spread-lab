@@ -47,8 +47,28 @@ def candle_transport(calls, *, empty=False, price=100):
 
 
 @pytest.fixture
-def options(monkeypatch):
+def options(monkeypatch, tmp_path):
     monkeypatch.delenv("MOEX_OFFLINE_ONLY", raising=False)
+    intake = tmp_path / "data/w1/current-intake.json"
+    intake.parent.mkdir(parents=True)
+    intake.write_text(
+        json.dumps(
+            {
+                "instruments": [
+                    {
+                        "secid": s,
+                        "lot_size": 1,
+                        "tick_size": 1,
+                        "tick_value": 1,
+                        "initial_margin": 100,
+                        "source_vintage": "test",
+                        "expiry": "2027-01-01",
+                    }
+                    for s in ("TEST", "FAR")
+                ]
+            }
+        )
+    )
     monkeypatch.setitem(universe.HISTORY_WINDOWS, PAIR["pair_id"], ("2026-06-01", "2026-06-02"))
     return RefreshOptions(registry=(PAIR,), timeframes=("1h",), sleep_fn=lambda _: None)
 
@@ -115,7 +135,7 @@ def test_retry_empty_and_unavailable_history_block_all_apply(tmp_path, options):
     calls = []
     report = refresh(tmp_path, options, calls, empty=True)
     assert report["segments"][0]["reason_code"] == "empty_response"
-    assert not (tmp_path / "data/w1").exists()
+    assert not (tmp_path / "data/w1/candles").exists()
     attempts = []
     real = make_iss_fetcher(tmp_path, options=options, opener=candle_transport([]))
 
@@ -171,7 +191,7 @@ def test_resume_rechecks_hashes_and_plan(tmp_path, options):
 
 def test_expiry_is_not_a_reason_to_discard_required_history(tmp_path, options):
     path = tmp_path / "data/w1/current-intake.json"
-    path.parent.mkdir(parents=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"instruments": [{"secid": "FAR", "expiry": "2026-06-02"}]}))
     plan = required_inputs(tmp_path, registry=(PAIR,), timeframes=("1h",), as_of="2026-11-28")
     assert len(plan["required"]) == 1
@@ -208,7 +228,7 @@ def test_cancel_after_download_never_publishes(tmp_path, options):
 
     with pytest.raises(ConnectionAbortedError):
         run_refresh(tmp_path, fetch, options=options, check_cancelled=cancelled)
-    assert not (tmp_path / "data/w1").exists()
+    assert not (tmp_path / "data/w1/candles").exists()
 
 
 def test_request_read_lock_delays_global_switch(tmp_path, options):
@@ -264,7 +284,9 @@ def test_successful_exchange_replaces_both_legs_and_manifest(tmp_path, options):
     assert result["applied"], result
     after = file_snapshot(tmp_path)
     assert set(after) == set(before)
-    assert all(after[rel] != raw for rel, raw in before.items())
+    assert all(
+        after[rel] != raw for rel, raw in before.items() if not rel.endswith("current-intake.json")
+    )
     assert all(
         json.loads(raw)["rows"][0]["close"] == 101
         for rel, raw in after.items()
@@ -291,4 +313,55 @@ def test_source_failure_classification(tmp_path, options, message, code):
     opts = replace(options, max_retries=0)
     result = run_refresh(tmp_path, fetch, options=opts)
     assert result["segments"][0]["reason_code"] == code
-    assert not (tmp_path / "data/w1").exists()
+    assert not (tmp_path / "data/w1/candles").exists()
+
+
+@pytest.mark.parametrize("provide", [True, False])
+def test_refresh_requires_exact_specifications_and_publishes_them_atomically(
+    tmp_path, options, provide
+):
+    intake = tmp_path / "data/w1/current-intake.json"
+    payload = json.loads(intake.read_text())
+    payload["instruments"] = [r for r in payload["instruments"] if r["secid"] != "FAR"]
+    intake.write_text(json.dumps(payload))
+    before = file_snapshot(tmp_path)
+    candles = candle_transport([])
+    requests = []
+
+    def opener(request, **kwargs):
+        requests.append(request.full_url)
+        if "/candles." in request.full_url:
+            return candles(request, **kwargs)
+        columns = ["SECID", "LASTDELDATE", "LOTVOLUME", "MINSTEP", "STEPPRICE", "INITIALMARGIN"]
+        rows = [["FAR", "2027-01-01", 10, 0.1, 1, 200]] if provide else []
+        return JsonResponse(
+            json.dumps(
+                {
+                    "securities": {"columns": columns, "data": rows},
+                    "marketdata": {"columns": [], "data": []},
+                }
+            ).encode()
+        )
+
+    fetch = make_iss_fetcher(tmp_path, options=options, opener=opener)
+    result = run_refresh(tmp_path, fetch, options=options)
+    if not provide:
+        assert not result["applied"]
+        assert result["segments"][-1] == {
+            "id": "contract:FAR",
+            "obtained": False,
+            "reason_code": "contract_terms_missing",
+        }
+        assert file_snapshot(tmp_path) == before
+        return
+    assert result["applied"]
+    from moex_spread_lab.core.w0 import load_contracts
+
+    terms, _ = load_contracts(intake, "TEST", "FAR")
+    assert terms["FAR"]["lot_size"] == 10
+    archived = json.loads((tmp_path / "data/w1/historical-contracts.json").read_text())
+    row = archived["instruments"][0]
+    assert row["secid"] == "FAR"
+    assert row["source"]["raw_response_sha256"]
+    assert row["historical_evidence"] is False
+    assert sum("/securities/FAR.json" in r for r in requests) == 1

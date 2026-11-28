@@ -121,7 +121,7 @@ function syncPairHint() {
   const p = pairAvailability(currentPair());
   const reasonKey = pairCatalogSlot($('strategy').value);
   $('pair-hint').textContent = p
-    ? `${p.data_reasons?.[reasonKey] || CATSTATUS_RU[p.status] || p.status.replaceAll('_', ' ')} · маржа ≈ ${p.max_pair_margin_rub != null ? fmt((p.max_pair_margin_rub / state.preferences.initial_capital_rub) * 100, 2) + '% капитала' : '—'}${p.expiry ? ' · экспирация дальней ноги ' + p.expiry : ''}`
+    ? `${CATSTATUS_RU[p.status] || pairUnavailable(p, reasonKey)} · маржа ≈ ${p.max_pair_margin_rub != null ? fmt((p.max_pair_margin_rub / state.preferences.initial_capital_rub) * 100, 2) + '% капитала' : '—'}${p.expiry ? ' · экспирация дальней ноги ' + p.expiry : ''}`
     : '';
 }
 

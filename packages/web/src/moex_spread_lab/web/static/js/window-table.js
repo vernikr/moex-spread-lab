@@ -1,4 +1,5 @@
 import { $, FILL_RU, apiStream, cls, el, emit, finishProgress, fmt, signed, startProgress, updateProgressChannel } from './dom.js';
+import { shortReason } from './data-reasons.js';
 import { settingsKey, state, strategyLabel, targetKey } from './state.js';
 import { leafPlan, proofPlanKey } from './strategy-plans.js';
 
@@ -69,7 +70,7 @@ function windowRow(l, onOpen, onCheck) {
   if (!l.enabled) {
     const missing = el('span', 'window-download', '⇩');
     missing.dataset.icon = 'download';
-    missing.title = 'Нужна загрузка локальных данных. ' + Object.values(l.meta?.data_reasons || {}).filter(Boolean).join(' ');
+    missing.title = `Нужна загрузка: ${shortReason(l.meta, 'mean_reversion')}`;
     missing.setAttribute('role', 'img');
     missing.setAttribute('aria-label', missing.title);
     cell.append(missing);

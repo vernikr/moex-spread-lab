@@ -1,4 +1,5 @@
 import { px } from './dom.js';
+import { shortReason } from './data-reasons.js';
 
 const PARAM_RU = {
   lookback: 'Окно',
@@ -187,7 +188,7 @@ export const paramLabel = (strategyId, axisName) =>
 
 export function pairUnavailable(p, name) {
   const slot = pairCatalogSlot(name);
-  return p?.proof_strategies?.[slot] ? 'не пройдена проверка на объём' : p?.data_reasons?.[slot] || 'нет локальных данных';
+  return shortReason(p, slot);
 }
 
 export const pairHasLocalData = p =>

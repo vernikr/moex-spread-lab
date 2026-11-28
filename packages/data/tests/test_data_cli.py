@@ -16,7 +16,6 @@ RETAINED = (
     "data-inventory",
     "storage-budget",
     "data-archive",
-    "data-h1-seal",
     "data-import-candles",
     "data-refresh",
     "data-verify",

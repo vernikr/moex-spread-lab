@@ -17,7 +17,6 @@ from ..iss.catalog import (
     fetch_candle_series,
 )
 from ..iss.iss_http import is_safe_component
-from .h1_seal import SealedH1Reader
 from .io import atomic_write_json, writer_lock
 from .parquet_store import ParquetBarStore
 from .refresh_merge import (
@@ -268,11 +267,6 @@ def refresh_candle_datasets(
 ) -> dict[str, Any]:
     """Fetch only ``watermark - overlap`` through ``till_date`` and upsert safely."""
     resolved_root = root.resolve()
-    if (
-        any(target.interval == 60 for target in targets)
-        and SealedH1Reader(resolved_root).payload() is not None
-    ):
-        raise DataRefreshError("deactivate the H1 seal with restored JSON before refreshing H1")
     if not targets:
         raise DataRefreshError("at least one refresh target is required")
     cfg, lake_root = _parse_refresh_config(resolved_root, till_date, options)

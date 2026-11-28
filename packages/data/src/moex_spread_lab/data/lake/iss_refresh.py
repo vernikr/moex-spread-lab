@@ -15,7 +15,7 @@ import truststore
 
 from ..iss.iss_candles import fetch_candle_series
 from ..iss.iss_http import IssIntakeError
-from .bar_types import DataLakeError, SealedH1Reader
+from .bar_types import DataLakeError
 from .inputs_manifest import resolve_candle_source
 from .legacy_series import read_legacy_series
 from .refresh_merge import overlap_start, payload_watermark
@@ -160,8 +160,6 @@ class IssRefreshFetcher:
         rel, original, payload = _load_existing(self.root, secid, tf)
         if original and _covers(payload, start, end):
             return rel, original
-        if tf == "1h" and SealedH1Reader(self.root).payload() is not None:
-            return "seal_active"
         if not start or not end or start > end:
             return "invalid_window"
         fetched = self._request(secid, tf, start, end, payload)

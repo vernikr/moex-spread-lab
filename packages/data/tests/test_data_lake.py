@@ -58,7 +58,7 @@ class DataLakeTests(unittest.TestCase):
         path.write_text(json.dumps(payload), encoding="utf-8")
         return path
 
-    def test_unsealed_cache_is_bounded_across_rewrites(self):
+    def test_source_cache_is_bounded_across_rewrites(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             path = self._legacy(root)
@@ -240,7 +240,7 @@ def test_verify_all_reports_each_dataset_failure_and_keeps_healthy_results(tmp_p
     assert result["dataset_count"] == 2
     assert result["datasets"][0]["dataset_id"] == "1h/A"
     assert result["datasets"][0]["status"] == "failed"
-    assert "missing legacy source" in result["datasets"][0]["error"]
+    assert "cannot read legacy candle JSON" in result["datasets"][0]["error"]
     assert result["datasets"][1]["dataset_id"] == "1h/B"
     assert result["datasets"][1]["status"] == "verified"
     parser = argparse.ArgumentParser()
@@ -260,8 +260,6 @@ def test_data_root_shims_and_h1_archive_fail_to_import():
         "data_refresh",
         "data_retention",
         "h1_archive",
-        "h1_migration",
-        "h1_seal",
         "iss",
         "storage_policy",
     ):

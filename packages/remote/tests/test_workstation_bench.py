@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import subprocess
@@ -12,7 +11,6 @@ from pathlib import Path
 
 import pytest
 
-from moex_spread_lab.core.w0 import canonical_bytes, sha256_bytes
 from moex_spread_lab.remote import bench, candidate_data, candidate_python
 from moex_spread_lab.remote import workstation as workstation_remote
 
@@ -21,25 +19,6 @@ def git(root, *args):
     return subprocess.run(
         ["git", *args], cwd=root, check=True, capture_output=True, text=True
     ).stdout
-
-
-def _h1_seal(root: Path) -> dict:
-    """Write a valid h1-seal pair rooted at ``root``; return the seal payload."""
-    seal = {
-        "schema_version": "h1-sealed-read.v1",
-        "root": str(root.resolve()),
-        "plan": {},
-        "records": {},
-    }
-    marker = {
-        "schema_version": seal["schema_version"],
-        "seal_sha256": sha256_bytes(canonical_bytes(seal)),
-    }
-    lake = root / "data-lake"
-    lake.mkdir(parents=True, exist_ok=True)
-    (lake / "h1-seal.json").write_text(json.dumps(seal))
-    (lake / "h1-seal.enabled.json").write_text(json.dumps(marker))
-    return seal
 
 
 def _analytics_tree(root: Path, private_history: str) -> None:
@@ -64,13 +43,14 @@ def repository(tmp_path):
 
 
 def checkout(tmp_path):
-    """Synthetic non-git root (h1-seal pair, private analytics) plus a candidate dir."""
+    """Synthetic non-git root (ordinary data lake, private analytics) plus a candidate dir."""
     root = tmp_path / "root"
     (root / "data" / "w1").mkdir(parents=True)
     _analytics_tree(root, "screener-runs.jsonl")
     (root / "data" / "w1" / "candles.json").write_text('{"rows":[]}')
     (root / "data" / "input.txt").write_text("original")
-    _h1_seal(root)
+    (root / "data-lake").mkdir(exist_ok=True)
+    (root / "data-lake/manifest.json").write_text("{}")
     candidate = tmp_path / "candidate"
     candidate.mkdir()
     return root, candidate
@@ -257,36 +237,14 @@ def test_clone_mode_uses_cow_clone_or_falls_back_to_copy(tmp_path, monkeypatch):
     assert (fallback / "data" / "input.txt").read_text() == "original"
 
 
-def test_symlink_mode_links_live_tree_but_seal_and_analytics_stay_private(tmp_path):
+def test_symlink_mode_links_data_but_keeps_analytics_private(tmp_path):
     root, candidate = checkout(tmp_path)
     assert candidate_data.provision_data(root, candidate, "symlink") == "symlink"
     assert (candidate / "data" / "input.txt").is_symlink()
     assert os.readlink(candidate / "data" / "input.txt") == str(root / "data" / "input.txt")
-    seal = candidate / "data-lake" / "h1-seal.json"
-    assert seal.is_file() and not seal.is_symlink()
-    assert not (candidate / "data" / "analytics" / "screener-runs.jsonl").exists()
-    assert (candidate / "data" / "analytics" / "research-settings.json").is_file()
-    candidate_data.relocate_copied_seal(root, candidate)
-    live = json.loads((root / "data-lake" / "h1-seal.json").read_text())
-    private = json.loads((candidate / "data-lake" / "h1-seal.json").read_text())
-    assert live["root"] == str(root.resolve())
-    assert private["root"] == str(candidate.resolve())
-
-
-def test_seal_copy_rebound_only_after_integrity_validation(tmp_path):
-    root = repository(tmp_path)
-    seal = _h1_seal(root)
-    candidate = tmp_path / "candidate"
-    candidate.mkdir()
-    candidate_data.copy_data(root, candidate)
-    candidate_data.relocate_copied_seal(root, candidate)
-    copy = json.loads((candidate / "data-lake/h1-seal.json").read_text())
-    activation = json.loads((candidate / "data-lake/h1-seal.enabled.json").read_text())
-    assert copy["root"] == str(candidate.resolve())
-    assert activation["seal_sha256"] == sha256_bytes(canonical_bytes(copy))
-    assert json.loads((root / "data-lake/h1-seal.json").read_text()) == seal
-    with pytest.raises(RuntimeError, match="invalid source"):
-        candidate_data.relocate_copied_seal(root, candidate)
+    assert (candidate / "data-lake/manifest.json").is_symlink()
+    assert not (candidate / "data/analytics/screener-runs.jsonl").exists()
+    assert (candidate / "data/analytics/research-settings.json").is_file()
 
 
 def test_patch_paths_and_dependency_input_detection():

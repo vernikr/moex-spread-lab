@@ -70,21 +70,6 @@ def register_retention_parsers(subparsers: Any, handler: Handler) -> None:
     _add_format(arc)
 
 
-def register_h1_parsers(subparsers: Any, handler: Handler) -> None:
-    seal = _add_sub(
-        subparsers,
-        "data-h1-seal",
-        "activate/verify sealed H1 reads or restore JSON routing; never deletes source data",
-        handler,
-    )
-    _add_root(seal)
-    seal.add_argument("--plan", type=Path)
-    seal.add_argument("--candidate", type=Path)
-    seal_mode = seal.add_mutually_exclusive_group(required=True)
-    for flag in ("--activate", "--verify", "--deactivate"):
-        seal_mode.add_argument(flag, action="store_true")
-
-
 def register_lake_parsers(subparsers: Any, handler: Handler) -> None:
     imp = _add_sub(
         subparsers,

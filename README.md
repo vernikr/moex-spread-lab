@@ -21,7 +21,7 @@ uv run python -m moex_spread_lab.cli calendar-study --till-date YYYY-MM-DD --out
 | Package | Layer | Ownership |
 |---|---:|---|
 | `packages/core` (`msl-core`) | 0 | Contracts, settings, hashing, timeframes, universe constants, C99 fastcore |
-| `packages/data` (`msl-data`) | 1a | ISS intake, data lake/H1 seal, retention, benchmark lineage |
+| `packages/data` (`msl-data`) | 1a | ISS intake, data lake, retention, benchmark lineage |
 | `packages/accounting` (`msl-accounting`) | 1b | Costs, account risk, sizing, ledger, validation |
 | `packages/strategies` (`msl-strategies`) | 2 | Isolated strategy plugins, pair/calendar datasets and signal adapters |
 | `packages/proof` (`msl-proof`) | 3 | Proof orchestration, replay adapters, cohort search and audit |

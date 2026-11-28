@@ -16,7 +16,6 @@ committed and is never redistributed. Paths below are relative to a run `--root`
 | `data/analytics/` | runtime settings, screen/run histories and user state (not market data) | `derived_runtime` |
 | `data-lake/` | verified Parquet mirror of the JSON series with its authoritative `manifest.json` (`market-data-lake.v1`) | derived mirror |
 | `data-lake/raw/` | retained raw ISS response bodies as exact `.json.zst` files | TTL retention |
-| `data-lake/h1-seal.json`, `data-lake/h1-seal.enabled.json` | H1 seal control files: immutable copied records plus activation marker | control |
 | caller-selected root outside `data/` and `data-lake/` (e.g. `../archives`) | verified `.tar.zst` archives, receipts, plans, apply journals, catalogs | `archives_and_evidence` |
 
 The lake manifest is authoritative; a dataset record binds the dataset
@@ -29,19 +28,16 @@ Offline readers consume `BarSeries` — normalized candle rows detached from
 storage — through the `BarStore` protocol. `MarketDataStore` routes each legacy
 JSON path:
 
-1. a `*_1h.json` input inside an activated H1 seal reads as `sealed_parquet`;
-2. otherwise a registered Parquet dataset whose record names this exact file
-   and whose recorded `legacy_sha256` still matches the current file reads as
-   `parquet`;
-3. otherwise `legacy_json` reads the `iss-candles.v1` JSON directly.
+1. a registered Parquet dataset whose record names this exact file and whose
+   recorded `legacy_sha256` still matches the current file reads as `parquet`;
+2. otherwise `legacy_json` reads the `iss-candles.v1` JSON directly.
 
-Callers may project columns; each backend restores the same provenance
+Callers may project columns; both backends restore the same provenance
 (`source_path`, `source_sha256`, price-proxy semantics), so the physical
-backend never changes normalized output. H1 selection is screen-first: the
-`candles-screen` copy wins while it exists, and a sealed selection keeps
-reading the sealed source after its JSON disappears. A changed source file, an
-unimported series or a missing lake transparently falls back to JSON; offline
-readers never touch the network.
+backend never changes normalized output. H1 selection prefers `candles-screen`,
+then `candles`, then `candles/1h`. A changed source file, an unimported series
+or a missing lake transparently falls back to JSON; offline readers never
+touch the network.
 
 ## Incremental refresh
 
@@ -72,30 +68,8 @@ mirror in lockstep:
   after a default 30-day TTL, and `--pin-raw` or `data-pin-raw --entry-id …`
   protects evidence responses;
 - `data-verify` checks every registered dataset and raw body; `data-compact`
-  rewrites datasets as canonical Zstd Parquet files and refuses an active
-  sealed table; `data-gc --apply` — after its default dry-run — removes only
-  expired unpinned raw bodies and orphans; `data-import-candles` performs a
-  one-off verified import of legacy JSON (`--replace` explicit).
-
-## H1 sealed reads
-
-H1 (60-minute) series may be sealed into immutable Parquet reads:
-
-- `data-h1-stage --plan … --stage | --verify` builds and revalidates an
-  isolated candidate lake (independent `candles/` and `candles-screen/`
-  stores) from a deterministic plan of every `*_1h.json` in both source
-  folders; staging never activates reads and never deletes sources;
-- `data-h1-seal --activate --plan … --candidate …` copies the verified records
-  into `data-lake/h1-seal.json` and binds the seal SHA-256 into
-  `h1-seal.enabled.json`; `--verify` rechecks every sealed path;
-  `--deactivate` restores JSON routing only after every original file and
-  selection is restored;
-- sealed reads verify table and source hashes (cached per
-  inode/size/mtime/ctime signature) and fail closed on missing controls,
-  changed JSON, new preferred screened copies, symlinks or unsealed paths —
-  there is no fallback to JSON or an alternate source while a seal applies;
-- sealing never deletes or rewrites sources; refresh or import into an active
-  sealed table is refused until the seal is deactivated with restored JSON.
+  rewrites datasets as canonical Zstd Parquet files; `data-import-candles`
+  performs a one-off verified import of legacy JSON (`--replace` explicit).
 
 ## Storage budget and archival
 
@@ -148,7 +122,7 @@ platforms/filesystems fail closed; there is no per-file fallback. HTTP read/proo
 requests hold a shared advisory lock on the repository directory; publication takes
 its exclusive counterpart, so a multi-leg request cannot straddle the switch.
 CLI consumers performing multi-file reads concurrently with publication must use
-`dataset_lock(root)` as well. Active H1 seals are never rewritten by global refresh.
+`dataset_lock(root)` as well. All timeframes follow the same staged validation and publication contract.
 
 `manifest_path` prefers the co-published `data/w1/inputs-manifest.json` and falls back
 to the pre-publication `data/inputs-manifest.json` for existing workspaces. Consumers

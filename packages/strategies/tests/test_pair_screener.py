@@ -540,24 +540,19 @@ def test_catalog_diagnostics_codes_conform_to_web_enum(tmp_path: Path) -> None:
     allowed_codes = {
         "no_local_file",
         "h1_outside_known_paths",
-        "seal_mismatch",
+        "invalid_data",
         "intraday_not_supported",
         "thin_leg",
         "few_observations",
         "unknown",
     }
     pair = PAIRS[0]
-    # Corrupt seal without activation marker -> seal_mismatch
-    seal_path = tmp_path / "data-lake/h1-seal.json"
-    seal_path.parent.mkdir(parents=True, exist_ok=True)
-    seal_path.write_text("{}", encoding="utf-8")
-
     inputs = ScreenerInputs(tmp_path)
     cat = catalog(inputs, registry=(pair,), timeframe="1h")
     entry = cat["pairs"][0]
     diag = entry["data_diagnostics"]
     assert diag is not None
-    assert diag["code"] == "seal_mismatch"
+    assert diag["code"] == "h1_outside_known_paths"
     assert diag["code"] in allowed_codes
     for reason in entry["data_reasons"].values():
         assert ".json" not in reason

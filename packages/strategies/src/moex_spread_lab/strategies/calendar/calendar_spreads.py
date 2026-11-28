@@ -211,7 +211,7 @@ class CalendarData:
     def _read_h1_candles(
         self, secid: str, *, allow_fetch: bool = True
     ) -> tuple[dict[str, Any] | None, str | None]:
-        """Hourly candles through the sealed lake first, cache second, network only if allowed."""
+        """Hourly candles through local data first, cache second, network only if allowed."""
         return read_h1_candles(
             self.root,
             self.bar_store,

@@ -25,7 +25,7 @@ Ignored, restart-safe, read-mostly (see `.gitignore` and `packages/data/docs/dat
 | Path | Content | Typical size | Rebuildable |
 |---|---|---|---|
 | `data/spread-history-cache/*.json` | EOD ISS history per leg/spread secid | tens–hundreds of MB | yes (`calendar-study`) |
-| `data/w1/`, `data/w1/candles/1h/` | sealed H1 seal + hourly candles | tens of MB | yes (ISS intake) |
+| `data/w1/`, `data/w1/candles/1h/` | hourly candle inputs | tens of MB | yes (ISS intake) |
 | `data/benchmark*/`, `data/w1/current-intake.json` | RUONIA, LQDT lineage, contract terms | < 5 MB | yes (`fetch_iss_catalog`) |
 | `data-lake/` | DuckDB/Parquet lake | hundreds of MB | derived |
 | `data/analytics/*.jsonl`, `data/analytics/research-settings.json` | user state, not market data | small | **must not be shared** |

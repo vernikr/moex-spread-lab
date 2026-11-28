@@ -11,7 +11,6 @@ from .lake import (
     MarketDataStore,
     ParquetBarStore,
     RawResponseArchive,
-    SealedH1Reader,
 )
 from .retention.data_inventory import build_data_inventory
 from .universe import ASSETS, PAIRS
@@ -26,7 +25,6 @@ __all__ = [
     "MarketDataStore",
     "ParquetBarStore",
     "RawResponseArchive",
-    "SealedH1Reader",
     "build_data_inventory",
     "build_lineage",
     "collect_benchmark_sources",

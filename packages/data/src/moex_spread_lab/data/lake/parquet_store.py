@@ -18,8 +18,6 @@ from .bar_types import (
     LEGACY_CANDLE_SCHEMA,
     BarSeries,
     DataLakeError,
-    reject_sealed_table_write,
-    verify_archived_record,
 )
 from .io import writer_lock
 from .legacy_series import LegacyCandleSeries
@@ -152,7 +150,6 @@ class ParquetBarStore:
     def _import_legacy_unlocked(self, legacy_path: Path, *, replace: bool) -> dict[str, Any]:
         series = _read_legacy_series(legacy_path)
         bars_path, sources_path = self._paths(series)
-        reject_sealed_table_write(self.root, bars_path)
         if not replace and (bars_path.exists() or sources_path.exists()):
             raise DataLakeError(
                 f"data-lake dataset already exists: {series.dataset_id}; use --replace"
@@ -233,8 +230,6 @@ class ParquetBarStore:
         )
 
     def verify_legacy(self, legacy_path: Path) -> dict[str, Any]:
-        if not legacy_path.exists():
-            return verify_archived_record(self, legacy_path)
         series = _read_legacy_series(legacy_path)
         record = self._record(series.secid, series.timeframe)
         return verify_dataset_against_legacy(self.root, series, record)
@@ -279,7 +274,6 @@ class ParquetBarStore:
                 results.append({"dataset_id": dataset_id, "status": "already_compact"})
                 continue
             bars_path = self.record_path(str(record["bars_path"]))
-            reject_sealed_table_write(self.root, bars_path)
             sources_path = self.record_path(str(record["sources_path"]))
             bars = read_table(bars_path, None)
             sources = read_table(sources_path, None)

@@ -1,4 +1,4 @@
-"""Route a selected JSON input to its verified Parquet mirror or sealed H1 dataset."""
+"""Route a selected JSON input to its verified Parquet mirror."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Any
 
 from moex_spread_lab.core.w0 import sha256_file
 
-from .bar_types import BarSeries, DataLakeError, SealedH1Reader, resolve_h1_source
+from .bar_types import BarSeries, DataLakeError, resolve_h1_source
 from .legacy_series import LegacyJsonBarStore
 from .parquet_store import ParquetBarStore
 
@@ -27,7 +27,6 @@ class MarketDataStore:
         self.root = root.resolve()
         self.parquet = ParquetBarStore(self.root, lake_root)
         self.legacy = LegacyJsonBarStore()
-        self.sealed_h1 = SealedH1Reader(self.root)
         self._cache: OrderedDict[tuple[Any, ...], BarSeries] = OrderedDict()
         self._cache_lock = Lock()
         self._sha_cache: dict[tuple[str, int, int], str] = {}
@@ -46,22 +45,13 @@ class MarketDataStore:
         return digest
 
     def resolve_h1(self, secid: str) -> tuple[Path | None, dict[str, Any]]:
-        return resolve_h1_source(self.root, secid, sealed_reader=self.sealed_h1)
+        return resolve_h1_source(self.root, secid)
 
     def select_h1(self, secid: str) -> Path:
-        return self.sealed_h1.select(secid)
+        path, _ = self.resolve_h1(secid)
+        return path if path is not None else self.root / "data/w1/candles" / f"{secid}_1h.json"
 
     def source_available(self, path: Path) -> bool:
-        value = self.sealed_h1.payload()
-        if path.name.endswith("_1h.json") and value is not None:
-            try:
-                relative = path.absolute().relative_to(self.root).as_posix()
-            except ValueError:
-                return False
-            if relative not in value["records"]:
-                return False
-            self.sealed_h1.read(path, columns=("begin",))
-            return True
         return path.is_file()
 
     def _cache_key(
@@ -106,7 +96,7 @@ class MarketDataStore:
             bars_stat.st_size,
         )
 
-    def _read_unsealed(
+    def _read_source(
         self,
         legacy_path: Path,
         requested_columns: tuple[str, ...] | None,
@@ -127,10 +117,6 @@ class MarketDataStore:
 
     def read(self, legacy_path: Path, *, columns: Iterable[str] | None = None) -> BarSeries:
         requested_columns = tuple(columns) if columns is not None else None
-        if legacy_path.name.endswith("_1h.json"):
-            sealed = self.sealed_h1.read(legacy_path, columns=requested_columns)
-            if sealed is not None:
-                return sealed
         try:
             record = self.parquet.record_for_legacy_path(legacy_path)
         except DataLakeError:
@@ -142,7 +128,7 @@ class MarketDataStore:
                 if cached is not None:
                     self._cache.move_to_end(key)
                     return cached
-        series = self._read_unsealed(legacy_path, requested_columns, record)
+        series = self._read_source(legacy_path, requested_columns, record)
         if key is not None:
             with self._cache_lock:
                 self._cache[key] = series

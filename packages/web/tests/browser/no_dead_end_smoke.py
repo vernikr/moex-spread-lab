@@ -112,10 +112,6 @@ def _assert_refresh_outcomes(page):
     expect(page.locator("#refresh-data-report")).not_to_be_visible()
     expect(page.locator("#refresh-all-data")).to_be_enabled()
     page.locator("#cancel-settings").click()
-    info["restriction"] = "seal_active"
-    open_settings_modal(page)
-    expect(page.locator("#refresh-all-data")).to_be_disabled()
-    expect(page.locator("#refresh-data-status")).to_contain_text("Защищённый часовой архив")
 
 
 if __name__ == "__main__":

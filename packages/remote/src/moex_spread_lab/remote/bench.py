@@ -21,7 +21,6 @@ from pathlib import Path
 from typing import Any
 
 from .candidate_data import provision_data
-from .candidate_data import relocate_copied_seal as _relocate_copied_seal
 from .candidate_python import (
     CandidateWorktree,
     assert_candidate_python,
@@ -95,7 +94,6 @@ def candidate_worktree(root: Path, revision: str, patch: str) -> Generator[Candi
             if patch:
                 _cmd(path, "git", "apply", "--binary", "-", input_text=patch)
             data_mode = provision_data(root, path)
-            _relocate_copied_seal(root, path)
             isolated = deps_inputs_touched(_patch_paths(patch))
             if isolated:
                 _cmd(path, "uv", "sync", "--frozen")

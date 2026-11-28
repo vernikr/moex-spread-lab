@@ -22,7 +22,6 @@ from moex_spread_lab.data.lake.iss_refresh import make_iss_fetcher
 from moex_spread_lab.data.lake.refresh_orchestrator import (
     is_offline_only,
     read_last_refresh_report,
-    refresh_restriction,
     run_refresh,
 )
 from moex_spread_lab.proof.proof_batch import checked_plateau
@@ -164,7 +163,6 @@ def handle_get_proof(path: str, store: Any) -> tuple[bool, Any]:
             "offline_only": is_offline_only(),
             "last_report": read_last_refresh_report(store.inputs.root),
             "running": _REFRESH_LOCK.locked(),
-            "restriction": refresh_restriction(store.inputs.root),
             "coverage": coverage_health(store.inputs.root),
         }
     if path == "/api/strategies":

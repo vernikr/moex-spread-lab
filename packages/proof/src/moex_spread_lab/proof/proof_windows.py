@@ -113,11 +113,7 @@ def _pool_window_summaries(
     n = len(items)
     w = min(pool.max_workers, n)
     slots = pool.ensure_workers(w)
-    seal_cache: _Obj = {}
-    weights = {
-        idx: estimate_weight(root, item, settings.timeframe, _seal_cache=seal_cache)
-        for idx, item, _ in items
-    }
+    weights = {idx: estimate_weight(root, item, settings.timeframe) for idx, item, _ in items}
     batches = min(n, w * 2) if n >= w * 2 else w
     shards, _ = plan_shards(items, weights, batches)
     root_str = str(root.resolve())

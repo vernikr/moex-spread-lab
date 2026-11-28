@@ -114,7 +114,6 @@ def asset_h1_signature(
     secids: set[str] = set()
     for dw in data["windows"].get(asset, []):
         secids.update((dw["near"], dw["far"], spread_id(dw["near"], dw["far"])))
-    seal_sig = bar_store.sealed_h1._snapshot if bar_store.sealed_h1.payload() is not None else None
     file_sigs: list[tuple[Any, ...]] = []
     for secid in sorted(secids):
         candidate = bar_store.select_h1(secid)
@@ -123,7 +122,7 @@ def asset_h1_signature(
             file_sigs.append((str(candidate), st.st_mtime_ns, st.st_size))
         except OSError:
             file_sigs.append((str(candidate), None, None))
-    return (eod_sig, seal_sig, tuple(file_sigs))
+    return (eod_sig, tuple(file_sigs))
 
 
 def resolve_intraday_till(root: Path, windows: list[dict[str, Any]]) -> str | None:

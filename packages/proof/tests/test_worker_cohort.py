@@ -1,5 +1,5 @@
 """Worker pool runtime: cohort extraction keeps sticky state, ordering and retry
-rules; shard weights keep sealed/legacy precedence; process telemetry keeps
+rules; shard weights keep source precedence; process telemetry keeps
 task isolation and request-local phase timing."""
 
 import inspect
@@ -97,66 +97,6 @@ def test_worker_evaluation_is_sorted_and_stops_at_first_failure():
 # ---- worker shard weights (folded into the worker pool suite) ----
 
 
-def test_unsealed_weights_use_screen_then_legacy_without_reopening_seal(tmp_path):
-    target = {"universe": "pair_screen", "pair": "FAR/NEAR"}
-    cache = {}
-    screen = tmp_path / "data/w1/candles-screen/NEAR_1h.json"
-    legacy = tmp_path / "data/w1/candles/NEAR_1h.json"
-    screen.parent.mkdir(parents=True)
-    legacy.parent.mkdir(parents=True)
-    screen.write_bytes(b"x" * (128 * 200))
-    legacy.write_bytes(b"x" * (128 * 300))
-    with patch.object(proof_pool, "SealedH1Reader") as reader:
-        reader.return_value.payload.return_value = None
-        assert proof_pool._estimate_weight(tmp_path, target, "1h", _seal_cache=cache) == 200
-        screen.unlink()
-        assert proof_pool._estimate_weight(tmp_path, target, "1h", _seal_cache=cache) == 300
-        legacy.unlink()
-        assert proof_pool._estimate_weight(tmp_path, target, "1h", _seal_cache=cache) == 1000
-        assert reader.call_count == 1
-        assert reader.return_value.payload.call_count == 1
-    assert proof_pool._estimate_weight is proof_pool.estimate_weight
-
-
-def test_sealed_weight_uses_logical_bytes_not_present_legacy_file(tmp_path):
-    target = {"universe": "pair_screen", "pair": "FAR/NEAR"}
-    legacy = tmp_path / "data/w1/candles-screen/NEAR_1h.json"
-    legacy.parent.mkdir(parents=True)
-    legacy.write_bytes(b"x" * (128 * 500))
-    cache = {}
-    with patch.object(proof_pool, "SealedH1Reader") as factory:
-        reader = factory.return_value
-        reader.root = tmp_path
-        reader.select.return_value = legacy
-        reader.payload.return_value = {
-            "plan": {
-                "files": [
-                    {
-                        "legacy_path": legacy.relative_to(tmp_path).as_posix(),
-                        "logical_bytes": 128 * 250,
-                    }
-                ]
-            }
-        }
-        assert proof_pool.estimate_weight(tmp_path, target, "1h", _seal_cache=cache) == 250
-        reader.select.return_value = tmp_path / "missing.json"
-        assert proof_pool.estimate_weight(tmp_path, target, "1h", _seal_cache=cache) == 1000
-        assert factory.call_count == 1
-
-
-def test_weight_defaults_do_not_read_seal(tmp_path):
-    with patch.object(proof_pool, "SealedH1Reader") as reader:
-        assert proof_pool.estimate_weight(tmp_path, {}, "1d") == 200
-        assert proof_pool.estimate_weight(tmp_path, {}, "1h") == 1000
-        assert (
-            proof_pool.estimate_weight(
-                tmp_path, {"universe": "pair_screen", "pair": "invalid"}, "1h"
-            )
-            == 1000
-        )
-        reader.assert_not_called()
-
-
 # ---- probe-only process telemetry (folded into the worker pool suite) ----
 
 
@@ -232,3 +172,20 @@ def test_timings_do_not_leak_into_other_threads():
         assert result == {}
         assert work()
         assert "work" in result
+
+
+def test_shard_weights_follow_current_source_priority(tmp_path):
+    target = {"universe": "pair_screen", "pair": "FAR/NEAR"}
+    paths = [
+        tmp_path / f"data/w1/{folder}/NEAR_1h.json"
+        for folder in ("candles-screen", "candles", "candles/1h")
+    ]
+    for index, path in enumerate(paths):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x" * (128 * (index + 2) * 100))
+    for index, path in enumerate(paths):
+        assert proof_pool.estimate_weight(tmp_path, target, "1h") == (index + 2) * 100
+        path.unlink()
+    assert proof_pool.estimate_weight(tmp_path, target, "1h") == 1000
+    assert proof_pool.estimate_weight(tmp_path, {}, "1d") == 200
+    assert proof_pool.estimate_weight(tmp_path, {}, "1h") == 1000

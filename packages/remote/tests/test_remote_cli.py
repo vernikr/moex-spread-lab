@@ -380,7 +380,7 @@ def test_patch_guard_accepts_source_and_rejects_market_data(monkeypatch):
     assert _patch_options(monkeypatch, source)["patch"] == source
     for diff in (
         "diff --git a/data/w1/candles/X_1d.json b/data/w1/candles/X_1d.json\n",
-        "diff --git a/data-lake/h1/seal.json b/data-lake/h1/seal.json\n",
+        "diff --git a/data-lake/bars/input.parquet b/data-lake/bars/input.parquet\n",
     ):
         with pytest.raises(ValueError, match="market data"):
             _patch_options(monkeypatch, diff)

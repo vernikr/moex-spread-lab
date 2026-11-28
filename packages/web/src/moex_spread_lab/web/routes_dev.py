@@ -225,7 +225,6 @@ def health(store: Any, port: int) -> dict[str, Any]:
         "data": {
             "intake": (root / "data/w1/current-intake.json").exists(),
             "lineage": (root / "data/benchmark/lqdt-lineage.json").exists(),
-            "h1_seal": (root / "data-lake/h1-seal.enabled.json").exists(),
             "calendar_cache_json_files": calendar_cache_count(root),
         },
         "loadavg_1m": os.getloadavg()[0] if hasattr(os, "getloadavg") else None,

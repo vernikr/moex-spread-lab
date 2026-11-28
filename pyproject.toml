@@ -1631,20 +1631,12 @@ label = "p72_packages_proof_tests_test_pair_plugin_integration.py"
 paths = ["packages/proof/tests/p72_packages_proof_tests_test_pair_plugin_integration.py"]
 
 [[tool.size-report.columns]]
-label = "h1-seal-2026-11-21.md"
-paths = ["docs/development/h1-seal-2026-11-21.md"]
-
-[[tool.size-report.columns]]
 label = "docs/research/results/received/R08/source-reports/gs.txt"
 paths = ["docs/research/results/received/R08/source-reports/gs.txt"]
 
 [[tool.size-report.columns]]
 label = "test_p72_packages_proof_src_moex_spread_lab_proof_runtime_proof_strategy_search.py"
 paths = ["packages/proof/tests/test_p72_packages_proof_src_moex_spread_lab_proof_runtime_proof_strategy_search.py"]
-
-[[tool.size-report.columns]]
-label = "packages/data/docs/h1-seal-2026-11-21.md"
-paths = ["packages/data/docs/h1-seal-2026-11-21.md"]
 
 [[tool.size-report.columns]]
 label = "docs/research/results/received/R06/source-reports/ds.txt"
@@ -2491,10 +2483,6 @@ label = "validation.py"
 paths = ["packages/accounting/src/moex_spread_lab/accounting/validation.py"]
 
 [[tool.size-report.columns]]
-label = "h1_migration.py"
-paths = ["packages/data/src/moex_spread_lab/data/lake/h1_migration.py"]
-
-[[tool.size-report.columns]]
 label = "window_table_smoke.py"
 paths = ["tests/browser/window_table_smoke.py"]
 
@@ -2883,10 +2871,6 @@ label = "screen_settings_smoke.py"
 paths = ["tests/browser/screen_settings_smoke.py"]
 
 [[tool.size-report.columns]]
-label = "test_p72_h1_migration_issue60.py"
-paths = ["packages/data/tests/test_p72_h1_migration_issue60.py"]
-
-[[tool.size-report.columns]]
 label = "strategy_search_prepare.py"
 paths = ["packages/proof/src/moex_spread_lab/proof/strategy_search_prepare.py"]
 
@@ -3059,10 +3043,6 @@ label = "pairs.py"
 paths = ["packages/data/src/moex_spread_lab/data/universe/pairs.py"]
 
 [[tool.size-report.columns]]
-label = "test_h1_seal.py"
-paths = ["packages/data/tests/test_h1_seal.py"]
-
-[[tool.size-report.columns]]
 label = "packages/strategies/src/moex_spread_lab/strategies/calendar/contracts.py"
 paths = ["packages/strategies/src/moex_spread_lab/strategies/calendar/contracts.py"]
 
@@ -3131,10 +3111,6 @@ label = "test_h1_archive_p72_packages_data_src_moex_spread_lab_data_retention_h1
 paths = ["packages/data/tests/test_h1_archive_p72_packages_data_src_moex_spread_lab_data_retention_h1_archive.py"]
 
 [[tool.size-report.columns]]
-label = "test_h1_migration.py"
-paths = ["packages/data/tests/test_h1_migration.py"]
-
-[[tool.size-report.columns]]
 label = "test_storage_policy.py"
 paths = ["packages/data/tests/test_storage_policy.py"]
 
@@ -3161,10 +3137,6 @@ paths = ["packages/core/src/moex_spread_lab/core/_fastcore_loader.py"]
 [[tool.size-report.columns]]
 label = "market_store.py"
 paths = ["packages/data/src/moex_spread_lab/data/lake/market_store.py"]
-
-[[tool.size-report.columns]]
-label = "tests/test_h1_seal.py"
-paths = ["tests/test_h1_seal.py"]
 
 [[tool.size-report.columns]]
 label = "routes_proof.py"
@@ -3229,14 +3201,6 @@ paths = ["packages/data/tests/test_catalog_p72_packages_data_src_moex_spread_lab
 [[tool.size-report.columns]]
 label = "tests/test_run_artifact_import.py"
 paths = ["tests/test_run_artifact_import.py"]
-
-[[tool.size-report.columns]]
-label = "tests/test_h1_migration.py"
-paths = ["tests/test_h1_migration.py"]
-
-[[tool.size-report.columns]]
-label = "h1_seal.py"
-paths = ["packages/data/src/moex_spread_lab/data/lake/h1_seal.py"]
 
 [[tool.size-report.columns]]
 label = "test_p72_packages_proof_src_moex_spread_lab_proof_runtime_cohort_reporting.py"
@@ -3907,10 +3871,6 @@ label = "static_assets.py"
 paths = ["packages/web/src/moex_spread_lab/web/static_assets.py"]
 
 [[tool.size-report.columns]]
-label = "seal_identity_p72_57.py"
-paths = ["packages/data/src/moex_spread_lab/data/lake/seal_identity_p72_57.py"]
-
-[[tool.size-report.columns]]
 label = "test_builtin_plugin_metadata.py"
 paths = ["packages/strategies/tests/test_builtin_plugin_metadata.py"]
 
@@ -4021,10 +3981,6 @@ paths = ["packages/proof/src/moex_spread_lab/proof_runtime/rounding_totals.py"]
 [[tool.size-report.columns]]
 label = "test_p72_packages_strategies_src_moex_spread_lab_strategies_pair_screener___init__.py"
 paths = ["packages/strategies/tests/test_p72_packages_strategies_src_moex_spread_lab_strategies_pair_screener___init__.py"]
-
-[[tool.size-report.columns]]
-label = "test_p72_packages_data_src_moex_spread_lab_data_lake_h1_seal.py"
-paths = ["packages/data/tests/test_p72_packages_data_src_moex_spread_lab_data_lake_h1_seal.py"]
 
 [[tool.size-report.columns]]
 label = "test_strategy_trial_budget.py"
@@ -4343,10 +4299,6 @@ label = "src/moex_spread_lab/data_refresh.py"
 paths = ["src/moex_spread_lab/data_refresh.py"]
 
 [[tool.size-report.columns]]
-label = "src/moex_spread_lab/h1_migration.py"
-paths = ["src/moex_spread_lab/h1_migration.py"]
-
-[[tool.size-report.columns]]
 label = "src/moex_spread_lab/validation.py"
 paths = ["src/moex_spread_lab/validation.py"]
 
@@ -4369,10 +4321,6 @@ paths = ["src/moex_spread_lab/proof_signals.py"]
 [[tool.size-report.columns]]
 label = "packages/core/src/moex_spread_lab/core/evaluation_periods.py"
 paths = ["packages/core/src/moex_spread_lab/core/evaluation_periods.py"]
-
-[[tool.size-report.columns]]
-label = "src/moex_spread_lab/h1_seal.py"
-paths = ["src/moex_spread_lab/h1_seal.py"]
 
 [[tool.size-report.columns]]
 label = "src/moex_spread_lab/ledger.py"

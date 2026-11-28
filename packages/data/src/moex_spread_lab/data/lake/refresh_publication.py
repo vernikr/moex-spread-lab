@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from .bar_types import DataLakeError, SealedH1Reader
+from .bar_types import DataLakeError
 from .inputs_manifest import build_inputs_manifest, read_inputs_manifest
 from .io import atomic_write_json
 
@@ -103,8 +103,6 @@ def publish_inputs(
         changed = _content_changed(root, files)
         if not changed and current:
             return False, True, "Проверено. Новых данных нет", digest
-        if SealedH1Reader(root).payload() is not None:
-            raise DataLakeError("seal_active")
         with tempfile.TemporaryDirectory(
             prefix="refresh-generation-", dir=root / "data", ignore_cleanup_errors=True
         ) as tmp:

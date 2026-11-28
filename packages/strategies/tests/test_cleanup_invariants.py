@@ -35,11 +35,3 @@ def test_reason_codes_survive_catalog_without_filenames(tmp_path: Path) -> None:
     assert h1_entry["data_diagnostics"]["code"] == "h1_outside_known_paths"
     for text in h1_entry["data_reasons"].values():
         assert ".json" not in text
-
-    seal_path = tmp_path / "data-lake/h1-seal.json"
-    seal_path.parent.mkdir(parents=True, exist_ok=True)
-    seal_path.write_text("{}", encoding="utf-8")
-    seal_entry = catalog(inputs, registry=(pair,), timeframe="1h")["pairs"][0]
-    assert seal_entry["data_diagnostics"]["code"] == "seal_mismatch"
-    for text in seal_entry["data_reasons"].values():
-        assert ".json" not in text

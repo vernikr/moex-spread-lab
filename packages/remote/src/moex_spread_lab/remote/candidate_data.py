@@ -4,20 +4,15 @@
 ``clone`` (APFS copy-on-write, macOS default), ``copy`` (private byte copy, portable
 default) or ``symlink`` (read-only by convention; trusted candidates only);
 ``clone`` falls back to ``copy``. The candidate is trusted code, not a sandbox:
-``data/analytics`` and the H1 seal files are always private copies;
+``data/analytics`` is always a private copy;
 ``research-settings.json`` is never shared."""
 
-import json
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, cast
 
-from moex_spread_lab.core.w0 import canonical_bytes, sha256_bytes
-
-SEAL_FILES = frozenset({"h1-seal.json", "h1-seal.enabled.json"})
 _DATA_MODE_ENV = "MOEX_BENCH_DATA"
 _DATA_NAMES = ("data", "data-lake")
 
@@ -86,9 +81,6 @@ def link_data(root: Path, candidate: Path) -> None:
             if name == "data" and child.name == "analytics":
                 _private_analytics(root, candidate)
                 continue
-            if name == "data-lake" and child.name in SEAL_FILES:
-                shutil.copy2(child, dest / child.name)
-                continue
             os.symlink(child, dest / child.name)
 
 
@@ -113,31 +105,3 @@ def provision_data(root: Path, candidate: Path, mode: str | None = None) -> str:
         return "symlink"
     copy_data(root, candidate)
     return "copy"
-
-
-def relocate_copied_seal(root: Path, candidate: Path) -> None:
-    seal = candidate / "data-lake/h1-seal.json"
-    marker = candidate / "data-lake/h1-seal.enabled.json"
-    if not seal.exists() and not marker.exists():
-        return
-    if not seal.is_file() or not marker.is_file():
-        raise RuntimeError("incomplete H1 seal; refusing candidate benchmark")
-    if seal.is_symlink() or marker.is_symlink():
-        raise RuntimeError("H1 seal must be a private copy; refusing to rebind a live link")
-    value = json.loads(seal.read_text(encoding="utf-8"))
-    activation = json.loads(marker.read_text(encoding="utf-8"))
-    if not isinstance(value, dict) or not isinstance(activation, dict):
-        raise RuntimeError("invalid source H1 seal; refusing candidate benchmark")
-    value = cast(dict[str, Any], value)
-    activation = cast(dict[str, Any], activation)
-    if (
-        value.get("root") != str(root.resolve())
-        or value.get("schema_version") != "h1-sealed-read.v1"
-        or activation.get("schema_version") != value.get("schema_version")
-        or activation.get("seal_sha256") != sha256_bytes(canonical_bytes(value))
-    ):
-        raise RuntimeError("invalid source H1 seal; refusing candidate benchmark")
-    value["root"] = str(candidate.resolve())
-    activation["seal_sha256"] = sha256_bytes(canonical_bytes(value))
-    seal.write_text(json.dumps(value, sort_keys=True, indent=2), encoding="utf-8")
-    marker.write_text(json.dumps(activation, sort_keys=True, indent=2), encoding="utf-8")

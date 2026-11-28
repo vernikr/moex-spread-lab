@@ -143,16 +143,6 @@ def _pair_bar_stats(
     )
 
 
-def _probe_price_files(inputs: ScreenerInputs, price_files: FileSet) -> tuple[bool, Path | None]:
-    for path in price_files:
-        try:
-            if not inputs.bar_store.source_available(path):
-                return False, path
-        except DataLakeError:
-            return True, None
-    return False, None
-
-
 def _resolve_proof_availability(
     inputs: ScreenerInputs,
     pair: dict[str, str],
@@ -177,15 +167,15 @@ def _resolve_proof_availability(
             else funding.statuses(pair, days, price_files, funding_files, through=through)
         )
     else:
-        seal_error, missing_price = _probe_price_files(inputs, price_files)
+        missing_price = next(
+            (p for p in price_files if not inputs.bar_store.source_available(p)), None
+        )
         proof_available = {
-            "mean_reversion": not seal_error and missing_price is None and obs >= 2,
+            "mean_reversion": missing_price is None and obs >= 2,
             "funding_only": False,
         }
         reasons = {}
-        if seal_error:
-            reasons["mean_reversion"] = "Локальные данные устарели: требуется обновление кэша."
-        elif missing_price is not None:
+        if missing_price is not None:
             reasons["mean_reversion"] = (
                 f"{spec.label}: нет локальных данных для выбранного интервала."
             )
@@ -233,11 +223,7 @@ def _diagnostic_code(
     tradable: bool,
     has_volumes: bool,
     obs: int,
-    *,
-    seal_error: bool = False,
 ) -> str:
-    if seal_error:
-        return "seal_mismatch"
     if has_volumes and not tradable:
         return "thin_leg"
     if not spec.supports_pair_proof and not spec.supports_funding_strategy:
@@ -261,18 +247,11 @@ def _build_data_diagnostics(
     if any(available.values()):
         return None
     h_from, h_to, obs, tradable, has_volumes = stats
-    seal_error = False
-    missing_paths: list[Path] = []
-    for path in price_files:
-        try:
-            if not inputs.bar_store.source_available(path):
-                missing_paths.append(path)
-        except DataLakeError:
-            seal_error = True
+    missing_paths = [p for p in price_files if not inputs.bar_store.source_available(p)]
     secid = (
         pair["far"] if len(price_files) > 1 and price_files[1] in missing_paths else pair["near"]
     )
-    code = _diagnostic_code(spec, missing_paths, tradable, has_volumes, obs, seal_error=seal_error)
+    code = _diagnostic_code(spec, missing_paths, tradable, has_volumes, obs)
     cached_from, cached_till = h_from, h_to
     if spec.id != "1d" and cached_till is None:
         d_from, d_to, _, _, _ = _pair_bar_stats(

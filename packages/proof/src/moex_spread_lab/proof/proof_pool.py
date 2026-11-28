@@ -17,7 +17,7 @@ from statistics import fmean
 from typing import Any, cast
 
 from moex_spread_lab.core.settings import ResearchSettings
-from moex_spread_lab.data import SealedH1Reader
+from moex_spread_lab.data.lake.bar_types import resolve_h1_source
 
 from .worker_cohort import (
     worker_eval_indices,
@@ -53,33 +53,19 @@ def configured_workers() -> int:
     return max(1, min(8, cpu))
 
 
-def _pair_h1_weight(root: Path, contract: str, cache: Obj | None) -> int:
-    if cache is not None and "reader" in cache:
-        reader, seal, by_legacy = cache["reader"], cache["seal"], cache["by_legacy"]
-    else:
-        reader = SealedH1Reader(root)
-        seal = reader.payload()
-        by_legacy = {e["legacy_path"]: e for e in seal["plan"]["files"]} if seal else {}
-        if cache is not None:
-            cache.update(reader=reader, seal=seal, by_legacy=by_legacy)
-    if seal is not None:
-        entry = by_legacy.get(reader.select(contract).relative_to(reader.root).as_posix())
-        return max(100, entry["logical_bytes"] // 128) if entry is not None else 1000
-    for subdir in ("candles-screen", "candles"):
+def _pair_h1_weight(root: Path, contract: str) -> int:
+    path, _ = resolve_h1_source(root, contract)
+    if path is not None:
         with contextlib.suppress(OSError):
-            return max(
-                100, (root / "data/w1" / subdir / f"{contract}_1h.json").stat().st_size // 128
-            )
+            return max(100, path.stat().st_size // 128)
     return 1000
 
 
-def estimate_weight(
-    root: Path, item: Obj, timeframe: str, *, _seal_cache: Obj | None = None
-) -> int:
+def estimate_weight(root: Path, item: Obj, timeframe: str) -> int:
     if timeframe == "1h" and item.get("universe") == "pair_screen":
         parts = str(item.get("pair") or "").split("/")
         if len(parts) == 2:
-            return _pair_h1_weight(root, parts[1], _seal_cache)
+            return _pair_h1_weight(root, parts[1])
     return 1000 if timeframe == "1h" else 200
 
 
@@ -253,10 +239,8 @@ class CohortWorkerPool:
         n = len(items)
         w = min(self.max_workers, n)
         slots = self.ensure_workers(w)
-        seal_cache: Obj = {}
         weights = {
-            entry[0]: _estimate_weight(root, entry[1], settings.timeframe, _seal_cache=seal_cache)
-            for entry in items
+            entry[0]: _estimate_weight(root, entry[1], settings.timeframe) for entry in items
         }
         shards, owner_of = plan_shards(items, weights, w)
         cohort_id = uuid.uuid4().hex

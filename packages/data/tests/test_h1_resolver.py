@@ -1,4 +1,4 @@
-"""Tests for the single H1 source resolver, seal desync, and candles/1h alignment."""
+"""Tests for the single H1 source resolver, candles/1h alignment."""
 
 from __future__ import annotations
 
@@ -7,8 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from moex_spread_lab.data.lake.bar_types import DataLakeError, resolve_h1_source
-from moex_spread_lab.data.lake.h1_migration import GROUPS, _source_files
+from moex_spread_lab.data.lake.bar_types import resolve_h1_source
 from moex_spread_lab.data.lake.market_store import MarketDataStore
 from moex_spread_lab.data.retention.data_inventory import _PREFIX_POLICIES
 
@@ -21,9 +20,11 @@ def _write_h1(path: Path, secid: str) -> None:
                 "schema_version": "iss-candles.v1",
                 "secid": secid,
                 "interval": 60,
+                "timeframe": "1h",
                 "rows": [
                     {
                         "begin": "2026-06-01 10:00:00",
+                        "end": "2026-06-01 10:59:59",
                         "open": 100.0,
                         "close": 101.0,
                         "volume": 200,
@@ -66,24 +67,43 @@ def test_resolve_h1_source_missing_returns_no_local_file(tmp_path: Path) -> None
     assert len(prov["expected_paths"]) == 3
 
 
-def test_seal_desynchronisation_raises_datalake_error_not_no_local_file(tmp_path: Path) -> None:
-    seal_path = tmp_path / "data-lake/h1-seal.json"
-    seal_path.parent.mkdir(parents=True, exist_ok=True)
-    seal_path.write_text("{}", encoding="utf-8")
-
-    with pytest.raises(DataLakeError):
-        resolve_h1_source(tmp_path, "SiM6")
-
-    store = MarketDataStore(tmp_path)
-    with pytest.raises(DataLakeError):
-        store.source_available(tmp_path / "data/w1/candles/SiM6_1h.json")
-
-
-def test_h1_migration_and_data_inventory_support_candles_1h(tmp_path: Path) -> None:
-    assert "candles/1h" in GROUPS
+def test_source_priority_and_nested_hourly_inventory(tmp_path: Path) -> None:
     assert any("w1/candles/1h" in str(p) for p in _PREFIX_POLICIES)
+    sources = [
+        tmp_path / f"data/w1/{folder}/SiM6_1h.json"
+        for folder in ("candles-screen", "candles", "candles/1h")
+    ]
+    for path in sources:
+        _write_h1(path, "SiM6")
+    store = MarketDataStore(tmp_path)
+    for path in sources:
+        assert store.select_h1("SiM6") == path
+        assert store.source_available(path)
+        path.unlink()
+    assert not store.source_available(sources[0])
 
-    target = tmp_path / "data/w1/candles/1h/SiM6_1h.json"
-    _write_h1(target, "SiM6")
-    found = list(_source_files(tmp_path))
-    assert ("candles/1h", target) in found
+
+def test_h1_mirror_is_mutable_and_cached_reads_follow_replacement(tmp_path: Path) -> None:
+    from moex_spread_lab.data.lake.bar_types import DataLakeError
+    from moex_spread_lab.data.lake.parquet_store import ParquetBarStore
+
+    path = tmp_path / "data/w1/candles-screen/SiM6_1h.json"
+    _write_h1(path, "SiM6")
+    mirror = ParquetBarStore(tmp_path)
+    record = mirror.import_legacy(path)
+    reader = MarketDataStore(tmp_path)
+    assert reader.read(path).backend == "parquet"
+    payload = json.loads(path.read_text())
+    payload["rows"][0]["close"] = 105.0
+    path.write_text(json.dumps(payload))
+    assert reader.read(path).backend == "legacy_json"
+    assert reader.read(path).rows[0]["close"] == 105.0
+    with pytest.raises(DataLakeError, match="SHA-256"):
+        mirror.verify_legacy(path)
+    mirror.upsert_legacy(path)
+    assert reader.read(path).backend == "parquet"
+    assert reader.read(path).rows[0]["close"] == 105.0
+    assert mirror.compact(force=True)["status"] == "compacted"
+    assert mirror.verify_all()["status"] == "verified"
+    (tmp_path / record["bars_path"]).write_bytes(b"damaged")
+    assert mirror.verify_all()["status"] == "failed"

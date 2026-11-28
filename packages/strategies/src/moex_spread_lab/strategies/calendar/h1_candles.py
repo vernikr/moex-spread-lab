@@ -211,7 +211,7 @@ def read_h1_candles(
         cache[secid] = b, c
         return c
     except DataLakeError:
-        return None, "seal_mismatch"
+        return None, "invalid_data"
     except (OSError, TypeError, ValueError):
         return None, "unreadable_h1_series"
 

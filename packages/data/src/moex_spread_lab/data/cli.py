@@ -10,7 +10,6 @@ from moex_spread_lab.core.w0 import W0Error, write_json
 from moex_spread_lab.data.benchmark.lineage import build_lineage, collect_benchmark_sources
 from moex_spread_lab.data.iss.catalog import fetch_candle_series, fetch_iss_catalog
 from moex_spread_lab.data.lake.data_refresh import RefreshTarget, refresh_candle_datasets
-from moex_spread_lab.data.lake.h1_seal import activate_h1, deactivate_h1, verify_sealed_h1
 from moex_spread_lab.data.lake.parquet_store import ParquetBarStore
 from moex_spread_lab.data.retention.data_inventory import build_data_inventory
 from moex_spread_lab.data.retention.data_retention import (
@@ -20,7 +19,6 @@ from moex_spread_lab.data.retention.data_retention import (
 from moex_spread_lab.data.retention.storage_policy import publish_report, storage_budget
 
 from .cli_parsers import (
-    register_h1_parsers,
     register_iss_and_benchmark_parsers,
     register_lake_parsers,
     register_retention_parsers,
@@ -29,7 +27,6 @@ from .cli_parsers import (
 
 def register(subparsers: Any) -> None:
     register_retention_parsers(subparsers, run)
-    register_h1_parsers(subparsers, run)
     register_lake_parsers(subparsers, run)
     register_iss_and_benchmark_parsers(subparsers, run)
 
@@ -124,22 +121,6 @@ def _run_benchmark_lineage(args: Any) -> int:
             "release_state": result["release_state"],
         }
     )
-    return 0
-
-
-def _run_h1_seal(args: Any) -> int:
-    try:
-        if args.activate:
-            if args.plan is None or args.candidate is None:
-                raise W0Error("activation requires --plan and --candidate")
-            result = activate_h1(args.root, args.plan, args.candidate)
-        else:
-            if args.plan is not None or args.candidate is not None:
-                raise W0Error("--plan/--candidate apply only to activation")
-            result = verify_sealed_h1(args.root) if args.verify else deactivate_h1(args.root)
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        raise W0Error(f"H1 seal operation failed: {exc}") from exc
-    _emit(result)
     return 0
 
 
@@ -283,7 +264,6 @@ _DISPATCH: dict[str, Callable[[Any], int]] = {
     "data-inventory": _run_data_inventory,
     "storage-budget": _run_storage_policy,
     "data-archive": _run_data_archive,
-    "data-h1-seal": _run_h1_seal,
     "data-import-candles": _run_import_candles,
     "data-refresh": _run_data_refresh,
     "data-verify": _run_lake_maintenance,

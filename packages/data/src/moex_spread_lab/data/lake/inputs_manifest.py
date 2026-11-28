@@ -22,7 +22,7 @@ def manifest_path(root: Path) -> Path:
     return root.resolve() / MANIFEST_RELATIVE_PATH
 
 
-def _load_contracts(root: Path) -> dict[str, dict[str, Any]]:
+def load_contracts(root: Path) -> dict[str, dict[str, Any]]:
     instruments: dict[str, dict[str, Any]] = {}
     for rel in ("data/w1/current-intake.json", "data/w1/historical-contracts.json"):
         path = root / rel
@@ -204,7 +204,7 @@ def build_inputs_manifest(
 ) -> dict[str, Any]:
     """Build a deterministic, offline coverage manifest from local files and contract book."""
     resolved = root.resolve()
-    instruments = _load_contracts(resolved)
+    instruments = load_contracts(resolved)
     pairs_map: dict[str, dict[str, dict[str, Any]]] = {}
     for pair in sorted(registry, key=lambda item: item["pair_id"]):
         pid = pair["pair_id"]

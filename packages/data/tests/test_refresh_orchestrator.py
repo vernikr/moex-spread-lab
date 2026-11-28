@@ -1,0 +1,127 @@
+"""Tests for global refresh orchestrator: A/B/C required set, resumability, atomicity, idempotency."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from moex_spread_lab.data import universe as _universe
+from moex_spread_lab.data.lake.inputs_manifest import read_inputs_manifest
+from moex_spread_lab.data.lake.refresh_orchestrator import (
+    RefreshOptions,
+    SegmentFetchResult,
+    read_last_refresh_report,
+    required_inputs,
+    run_refresh,
+)
+
+
+def _candle_bytes(secid: str, interval: int, vol: int = 200) -> bytes:
+    return json.dumps(
+        {
+            "schema_version": "iss-candles.v1",
+            "secid": secid,
+            "interval": interval,
+            "rows": [
+                {"begin": "2026-06-01 00:00:00", "open": 100.0, "close": 100.0, "volume": vol},
+                {"begin": "2026-06-02 00:00:00", "open": 101.0, "close": 101.0, "volume": vol},
+            ],
+        }
+    ).encode("utf-8")
+
+
+def test_required_inputs_separates_a_b_c_classes(tmp_path: Path) -> None:
+    p0, p1 = _universe.PAIRS[0], _universe.PAIRS[1]
+    intake = tmp_path / "data/w1/current-intake.json"
+    intake.parent.mkdir(parents=True, exist_ok=True)
+    intake.write_text(
+        json.dumps(
+            {
+                "instruments": [
+                    {"secid": p0["far"], "expiry": "2024-01-01"},
+                    {"secid": p1["far"], "expiry": "2027-01-01"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    plan = required_inputs(tmp_path, registry=(p0, p1), timeframes=("1d",), as_of="2026-06-01")
+    assert len(plan["excluded_nature"]) == 1
+    assert plan["excluded_nature"][0]["pair_id"] == p0["pair_id"]
+    assert len(plan["required"]) == 1
+    assert plan["required"][0]["pair_id"] == p1["pair_id"]
+
+
+def test_zero_tolerance_one_missing_blocks_entire_apply(tmp_path: Path) -> None:
+    p0, p1 = _universe.PAIRS[0], _universe.PAIRS[1]
+
+    def fetcher(seg: dict[str, object]) -> SegmentFetchResult:
+        if seg["pair_id"] == p0["pair_id"]:
+            return SegmentFetchResult(
+                obtained=True,
+                payload_files={
+                    f"data/w1/candles/{p0['near']}_1d.json": _candle_bytes(p0["near"], 24),
+                    f"data/w1/candles/{p0['far']}_1d.json": _candle_bytes(p0["far"], 24),
+                },
+            )
+        return SegmentFetchResult(obtained=False, reason_code="source_refused")
+
+    opts = RefreshOptions(registry=(p0, p1), timeframes=("1d",), sleep_fn=lambda _: None)
+    report = run_refresh(tmp_path, fetcher, options=opts)
+    assert report["applied"] is False
+    assert report["message"] == "Not applied. Nothing changed"
+    assert read_inputs_manifest(tmp_path) is None
+    assert not (tmp_path / f"data/w1/candles/{p0['near']}_1d.json").exists()
+    assert read_last_refresh_report(tmp_path) == report
+
+
+def test_resumable_download_and_idempotent_sha256_apply(tmp_path: Path) -> None:
+    p0, p1 = _universe.PAIRS[0], _universe.PAIRS[1]
+    calls: list[str] = []
+
+    def flaky_fetcher(seg: dict[str, object]) -> SegmentFetchResult:
+        calls.append(str(seg["id"]))
+        if seg["pair_id"] == p1["pair_id"] and len(calls) <= 2:
+            return SegmentFetchResult(obtained=False, reason_code="not_exists")
+        near, far = str(seg["near"]), str(seg["far"])
+        return SegmentFetchResult(
+            obtained=True,
+            payload_files={
+                f"data/w1/candles/{near}_1d.json": _candle_bytes(near, 24, vol=200),
+                f"data/w1/candles/{far}_1d.json": _candle_bytes(far, 24, vol=200),
+            },
+        )
+
+    opts = RefreshOptions(registry=(p0, p1), timeframes=("1d",), sleep_fn=lambda _: None)
+    # First run: p0 succeeds and is staged, p1 fails -> not applied
+    r1 = run_refresh(tmp_path, flaky_fetcher, options=opts)
+    assert r1["applied"] is False
+    assert calls == [f"{p0['pair_id']}|1d", f"{p1['pair_id']}|1d"]
+
+    # Second run resumes: p0 is NOT re-fetched, p1 succeeds -> applied atomically
+    r2 = run_refresh(tmp_path, flaky_fetcher, options=opts)
+    assert r2["applied"] is True
+    assert calls == [f"{p0['pair_id']}|1d", f"{p1['pair_id']}|1d", f"{p1['pair_id']}|1d"]
+    first_sha = r2["manifest_sha256"]
+
+    # Third run with identical content -> idempotent, nothing to update
+    r3 = run_refresh(tmp_path, flaky_fetcher, options=opts)
+    assert r3["applied"] is False
+    assert r3["unchanged"] is True
+    assert r3["message"].startswith("Nothing to update. Data from")
+    assert r3["manifest_sha256"] == first_sha
+
+    # Fourth run with revised volume -> content digest changed -> must apply
+    def revised_fetcher(seg: dict[str, object]) -> SegmentFetchResult:
+        near, far = str(seg["near"]), str(seg["far"])
+        return SegmentFetchResult(
+            obtained=True,
+            payload_files={
+                f"data/w1/candles/{near}_1d.json": _candle_bytes(near, 24, vol=999),
+                f"data/w1/candles/{far}_1d.json": _candle_bytes(far, 24, vol=999),
+            },
+        )
+
+    r4 = run_refresh(tmp_path, revised_fetcher, options=opts)
+    assert r4["applied"] is True
+    assert r4["manifest_sha256"] != first_sha

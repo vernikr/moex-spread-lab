@@ -155,3 +155,9 @@ to the pre-publication `data/inputs-manifest.json` for existing workspaces. Cons
 must use the manifest reader, not hard-code the legacy path. Attempt reports record
 check time separately from candle coverage and do not mutate dataset version markers
 on an idempotent check. One missing required segment blocks the entire apply.
+
+The live refresh adapter uses `truststore` for the operating system's TLS trust
+policy (including macOS Keychain), scoped to its own HTTPS requests. It never
+installs a new CA, disables certificate/hostname checks, or globally patches SSL.
+Certificate verification errors are non-retryable `tls_error` failures, not source
+refusals. Cancellation is checked between ISS pages as well as before publication.

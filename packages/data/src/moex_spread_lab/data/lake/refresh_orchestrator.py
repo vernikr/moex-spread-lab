@@ -29,6 +29,7 @@ FAILURE_REASONS = frozenset(
         "source_refused",
         "not_exists",
         "empty_response",
+        "tls_error",
         "invalid_data",
         "seal_active",
         "invalid_window",
@@ -304,6 +305,8 @@ def _run(
         applied, unchanged, message, digest = publish_inputs(
             root, staged, manifest_options, cancelled
         )
+    except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+        raise
     except (OSError, ValueError) as exc:
         return _save_report(
             root,

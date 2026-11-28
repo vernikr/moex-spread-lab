@@ -240,3 +240,51 @@ def test_non_trading_exclusions_allow_atomic_empty_required_set(tmp_path, option
     result = refresh(tmp_path, opts, [])
     assert result["applied"]
     assert result["total_required"] == 0
+
+
+def test_successful_exchange_replaces_both_legs_and_manifest(tmp_path, options):
+    assert refresh(tmp_path, options, [])["applied"]
+    before = file_snapshot(tmp_path)
+
+    def revised(_seg):
+        return SegmentFetchResult(
+            True,
+            payload_files={
+                rel: raw.replace(b"100", b"101")
+                for rel, raw in before.items()
+                if rel.endswith("_1h.json")
+            },
+        )
+
+    result = run_refresh(tmp_path, revised, options=options)
+    assert result["applied"], result
+    after = file_snapshot(tmp_path)
+    assert set(after) == set(before)
+    assert all(after[rel] != raw for rel, raw in before.items())
+    assert all(
+        json.loads(raw)["rows"][0]["close"] == 101
+        for rel, raw in after.items()
+        if rel.endswith("_1h.json")
+    )
+
+
+@pytest.mark.parametrize(
+    "message,code",
+    [
+        ("ISS request failed: CERTIFICATE_VERIFY_FAILED", "tls_error"),
+        ("ISS request returned HTTP 404", "not_exists"),
+        ("ISS request returned HTTP 403", "source_refused"),
+        ("ISS request returned HTTP 429", "retryable"),
+    ],
+)
+def test_source_failure_classification(tmp_path, options, message, code):
+    from moex_spread_lab.data.iss.iss_http import IssIntakeError
+
+    def fail(*_args, **_kwargs):
+        raise IssIntakeError(message)
+
+    fetch = make_iss_fetcher(tmp_path, options=options, opener=fail)
+    opts = replace(options, max_retries=0)
+    result = run_refresh(tmp_path, fetch, options=opts)
+    assert result["segments"][0]["reason_code"] == code
+    assert not (tmp_path / "data/w1").exists()

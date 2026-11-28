@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import json
+import ssl
 import urllib.request
 from collections.abc import Callable
 from datetime import date
+from functools import partial
 from pathlib import Path
 from typing import Any
+
+import truststore
 
 from ..iss.iss_candles import fetch_candle_series
 from ..iss.iss_http import IssIntakeError
@@ -85,6 +89,8 @@ def _merge(
 
 def _failure(exc: IssIntakeError) -> str:
     text = str(exc).lower()
+    if "certificate_verify_failed" in text or "certificate verify failed" in text:
+        return "tls_error"
     if "404" in text:
         return "not_exists"
     if any(code in text for code in ("401", "403")):
@@ -106,7 +112,9 @@ class IssRefreshFetcher:
         check_cancelled: Callable[[], None] | None,
     ):
         self.root = root.resolve()
-        self.opener = opener or urllib.request.urlopen
+        self.opener = opener or partial(
+            urllib.request.urlopen, context=truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        )
         self.check_cancelled = check_cancelled or (lambda: None)
         plan = required_inputs(
             self.root,
@@ -117,6 +125,10 @@ class IssRefreshFetcher:
         )
         self.bounds = _bounds(plan)
         self.completed: dict[tuple[str, str], tuple[str, bytes]] = {}
+
+    def _open(self, request: urllib.request.Request, **kwargs: Any) -> Any:
+        self.check_cancelled()
+        return self.opener(request, **kwargs)
 
     def _request(
         self, secid: str, tf: str, start: str, end: str, payload: dict[str, Any] | None
@@ -136,7 +148,7 @@ class IssRefreshFetcher:
                 retries=0,
                 timeout=20,
                 delay_seconds=0.1,
-                opener=self.opener,
+                opener=self._open,
             )
         except IssIntakeError as exc:
             return _failure(exc)

@@ -15,11 +15,10 @@ from typing import Any, cast
 from moex_spread_lab.core.w0 import canonical_bytes, sha256_bytes
 from moex_spread_lab.data import universe as _universe
 
-from .bar_types import DataLakeError
 from .inputs_manifest import load_contracts, pair_window
 from .io import atomic_write_json, writer_lock
-from .legacy_series import read_legacy_series
 from .refresh_publication import publish_inputs
+from .refresh_staging import RefreshStaging
 
 REPORT_RELATIVE_PATH = "data/analytics/refresh-report.json"
 STAGING_RELATIVE_PATH = "data/analytics/refresh-staging"
@@ -127,80 +126,22 @@ def _fetch_with_backoff(
     raise RuntimeError("invalid refresh retry count")
 
 
-def _allowed_paths(seg: dict[str, Any]) -> set[str]:
-    return {
-        f"data/w1/{folder}/{seg[leg]}_{seg['timeframe']}.json"
-        for leg in ("near", "far")
-        for folder in ("candles", "candles-screen", "candles/1h")
-    }
-
-
-def _validate_files(seg: dict[str, Any], files: dict[str, bytes], staging: Path) -> None:
-    if not files or not set(files) <= _allowed_paths(seg):
-        raise DataLakeError("invalid staged file membership")
-    seen: dict[str, set[str]] = {}
-    for rel, raw in files.items():
-        target = staging / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(raw)
-        series = read_legacy_series(target)
-        if (
-            series.timeframe != seg["timeframe"]
-            or series.interval != (60 if seg["timeframe"] == "1h" else 24)
-            or series.secid not in (seg["near"], seg["far"])
-            or target.name != f"{series.secid}_{series.timeframe}.json"
-        ):
-            raise DataLakeError("invalid staged series identity")
-        seen[series.secid] = {
-            row["begin"]
-            for row in series.bars
-            if seg["window_from"] <= row["begin"][:10] <= seg["window_till"]
-        }
-    common = seen.get(seg["near"], set()) & seen.get(seg["far"], set())
-    if len(common) < 2:
-        raise DataLakeError("incomplete pair coverage")
-
-
-def _resume(seg: dict[str, Any], staging: Path, cache: dict[str, Any]) -> dict[str, bytes] | None:
-    value = cache.get(seg["id"])
-    if not isinstance(value, dict):
-        return None
-    records = cast(dict[str, str], value)
-    if not records or not set(records) <= _allowed_paths(seg):
-        return None
-    try:
-        files = {rel: (staging / rel).read_bytes() for rel in records}
-        if any(sha256_bytes(raw) != records[rel] for rel, raw in files.items()):
-            return None
-        _validate_files(seg, files, staging)
-        return files
-    except (OSError, ValueError):
-        return None
-
-
 def _fetch_segment(
     seg: dict[str, Any],
     fetcher: SegmentFetcher,
     options: RefreshOptions,
-    staging: Path,
-    cache: dict[str, Any],
-    staged: dict[str, bytes],
+    staging: RefreshStaging,
 ) -> dict[str, Any]:
-    files = _resume(seg, staging, cache)
-    resumed = files is not None
-    if files is None:
+    resumed = staging.available(seg)
+    if not resumed:
         result = _fetch_with_backoff(seg, fetcher, options)
         if not result.obtained:
             code = result.reason_code if result.reason_code in FAILURE_REASONS else "invalid_data"
             return {"id": seg["id"], "obtained": False, "reason_code": code}
-        files = result.payload_files or {}
         try:
-            _validate_files(seg, files, staging)
+            staging.store(seg, result.payload_files or {})
         except (ValueError, OSError):
             return {"id": seg["id"], "obtained": False, "reason_code": "invalid_data"}
-        cache[seg["id"]] = {rel: sha256_bytes(raw) for rel, raw in files.items()}
-        atomic_write_json(staging / "completed.json", cache)
-    staged.update(files)
     return {"id": seg["id"], "obtained": True, "reason_code": "ok", "resumed": resumed}
 
 
@@ -252,7 +193,7 @@ def _run(
         trading_days=options.trading_days,
     )
     staging, cache = _prepare_staging(root, plan)
-    staged: dict[str, bytes] = {}
+    inputs = RefreshStaging(staging, cache)
     reports: list[dict[str, Any]] = []
     total = len(plan["required"])
     for idx, seg in enumerate(plan["required"], start=1):
@@ -265,12 +206,23 @@ def _run(
                     "percent": int(10 + 75 * (idx - 1) / max(total, 1)),
                     "current": idx,
                     "total": total,
-                    "label": f"Проверка и загрузка: {idx} из {total} ({seg['id']})",
+                    "label": f"Сбор обязательного набора: {idx} из {total} ({seg['id']})",
                 }
             )
-        reports.append(_fetch_segment(seg, fetcher, options, staging, cache, staged))
+        reports.append(_fetch_segment(seg, fetcher, options, inputs))
     if cancelled:
         cancelled()
+    staged: dict[str, bytes] = {}
+    if all(item["obtained"] for item in reports):
+        if progress:
+            progress(
+                {
+                    "stage": "validating",
+                    "percent": 88,
+                    "label": "Проверка полного набора перед применением…",
+                }
+            )
+        staged = inputs.validate(plan["required"], reports, cancelled)
     failed = [s for s in reports if not s["obtained"]]
     report: dict[str, Any] = {
         "segments": reports,

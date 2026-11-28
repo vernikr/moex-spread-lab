@@ -99,9 +99,11 @@ def _source_key(source: dict[str, Any]) -> bytes:
     )
 
 
-def _load_legacy_payload(target: Path, display_path: Path) -> tuple[bytes, dict[str, Any]]:
+def _load_legacy_payload(
+    target: Path, display_path: Path, raw: bytes | None = None
+) -> tuple[bytes, dict[str, Any]]:
     try:
-        raw = target.read_bytes()
+        raw = target.read_bytes() if raw is None else raw
         payload = json.loads(raw)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise DataLakeError(f"cannot read legacy candle JSON: {display_path}: {exc}") from exc
@@ -235,9 +237,9 @@ def _validate_legacy_header(
     return secid, timeframe, interval, board, cast("list[Any]", rows)
 
 
-def _read_legacy_series(path: Path) -> LegacyCandleSeries:
+def _read_legacy_series(path: Path, *, raw: bytes | None = None) -> LegacyCandleSeries:
     resolved = path.resolve()
-    raw, payload = _load_legacy_payload(resolved, path)
+    raw, payload = _load_legacy_payload(resolved, path, raw)
     secid, timeframe, interval, board, rows = _validate_legacy_header(payload, path)
     raw_from, raw_till = payload.get("from"), payload.get("till")
     unset = object()

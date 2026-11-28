@@ -195,7 +195,57 @@ def test_manual_retry_reuses_only_valid_staging_after_exhausted_attempts(
     unavailable = False
     calls.clear()
     report = run_refresh(tmp_path, fetcher, options=options)
+    if invalidate == "corrupt":
+        assert not report["applied"]
+        assert calls == [missing]
+        assert report["segments"][0]["reason_code"] == "invalid_data"
+        calls.clear()
+        report = run_refresh(tmp_path, fetcher, options=options)
+        assert calls == [first]
+        assert report["applied"]
+        return
     assert report["applied"]
     assert calls == ([missing] if invalidate is None else [first, missing])
     assert report["segments"][0]["resumed"] is (invalidate is None)
     assert read_inputs_manifest(tmp_path) is not None
+
+
+def test_validation_is_deferred_and_unique_files_are_parsed_once(tmp_path, monkeypatch):
+    from moex_spread_lab.data.lake import refresh_staging
+
+    monkeypatch.delenv("MOEX_OFFLINE_ONLY", raising=False)
+    p0, p1 = _universe.PAIRS[:2]
+    fetched = []
+    parsed = []
+    original = refresh_staging.read_legacy_series
+
+    def read(path, **kwargs):
+        assert len(fetched) == 2
+        parsed.append(str(path))
+        return original(path, **kwargs)
+
+    def fetch(seg):
+        fetched.append(seg["id"])
+        return SegmentFetchResult(
+            True,
+            payload_files={
+                f"data/w1/candles/{seg[leg]}_1d.json": _candle_bytes(seg[leg], 24)
+                for leg in ("near", "far")
+            },
+        )
+
+    monkeypatch.setattr(refresh_staging, "read_legacy_series", read)
+    progress = []
+    report = run_refresh(
+        tmp_path,
+        fetch,
+        options=RefreshOptions(
+            registry=(p0, p1),
+            timeframes=("1d",),
+            sleep_fn=lambda _: None,
+        ),
+        on_progress=progress.append,
+    )
+    assert report["applied"]
+    assert len(parsed) == len(set(parsed)) == len({p0["near"], p0["far"], p1["near"], p1["far"]})
+    assert [p["stage"] for p in progress][-2:] == ["validating", "applying"]

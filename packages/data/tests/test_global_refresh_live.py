@@ -161,6 +161,10 @@ def test_resume_rechecks_hashes_and_plan(tmp_path, options):
         calls.append(True)
         return original
 
+    invalid = run_refresh(tmp_path, counted, options=options)
+    assert not invalid["applied"]
+    assert invalid["segments"][0]["reason_code"] == "invalid_data"
+    assert calls == []
     assert run_refresh(tmp_path, counted, options=options)["applied"]
     assert calls == [True]
 

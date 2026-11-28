@@ -26,7 +26,8 @@ from moex_spread_lab.strategies.calendar.proof_runner import (
     execute_calendar_proof,
 )
 from moex_spread_lab.strategies.calendar.study import _evaluate_asset_study
-from moex_spread_lab.strategies.calendar_eval import evaluate_variants
+from moex_spread_lab.strategies.calendar_eval import account_trades, evaluate_variants
+from moex_spread_lab.strategies.calendar_zscore.engine import zscore_trades
 from synthetic_history import iso_weekdays_until as _days
 
 TERMS = {"mult": 1.0, "margin_rate": 0.15}
@@ -299,7 +300,7 @@ class ProofPayloadTests(unittest.TestCase):
                     "entry_costs": {"exchange_clearing": 5.0, "slippage": 1.0},
                     "exit_costs": {"exchange_clearing": 5.0, "slippage": 1.0},
                     "margin_rub": 1000.0,
-                    "gross_rub": 0.0,
+                    "gross_rub": -6.0,
                     "costs_rub": 12.0,
                     "lqdt_on_margin_rub": 0.0,
                 }
@@ -308,8 +309,8 @@ class ProofPayloadTests(unittest.TestCase):
             "lqdt_on_pair_margin_while_open_rub": 0.0,
         }
         payload = build_proof_payload(window, account, _proof_meta(quantity=2))
-        self.assertEqual(payload["summary"]["gross_rub"], 0.0)
-        self.assertEqual(payload["summary"]["net_rub"], -12.0)
+        self.assertEqual(payload["summary"]["gross_rub"], -6.0)
+        self.assertEqual(payload["summary"]["net_rub"], -18.0)
         self.assertEqual(payload["summary"]["ledger_reconciliation_rub"], 0.0)
         self.assertEqual(payload["summary"]["fx_point_value_drift_rub"], 0.0)
         self.assertEqual([row["position"] for row in payload["ledger"]], [0, 0, 0])
@@ -752,6 +753,42 @@ class ProofPayloadTests(unittest.TestCase):
         self.assertEqual(third["selection"]["asset"], "GZ")
         self.assertEqual(third["selection"]["pair"], gz_wins[0]["pair"])
         self.assertEqual(third["trades"][0]["side"], "long_spread")
+
+    def test_forced_end_of_window_under_next_open_marks_at_settlement_close(self):
+        rows = []
+        for i in range(12):
+            d = f"2026-01-{i + 1:02d}"
+            sp = 40.0 if i >= 6 else (20.0 + (i % 2))
+            op_sp = 119.0 if i == 11 else 20.0
+            rows.append(
+                {
+                    **_proof_row(d, 100.0, 100.0 + sp),
+                    "spread": sp,
+                    "open_spread": op_sp,
+                    "spread_open_price": op_sp,
+                    "near_close": 100.0,
+                    "far_close": 100.0 + sp,
+                    "near_open_price": 100.0,
+                    "far_open_price": 100.0 + op_sp,
+                    "dividend_in_window": False,
+                }
+            )
+        trades = zscore_trades(
+            rows, delay=1, fill="open", window=5, entry_z=1.5, exit_z=0.1, close_at_end=True
+        )
+        self.assertEqual(trades[0]["reason"], "end_of_window")
+        self.assertEqual(trades[0]["entry_price"], 20.0)
+        self.assertEqual(trades[0]["exit_price"], 40.0)
+        account = account_trades(
+            "z",
+            {"SRH6-SRM6": trades},
+            {r["date"]: 1.0 for r in rows},
+            None,
+        )
+        payload = build_proof_payload(_proof_window(rows), account, _proof_meta(quantity=1))
+        self.assertEqual(payload["trades"][0]["entry"]["spread_fill"], 20.0)
+        self.assertEqual(payload["trades"][0]["exit"]["spread_fill"], 40.0)
+        self.assertEqual(payload["summary"]["ledger_reconciliation_rub"], 0.0)
 
 
 def test_asset_catalog_is_reexported_from_contracts_not_redefined() -> None:

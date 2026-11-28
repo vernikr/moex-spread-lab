@@ -119,6 +119,8 @@ def _trade_seeds(ctx: _ProofEnvelopeCtx, full: bool) -> list[dict[str, Any]]:
     trades: list[dict[str, Any]] = []
     for number, trade in enumerate(ctx.account["trade_list"], start=1):
         direction = int(trade["direction"])
+        forced = trade["reason"] == "end_of_window"
+        exit_open = is_open and not forced
         seed = {
             "number": number,
             "side": "short_spread" if direction < 0 else "long_spread",
@@ -127,11 +129,11 @@ def _trade_seeds(ctx: _ProofEnvelopeCtx, full: bool) -> list[dict[str, Any]]:
             "entry": _compact_event(trade["entry_row"], trade["entry_costs"], is_open)
             if not full
             else full_event_dict(trade["entry_row"], trade["entry_costs"], is_open),
-            "exit": _compact_event(trade["exit_row"], trade["exit_costs"], is_open)
+            "exit": _compact_event(trade["exit_row"], trade["exit_costs"], exit_open)
             if not full
-            else full_event_dict(trade["exit_row"], trade["exit_costs"], is_open),
+            else full_event_dict(trade["exit_row"], trade["exit_costs"], exit_open),
             "reason": trade["reason"],
-            "open_at_end": trade["reason"] == "end_of_window",
+            "open_at_end": forced,
             "margin_rub": trade["margin_rub"],
             "gross_rub": float(trade["gross_rub"]),
             "costs_rub": float(trade["costs_rub"]),

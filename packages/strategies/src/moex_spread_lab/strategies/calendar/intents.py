@@ -28,11 +28,16 @@ _FORBIDDEN_REASONS = frozenset({"end_of_sample", "open_at_data_end_no_executable
 
 
 def _verify_calendar_prices(
-    item: Mapping[str, Any], entry_row: dict[str, Any], exit_row: dict[str, Any], quote: str
+    item: Mapping[str, Any],
+    entry_row: dict[str, Any],
+    exit_row: dict[str, Any],
+    quote: str,
+    *,
+    forced: bool = False,
 ) -> tuple[float, float]:
     try:
         expected_entry = calendar_price(entry_row, quote)
-        expected_exit = calendar_price(exit_row, quote)
+        expected_exit = calendar_price(exit_row, "close" if forced else quote)
         p_ent = require_finite_number(item.get("entry_price"), "")
         p_ext = require_finite_number(item.get("exit_price"), "")
         if not (math.isfinite(expected_entry) and math.isfinite(expected_exit)):
@@ -65,7 +70,7 @@ def _validate_calendar_intent(
         (si, ei, xi), (entry_day, exit_day), forced=forced, terminal_open=terminal_open
     )
     expected_entry, expected_exit = _verify_calendar_prices(
-        item, tracker.rows[ei], tracker.rows[xi], quote
+        item, tracker.rows[ei], tracker.rows[xi], quote, forced=forced
     )
     return {
         "entry": tracker.rows[ei],

@@ -437,10 +437,12 @@ def test_calendar_ineligible_rows_rules():
     terminal = {
         **CAL_TRADE,
         "exit_date": terminal_rows[-1]["date"],
-        "exit_price": 5.5,
+        "exit_price": 5.0,
         "reason": "end_of_window",
     }
     assert calendar_run([terminal], terminal_rows)[0]["reason"] == "end_of_window"
+    with pytest.raises(W0Error):
+        calendar_run([{**terminal, "exit_price": 5.5}], terminal_rows)
 
 
 def test_calendar_nonmonotonic_rows_are_rejected():
@@ -456,7 +458,7 @@ def test_calendar_open_at_end_mark_is_accepted_only_on_the_final_bar():
         "entry_date": rows[-1]["date"],
         "exit_date": rows[-1]["date"],
         "entry_price": 5.5,
-        "exit_price": 5.5,
+        "exit_price": 5.0,
         "reason": "end_of_window",
         "open_at_end": True,
     }

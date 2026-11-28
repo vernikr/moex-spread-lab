@@ -225,25 +225,24 @@ def full_series_row(r: dict[str, Any], tf: str, quantity: int) -> dict[str, Any]
 
 
 def sizing_intents_trades(account: dict[str, Any], is_open: bool) -> list[dict[str, Any]]:
-    a = "spread_open_price" if is_open else "spread_price"
-    c = "near_open_price" if is_open else "near_price"
-    d = "far_open_price" if is_open else "far_price"
-
-    def b(row: dict[str, Any]) -> dict[str, Any]:
-        return _row(_LEG_KEYS, (row["date"], row[a], row[c], row[d]))
+    def leg_event(row: dict[str, Any], use_open: bool) -> dict[str, Any]:
+        s_key = "spread_open_price" if use_open else "spread_price"
+        n_key = "near_open_price" if use_open else "near_price"
+        f_key = "far_open_price" if use_open else "far_price"
+        return _row(_LEG_KEYS, (row["date"], row[s_key], row[n_key], row[f_key]))
 
     return [
         _row(
             _TRADE_KEYS,
             (
-                c,
-                "short_spread" if a["direction"] < 0 else "long_spread",
-                a["signal"],
-                b(a["entry_row"]),
-                b(a["exit_row"]),
-                a["reason"],
-                a["reason"] == "end_of_window",
+                idx,
+                "short_spread" if item["direction"] < 0 else "long_spread",
+                item["signal"],
+                leg_event(item["entry_row"], is_open),
+                leg_event(item["exit_row"], is_open and item["reason"] != "end_of_window"),
+                item["reason"],
+                item["reason"] == "end_of_window",
             ),
         )
-        for (c, a) in enumerate(account["trade_list"], start=1)
+        for (idx, item) in enumerate(account["trade_list"], start=1)
     ]

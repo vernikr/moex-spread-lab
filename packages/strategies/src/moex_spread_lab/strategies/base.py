@@ -84,13 +84,14 @@ def make_calendar_trade(
     signal_info: tuple[str, Mapping[str, Any], float],
 ) -> dict[str, Any]:
     signal_kind, signal_row, signal_value = signal_info
+    exit_fill = "close" if reason == "end_of_window" else fill
     return {
         "entry": entry,
         "exit": exit_row,
         "direction": direction,
         "reason": reason,
         "entry_price": calendar_price(entry, fill),
-        "exit_price": calendar_price(exit_row, fill),
+        "exit_price": calendar_price(exit_row, exit_fill),
         "signal": {"kind": signal_kind, "date": signal_row["date"], "value": signal_value},
     }
 

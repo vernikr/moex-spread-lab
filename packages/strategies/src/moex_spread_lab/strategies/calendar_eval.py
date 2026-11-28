@@ -178,7 +178,7 @@ def calendar_evaluate_intents(
         trades[-1] = {
             **trades[-1],
             "exit": final_row,
-            "exit_price": calendar_price(final_row, quote),
+            "exit_price": calendar_price(final_row, "close"),
         }
     return calendar_intent_run(plugin.strategy_id, fill, a, window.rows, trades)
 

@@ -192,10 +192,9 @@ static PyObject *fast_compute_rolling_z(PyObject *Py_UNUSED(self), PyObject *arg
             for (Py_ssize_t j = w0 + 1; j < signal_index; j++) { double d = x[j] - mean; double sq = d * d;
                 double t = v_hi + sq; v_lo += (v_hi >= sq) ? ((v_hi - t) + sq) : ((sq - t) + v_hi); v_hi = t;
             }
-            double std = sqrt((v_hi + v_lo) / lb); double z = (std > 0.0) ? ((x[signal_index] - mean) / std) : 0.0;
-            PyObject *zf = PyFloat_FromDouble(z); if (!zf) { if (suf != suf_stack) FASTCORE_FREE(suf);
-                buf_release_all(buffers, 1); Py_DECREF(result); return NULL;
-            }
+            double std = sqrt((v_hi + v_lo) / lb);
+            PyObject *zf = (std > 0.0) ? PyFloat_FromDouble((x[signal_index] - mean) / std) : Py_NewRef(Py_None);
+            if (!zf) { if (suf != suf_stack) FASTCORE_FREE(suf); buf_release_all(buffers, 1); Py_DECREF(result); return NULL; }
             PyList_SET_ITEM(result, index, zf);
         }
         if (suf != suf_stack) FASTCORE_FREE(suf);

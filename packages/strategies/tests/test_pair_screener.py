@@ -453,3 +453,17 @@ def test_mean_reversion_screener_skips_zero_volume_and_missing_open_bars(
         },
     )
     assert res["metrics"]["closed_trades"] == 0
+
+
+def test_daily_volumes_voids_non_numeric_and_overflow_rows() -> None:
+    from moex_spread_lab.strategies.pair_data import daily_volumes
+
+    vols = daily_volumes(
+        [
+            {"begin": "2026-06-01 10:00:00", "volume": 100},
+            {"begin": "2026-06-01 11:00:00", "volume": "N/A"},
+            {"begin": "2026-06-02 10:00:00", "volume": 10**400},
+            {"begin": "2026-06-03 10:00:00", "volume": 50},
+        ]
+    )
+    assert vols == {"2026-06-01": None, "2026-06-02": None, "2026-06-03": 50.0}

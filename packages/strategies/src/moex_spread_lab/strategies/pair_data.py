@@ -37,7 +37,11 @@ def daily_volumes(rows: Iterable[Mapping[str, Any]]) -> VolumeMap:
         if value is None or isinstance(value, bool):
             invalid_days.add(day)
             continue
-        number = float(value)
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
+            invalid_days.add(day)
+            continue
         if not math.isfinite(number) or number < 0:
             invalid_days.add(day)
             continue

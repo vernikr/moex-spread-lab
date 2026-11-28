@@ -60,7 +60,7 @@ def _rolling_z_with_gaps(
             continue
         if len(history) >= lookback:
             mean, std = _rolling_stats(history[-lookback:])
-            bar_z[idx] = (val - mean) / std if std > 0 else 0.0
+            bar_z[idx] = (val - mean) / std if std > 0 else None
         history.append(val)
     return [
         bar_z[idx - decision_delay_bars] if idx >= decision_delay_bars else None
@@ -88,7 +88,7 @@ def compute_rolling_z(
         window = spread_ticks[signal_index - lookback : signal_index]
         mean, standard_deviation = _rolling_stats(window)
         deviation = spread_ticks[signal_index] - mean
-        result[index] = deviation / standard_deviation if standard_deviation > 0 else 0.0
+        result[index] = deviation / standard_deviation if standard_deviation > 0 else None
     return result
 
 
@@ -110,26 +110,56 @@ class BaselineParams:
     precomputed_z: list[float | None] | None = None
 
 
+def _strict_float(val: Any) -> float:
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        raise AnalyticsError("invalid baseline parameters")
+    num = float(val)
+    if not math.isfinite(num):
+        raise AnalyticsError("invalid baseline parameters")
+    return num
+
+
+def _strict_int(val: Any) -> int:
+    if isinstance(val, bool) or not isinstance(val, int):
+        raise AnalyticsError("invalid baseline parameters")
+    return val
+
+
+def _strict_bool(val: Any) -> bool:
+    if not isinstance(val, bool):
+        raise AnalyticsError("invalid baseline parameters")
+    return val
+
+
+def _strict_str(val: Any) -> str:
+    if not isinstance(val, str):
+        raise AnalyticsError("invalid baseline parameters")
+    return val
+
+
 def parse_baseline_params(options: dict[str, Any]) -> BaselineParams:
     allowed = set(BaselineParams.__dataclass_fields__)
     unknown = set(options) - allowed
     if unknown:
         raise TypeError(f"unexpected keyword argument(s): {sorted(unknown)}")
     raw_funding = options.get("funding_swaprates")
+    if raw_funding is not None and not isinstance(raw_funding, Mapping):
+        raise AnalyticsError("invalid baseline parameters")
+    funding_map = dict(cast(Mapping[str, float], raw_funding)) if raw_funding else {}
     params = BaselineParams(
-        initial_capital=float(options.get("initial_capital", 30000.0)),
-        lookback=int(options.get("lookback", 20)),
-        entry_z=float(options.get("entry_z", 2.0)),
-        exit_z=float(options.get("exit_z", 0.5)),
-        quantity=int(options.get("quantity", 1)),
-        decision_delay_bars=int(options.get("decision_delay_bars", 1)),
-        analysis_role=str(options.get("analysis_role", "primary_baseline")),
+        initial_capital=_strict_float(options.get("initial_capital", 30000.0)),
+        lookback=_strict_int(options.get("lookback", 20)),
+        entry_z=_strict_float(options.get("entry_z", 2.0)),
+        exit_z=_strict_float(options.get("exit_z", 0.5)),
+        quantity=_strict_int(options.get("quantity", 1)),
+        decision_delay_bars=_strict_int(options.get("decision_delay_bars", 1)),
+        analysis_role=_strict_str(options.get("analysis_role", "primary_baseline")),
         cost_profile=options.get("cost_profile"),
-        fill=str(options.get("fill", "close")),
-        cash_in_lqdt=bool(options.get("cash_in_lqdt", False)),
-        funding_swaprates=dict(raw_funding) if raw_funding else {},
-        sizing_intents=bool(options.get("sizing_intents", False)),
-        metrics_only=bool(options.get("metrics_only", False)),
+        fill=_strict_str(options.get("fill", "close")),
+        cash_in_lqdt=_strict_bool(options.get("cash_in_lqdt", False)),
+        funding_swaprates=funding_map,
+        sizing_intents=_strict_bool(options.get("sizing_intents", False)),
+        metrics_only=_strict_bool(options.get("metrics_only", False)),
         precomputed_z=options.get("precomputed_z"),
     )
     if (

@@ -415,6 +415,29 @@ class AnalyticsTests(unittest.TestCase):
                 funding_swaprates={"2026-01-05": 0.01},
             )
 
+    def test_baseline_strict_params_and_zero_std_returns_none(self) -> None:
+        from moex_spread_lab.strategies.pair_mean_reversion.fast_scan import (
+            compute_rolling_z,
+            parse_baseline_params,
+        )
+
+        for bad in (
+            {"initial_capital": float("nan")},
+            {"entry_z": float("inf")},
+            {"lookback": 2.9},
+            {"quantity": True},
+            {"cash_in_lqdt": "false"},
+        ):
+            with self.assertRaises(AnalyticsError):
+                parse_baseline_params(bad)
+
+        flat_z = compute_rolling_z([10.0, 10.0, 10.0, 15.0], 3, 0)
+        self.assertEqual(flat_z, [None, None, None, None])
+        gap_z = compute_rolling_z(
+            [10.0, 0.0, 10.0, 10.0, 15.0], 3, 0, [True, False, True, True, True]
+        )
+        self.assertEqual(gap_z, [None, None, None, None, None])
+
 
 if __name__ == "__main__":
     unittest.main()

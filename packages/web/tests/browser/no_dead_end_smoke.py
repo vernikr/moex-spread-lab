@@ -61,6 +61,9 @@ def scenario(browser):
 
         # 3. Capital change: refreshes catalog, no .json, never empty without actions
         open_settings_modal(page)
+        # In MOEX_OFFLINE_ONLY=1 the refresh button must be disabled and reflect offline mode
+        expect(page.locator("#refresh-all-data")).to_be_disabled()
+        expect(page.locator("#refresh-data-status")).to_contain_text("MOEX_OFFLINE_ONLY=1")
         page.locator("#global-capital").fill("45000")
         page.locator("#apply-settings").click()
         page.wait_for_function("() => window.payload?.evaluation.initial_capital_rub === 45000")

@@ -44,6 +44,14 @@
           <label><input id="allow-failed-volume" type="checkbox" checked> на объём</label>
           <label><input id="allow-failed-capital" type="checkbox" checked> на капитал</label>
         </fieldset>
+        <fieldset class="screen-options" id="data-refresh-section">
+          <legend>Локальные рыночные данные</legend>
+          <div class="shortfall-actions">
+            <button type="button" class="ghost" id="refresh-all-data">Обновить все данные</button>
+            <button type="button" class="ghost" id="cancel-refresh-data" hidden>Отменить</button>
+          </div>
+          <p id="refresh-data-status" role="status" aria-live="polite"></p>
+        </fieldset>
       </div>
       <div class="settings-footer">
         <span class="settings-error" role="alert" id="settings-error"></span>

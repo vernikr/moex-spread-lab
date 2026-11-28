@@ -5,6 +5,7 @@ Also serializes the discovered `StrategyPlugin` registry behind `/api/strategies
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from typing import Any
 
@@ -17,6 +18,11 @@ from moex_spread_lab.core.settings import read_settings
 from moex_spread_lab.core.timeframes import DEFAULT_TIMEFRAME
 from moex_spread_lab.core.universe import CALENDAR_UNIVERSE, PAIR_UNIVERSE
 from moex_spread_lab.data.lake.inputs_manifest import coverage_health
+from moex_spread_lab.data.lake.refresh_orchestrator import (
+    is_offline_only,
+    read_last_refresh_report,
+    run_refresh,
+)
 from moex_spread_lab.proof.proof_batch import checked_plateau
 from moex_spread_lab.proof.proof_search import research_run
 from moex_spread_lab.proof.proof_windows import window_summaries
@@ -26,12 +32,15 @@ from moex_spread_lab.proof.strategy_catalog import (
 )
 from moex_spread_lab.strategies.pair_screener import ScreenerError
 
+_REFRESH_LOCK = threading.Lock()
+
 PROOF_POST_ROUTES = frozenset(
     {
         "/api/proof/run",
         "/api/proof/optimize",
         "/api/proof/plateau",
         "/api/proof/windows",
+        "/api/data/refresh",
     }
 )
 LARGE_PROOF_POST_ROUTES = frozenset(
@@ -148,6 +157,11 @@ def handle_get_proof(path: str, store: Any) -> tuple[bool, Any]:
         except (ValueError, OSError, KeyError):
             tf = DEFAULT_TIMEFRAME
         return True, coverage_health(store.inputs.root, timeframe=tf)
+    if path == "/api/data/refresh/status":
+        return True, {
+            "offline_only": is_offline_only(),
+            "last_report": read_last_refresh_report(store.inputs.root),
+        }
     if path == "/api/strategies":
         try:
             timeframe = read_settings(store.inputs.root)["timeframe"]
@@ -234,6 +248,20 @@ def handle_post_proof(
             check_connected,
             run_and_send,
         )
+    elif path == "/api/data/refresh":
+        if not _REFRESH_LOCK.acquire(blocking=False):
+            handler.send_json(409, {"error": "Обновление данных уже выполняется."})
+            return True, True, None
+        try:
+            result = run_and_send(
+                lambda cb: run_refresh(
+                    store.inputs.root,
+                    on_progress=cb,
+                    check_cancelled=check_connected,
+                )
+            )
+        finally:
+            _REFRESH_LOCK.release()
     elif path == "/api/proof/optimize":
         if not store.proof_search_lock.acquire(blocking=False):
             handler.send_json(

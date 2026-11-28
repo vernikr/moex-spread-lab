@@ -1,4 +1,4 @@
-import { $, FILL_RU, api, bindBackdropClose, el, emit, fmt, pct, status } from './dom.js';
+import { $, FILL_RU, api, apiStream, bindBackdropClose, el, emit, fmt, pct, status } from './dom.js';
 import { buildPicker, findAvailableBranch, openBranch } from './picker.js';
 import { refreshGroupProfile, stopProfile } from './plateau-lamps.js';
 import { installStrategyRegistry, pairAvailability, settingsKey, state, supportsCalendar, targetKey, timeframeLabel } from './state.js';
@@ -185,7 +185,57 @@ export function bindSettings(runShow) {
     $('allow-failed-capital').checked = p.allow_failed_capital;
     $('settings-error').textContent = '';
     previewSplit();
+    void syncRefreshButtonStatus();
     dlg.showModal();
+  });
+  let refreshController = null;
+  async function syncRefreshButtonStatus() {
+    const btn = $('refresh-all-data');
+    const out = $('refresh-data-status');
+    if (!btn || !out) return;
+    try {
+      const info = await api('/api/data/refresh/status');
+      if (info.offline_only) {
+        btn.disabled = true;
+        out.textContent = 'Офлайн-режим (MOEX_OFFLINE_ONLY=1): загрузка отключена.';
+      } else {
+        btn.disabled = !!refreshController;
+        out.textContent = info.last_report?.message || '';
+      }
+    } catch (_) {}
+  }
+  $('cancel-refresh-data')?.addEventListener('click', () => {
+    refreshController?.abort();
+  });
+  $('refresh-all-data')?.addEventListener('click', async () => {
+    const btn = $('refresh-all-data');
+    const cancelBtn = $('cancel-refresh-data');
+    const out = $('refresh-data-status');
+    if (!btn || !out || refreshController) return;
+    refreshController = new AbortController();
+    btn.disabled = true;
+    if (cancelBtn) cancelBtn.hidden = false;
+    out.textContent = 'Проверка обязательного набора…';
+    const dataDate = state.catalog?.till || '—';
+    try {
+      const report = await apiStream('/api/data/refresh', {}, refreshController.signal, ev => {
+        out.textContent = ev.label || 'Обновление данных…';
+        if (ev.current && ev.total) {
+          status(`Данные от ${dataDate}. Загрузка: ${ev.current} из ${ev.total}`, true);
+        }
+      });
+      out.textContent = report.message || 'Готово.';
+      if (report.applied && state.catalog) {
+        const hasAvailable = await refreshCatalog();
+        if (hasAvailable) void runShow();
+      }
+    } catch (err) {
+      out.textContent = err.name === 'AbortError' ? 'Загрузка отменена.' : err.message;
+    } finally {
+      refreshController = null;
+      btn.disabled = false;
+      if (cancelBtn) cancelBtn.hidden = true;
+    }
   });
   $('cancel-settings').addEventListener('click', () => dlg.close());
   dlg.addEventListener('cancel', e => {

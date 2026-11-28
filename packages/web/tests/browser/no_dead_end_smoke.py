@@ -137,11 +137,32 @@ def _assert_retry_guards(page, info):
         info[key] = False
     open_settings_modal(page)
     expect(page.locator("#retry-missing-data")).to_be_enabled()
-    page.route("**/api/data/refresh", lambda route: route.abort())
+    page.route(
+        "**/api/data/refresh",
+        lambda route: route.fulfill(
+            content_type="application/x-ndjson",
+            body=json.dumps({"type": "error", "error": "simulated transport interruption"}) + "\n",
+        ),
+    )
     page.locator("#retry-missing-data").click()
     expect(page.locator("#refresh-data-status")).to_contain_text("Не удалось завершить запрос")
     expect(page.locator("#retry-missing-data")).to_be_enabled()
     expect(page.locator("#refresh-all-data")).to_be_enabled()
+    page.evaluate("""() => {
+      window.savedRefreshFetch = window.fetch;
+      window.fetch = (path, options) => path === '/api/data/refresh'
+        ? new Promise((resolve, reject) => options.signal.addEventListener('abort',
+            () => reject(new DOMException('Cancelled', 'AbortError'))))
+        : window.savedRefreshFetch(path, options);
+    }""")
+    page.locator("#retry-missing-data").click()
+    expect(page.locator("#retry-missing-data")).to_be_disabled()
+    page.locator("#cancel-refresh-data").click()
+    expect(page.locator("#refresh-data-status")).to_contain_text("Запрошена отмена")
+    expect(page.locator("#retry-missing-data")).to_be_enabled()
+    page.evaluate(
+        "() => { window.fetch = window.savedRefreshFetch; delete window.savedRefreshFetch; }"
+    )
     page.locator("#cancel-settings").click()
 
 

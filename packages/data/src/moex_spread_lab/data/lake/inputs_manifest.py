@@ -11,7 +11,7 @@ from typing import Any, cast
 from moex_spread_lab.core.w0 import canonical_bytes, sha256_bytes, sha256_file
 from moex_spread_lab.data import universe as _universe
 
-from .bar_types import DataLakeError, resolve_h1_source
+from .bar_types import DataLakeError, SealedH1Reader, resolve_h1_source
 from .io import atomic_write_json
 
 INPUTS_MANIFEST_SCHEMA = "msl.inputs-manifest.v1"
@@ -80,9 +80,11 @@ def classify_segment(
     return "applicable"
 
 
-def resolve_candle_source(root: Path, secid: str, timeframe: str) -> Path | None:
+def resolve_candle_source(
+    root: Path, secid: str, timeframe: str, *, sealed_reader: SealedH1Reader | None = None
+) -> Path | None:
     if timeframe == "1h":
-        path, _ = resolve_h1_source(root, secid)
+        path, _ = resolve_h1_source(root, secid, sealed_reader=sealed_reader)
         return path
     for folder in ("data/w1/candles-screen", "data/w1/candles"):
         candidate = root / folder / f"{secid}_{timeframe}.json"
@@ -133,38 +135,48 @@ def _missing_pair_entry(
     }
 
 
+def _leg_coverage(path: Path, reader: SealedH1Reader) -> tuple[set[str], str]:
+    if path.name.endswith("_1h.json"):
+        series = reader.read(path, columns=("begin", "close"))
+        if series is not None:
+            return {
+                str(row["begin"]) for row in series.rows if row.get("close") is not None
+            }, series.source_sha256
+    return _read_candle_dates(path), sha256_file(path)
+
+
 def _pair_tf_entry(
     root: Path,
     pair: dict[str, str],
     timeframe: str,
     instruments: dict[str, dict[str, Any]],
+    reader: SealedH1Reader,
     *,
     as_of: str | None = None,
     trading_days: set[str] | None = None,
 ) -> dict[str, Any]:
     pair_id, near, far = pair["pair_id"], pair["near"], pair["far"]
     win_from, win_till, expiry = pair_window(pair, instruments, as_of)
-    eff_from = win_from
     if classify_segment(expiry, win_from, win_till, trading_days=trading_days) == "not_applicable":
         return _missing_pair_entry(pair, timeframe, expiry, "not_applicable", "not_applicable")
     try:
-        near_path = resolve_candle_source(root, near, timeframe)
-        far_path = resolve_candle_source(root, far, timeframe)
+        near_path = resolve_candle_source(root, near, timeframe, sealed_reader=reader)
+        far_path = resolve_candle_source(root, far, timeframe, sealed_reader=reader)
     except DataLakeError:
         return _missing_pair_entry(pair, timeframe, expiry, "absent", "seal_mismatch")
     if near_path is None or far_path is None:
-        seg_class = classify_segment(expiry, eff_from, win_till, trading_days=trading_days)
-        if seg_class == "not_applicable":
-            return _missing_pair_entry(pair, timeframe, expiry, "not_applicable", "not_applicable")
         status = "partial" if (near_path is not None or far_path is not None) else "absent"
         code = "h1_outside_known_paths" if timeframe == "1h" else "no_local_file"
         return _missing_pair_entry(pair, timeframe, expiry, status, code)
-    common = _read_candle_dates(near_path) & _read_candle_dates(far_path)
+    try:
+        near_dates, near_sha = _leg_coverage(near_path, reader)
+        far_dates, far_sha = _leg_coverage(far_path, reader)
+    except (OSError, DataLakeError):
+        return _missing_pair_entry(pair, timeframe, expiry, "absent", "seal_mismatch")
+    common = near_dates & far_dates
     h_from = min(common)[:10] if common else None
     h_till = max(common)[:10] if common else None
-    digest = sha256_bytes(
-        canonical_bytes({"near": sha256_file(near_path), "far": sha256_file(far_path)})
-    )
+    digest = sha256_bytes(canonical_bytes({"near": near_sha, "far": far_sha}))
     status = "complete" if len(common) >= 2 else "partial"
     code = "ok" if len(common) >= 2 else "few_observations"
     return {
@@ -224,6 +236,7 @@ def build_inputs_manifest(
     """Build a deterministic, offline coverage manifest from local files and contract book."""
     resolved = root.resolve()
     instruments = load_contracts(resolved)
+    reader = SealedH1Reader(resolved)
     pairs_map: dict[str, dict[str, dict[str, Any]]] = {}
     for pair in sorted(registry, key=lambda item: item["pair_id"]):
         pid = pair["pair_id"]
@@ -233,6 +246,7 @@ def build_inputs_manifest(
                 pair,
                 tf,
                 instruments,
+                reader,
                 as_of=as_of,
                 trading_days=trading_days,
             )

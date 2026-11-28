@@ -8,6 +8,7 @@ const REASONS = {
   not_exists: 'Источник не предоставляет необходимую историю.',
   empty_response: 'MOEX вернула пустой ответ. Наличие истории не подтверждено.',
   invalid_data: 'Полученные данные не прошли проверку.',
+  seal_mismatch: 'Не удалось проверить защищённый часовой архив. Требуется восстановление его целостности.',
   seal_active: 'Защищённый часовой архив активен. Для обновления требуется его подготовка.',
   invalid_window: 'Не удалось определить период загрузки.',
   publication_failed: 'Не удалось безопасно применить полный набор.',
@@ -40,10 +41,11 @@ export async function syncRefreshButtonStatus() {
   if (!btn) return;
   try {
     const info = await api('/api/data/refresh/status');
-    btn.disabled = !!controller || !!info.running || info.offline_only;
+    btn.disabled = !!controller || !!info.running || info.offline_only || !!info.restriction;
     if (controller) return;
     renderReport(info.last_report);
     if (info.offline_only) $('refresh-data-status').textContent = 'Обновление отключено: офлайн-режим';
+    else if (info.restriction) $('refresh-data-status').textContent = `${REASONS[info.restriction]} Сохранённые данные не изменены.`;
     else if (info.running) $('refresh-data-status').textContent = 'Обновление уже выполняется. Откройте настройки позже, чтобы проверить результат.';
     const checked = info.last_report?.last_successful_check;
     $('refresh-data-checked').textContent = checked

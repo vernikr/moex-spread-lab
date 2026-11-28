@@ -175,3 +175,39 @@ def test_cli_unknown_input_and_source_symlink(prepared):
     screen.symlink_to(intake)
     with pytest.raises(DataLakeError):
         store.read(screen)
+
+
+def test_cold_inputs_manifest_reads_archived_sealed_h1(prepared):
+    from moex_spread_lab.data.lake.inputs_manifest import build_inputs_manifest
+
+    root, intake, screen, plan, candidate = prepared
+    activate_h1(root, plan, candidate)
+    intake.unlink()
+    screen.unlink()
+    pair = {"pair_id": "NEAR/NEAR", "near": "NEAR", "far": "NEAR"}
+    manifest = build_inputs_manifest(root, registry=(pair,), timeframes=("1h",))
+    entry = manifest["pairs"]["NEAR/NEAR"]["1h"]
+    assert entry["status"] == "complete"
+    assert entry["rows"] == 3
+    assert entry["sha256"]
+    assert not screen.exists()
+
+
+def test_global_refresh_refuses_active_archive_before_network(prepared, monkeypatch):
+    from moex_spread_lab.data.lake.refresh_orchestrator import run_refresh
+
+    root, intake, screen, plan, candidate = prepared
+    activate_h1(root, plan, candidate)
+    intake.unlink()
+    screen.unlink()
+    monkeypatch.delenv("MOEX_OFFLINE_ONLY", raising=False)
+    before = {p.name: p.read_bytes() for p in (root / "data-lake").glob("h1-seal*.json")}
+
+    def forbidden(_seg):
+        pytest.fail("active archive must be diagnosed before any fetch")
+
+    report = run_refresh(root, forbidden)
+    assert report["status"] == "blocked"
+    assert report["reason_code"] == "seal_active"
+    assert before == {p.name: p.read_bytes() for p in (root / "data-lake").glob("h1-seal*.json")}
+    assert not screen.exists()

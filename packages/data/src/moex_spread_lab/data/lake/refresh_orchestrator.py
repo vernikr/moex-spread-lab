@@ -15,7 +15,7 @@ from typing import Any, cast
 from moex_spread_lab.core.w0 import canonical_bytes, sha256_bytes
 from moex_spread_lab.data import universe as _universe
 
-from .bar_types import DataLakeError
+from .bar_types import DataLakeError, SealedH1Reader
 from .inputs_manifest import load_contracts, pair_window
 from .io import atomic_write_json, writer_lock
 from .legacy_series import read_legacy_series
@@ -62,6 +62,13 @@ ProgressCallback = Callable[[dict[str, Any]], None]
 
 def is_offline_only() -> bool:
     return os.environ.get("MOEX_OFFLINE_ONLY") == "1"
+
+
+def refresh_restriction(root: Path) -> str | None:
+    try:
+        return "seal_active" if SealedH1Reader(root).payload() is not None else None
+    except DataLakeError:
+        return "seal_mismatch"
 
 
 def report_path(root: Path) -> Path:
@@ -358,4 +365,19 @@ def run_refresh(
             },
         )
     with writer_lock(resolved / "data/analytics/refresh.lock"):
+        restriction = refresh_restriction(resolved)
+        if restriction:
+            return _save_report(
+                resolved,
+                {
+                    "status": "blocked",
+                    "applied": False,
+                    "unchanged": False,
+                    "reason_code": restriction,
+                    "message": "Обновление недоступно: защищённый часовой архив требует подготовки. Сохранённые данные доступны",
+                    "segments": [],
+                    "excluded_nature": [],
+                    "excluded_no_data": [],
+                },
+            )
         return _run(resolved, fetcher, options, on_progress, check_cancelled)

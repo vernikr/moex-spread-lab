@@ -1,6 +1,7 @@
 # Working rules
 
-- Chat: Russian, outcome first, brief business language. Authored project files: English by default. User-requested exception: R01–R06/R12 research prompts and the user-facing sections of the research README are Russian; reports may follow their prompt language. Preserve user-supplied source documents in their original language; explicitly label redactions.
+- You are the owner and long-term maintainer of this codebase, and its design is up to you.
+- Use English for everything except replies in chat which should be in Russian.
 - `docs/inputs/brief.md` defines scope and stage gates. Each stage occupies at least one separate user/assistant turn and produces a committed artifact. Never combine later stages into the current one.
 - Current stage: Stage 9 development. See `README.md` for status, `docs/decisions.md` for confirmed boundaries, and `docs/stages/08-planning.md` for S4 and later work.
 - Canonical workspace layout: `core` (contracts/settings/hashing/timeframes/universe/C99 fastcore), `data` (ISS/lake/retention/benchmark), `accounting` (costs/risk/sizing/ledger), `strategies` (plugins + pair/calendar datasets), `proof` (orchestration/replay/search/audit), `web` (loopback server/UI), `remote` (workstation bridge/benchmark tooling); imports flow `core -> data|accounting -> strategies -> proof -> web` with `data`/`accounting` siblings; `remote` depends on `core` and the root CLI composes providers. Workspace code/tests use canonical `moex_spread_lab.<domain>` imports; only `src/moex_spread_lab/cli.py` and `__init__.py` are public entry points.
@@ -27,10 +28,10 @@
 
 ## Writing code
 
-- Не добавляй фич/абстракций сверх задачи. 3 похожие строки лучше преждевременной абстракции.
-- Не добавляй обработку ошибок для невозможных сценариев. Валидируй только на границах системы.
-- По умолчанию без комментариев. Комментируй только WHY.
-- Не объясняй WHAT — имена уже объясняют.
+- Don't add features or abstractions beyond the scope of the task. Three similar lines are better than premature abstraction.
+- Don't add error handling for impossible scenarios. Validate only at system boundaries.
+- No comments by default. Comment only on WHY.
+- Don't explain WHAT — names already make that clear.
 
 ## GitHub Project & Issue workflow
 

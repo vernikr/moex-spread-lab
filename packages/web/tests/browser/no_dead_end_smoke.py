@@ -82,7 +82,7 @@ def _assert_refresh_outcomes(page):
         "applied": False,
         "message": "Не удалось получить все обязательные данные. Сохранённые данные не изменены",
         "last_successful_check": "2026-11-28T18:00:00Z",
-        "segments": [{"id": "TEST/FAR|1h", "obtained": False, "reason_code": "empty_response"}],
+        "segments": [{"id": "TEST/FAR|1h", "obtained": False, "reason_code": "retryable"}],
     }
     info = {
         "offline_only": False,
@@ -93,23 +93,54 @@ def _assert_refresh_outcomes(page):
     page.route("**/api/data/refresh/status", lambda route: route.fulfill(json=info))
     open_settings_modal(page)
     expect(page.locator("#refresh-all-data")).to_be_enabled()
-    expect(page.locator("#refresh-all-data")).to_contain_text("Повторить")
+    expect(page.locator("#refresh-all-data")).to_have_text("Обновить все данные")
+    expect(page.locator("#retry-missing-data")).to_be_enabled()
+    expect(page.locator("#retry-missing-data")).to_contain_text("(1)")
+    expect(page.locator("#refresh-data-resume")).to_contain_text("всего обязательного набора")
     expect(page.locator("#refresh-data-checked")).to_contain_text("Последняя успешная проверка")
     expect(page.locator("#refresh-data-coverage")).to_contain_text("1 из 2")
     page.locator("#refresh-data-report summary").click()
-    expect(page.locator("#refresh-data-details")).to_contain_text("пустой ответ")
+    expect(page.locator("#refresh-data-details")).to_contain_text(
+        "Автоматические повторы исчерпаны"
+    )
     _assert_no_filenames(page)
     noop = {"status": "unchanged", "applied": False, "message": "Проверено. Новых данных нет"}
-    page.route(
-        "**/api/data/refresh",
-        lambda route: route.fulfill(
+
+    def respond(route):
+        expect(page.locator("#refresh-all-data")).to_be_disabled()
+        expect(page.locator("#retry-missing-data")).to_be_disabled()
+        expect(page.locator("#cancel-refresh-data")).to_be_visible()
+        route.fulfill(
             content_type="application/x-ndjson",
             body=json.dumps({"type": "result", "data": noop}) + "\n",
-        ),
-    )
-    page.locator("#refresh-all-data").click()
+        )
+
+    page.route("**/api/data/refresh", respond)
+    page.locator("#retry-missing-data").click()
     expect(page.locator("#refresh-data-status")).to_have_text("Проверено. Новых данных нет")
     expect(page.locator("#refresh-data-report")).not_to_be_visible()
+    expect(page.locator("#refresh-all-data")).to_be_enabled()
+    expect(page.locator("#retry-missing-data")).not_to_be_visible()
+    expect(page.locator("#refresh-data-resume")).not_to_be_visible()
+    page.locator("#cancel-settings").click()
+    _assert_retry_guards(page, info)
+
+
+def _assert_retry_guards(page, info):
+    for key in ("offline_only", "running"):
+        info[key] = True
+        open_settings_modal(page)
+        expect(page.locator("#retry-missing-data")).to_be_visible()
+        expect(page.locator("#retry-missing-data")).to_be_disabled()
+        expect(page.locator("#refresh-all-data")).to_be_disabled()
+        page.locator("#cancel-settings").click()
+        info[key] = False
+    open_settings_modal(page)
+    expect(page.locator("#retry-missing-data")).to_be_enabled()
+    page.route("**/api/data/refresh", lambda route: route.abort())
+    page.locator("#retry-missing-data").click()
+    expect(page.locator("#refresh-data-status")).to_contain_text("Не удалось завершить запрос")
+    expect(page.locator("#retry-missing-data")).to_be_enabled()
     expect(page.locator("#refresh-all-data")).to_be_enabled()
     page.locator("#cancel-settings").click()
 

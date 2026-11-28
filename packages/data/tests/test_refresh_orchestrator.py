@@ -146,3 +146,56 @@ def test_resumable_download_and_idempotent_sha256_apply(
     r4 = run_refresh(tmp_path, revised_fetcher, options=opts)
     assert r4["applied"] is True
     assert r4["manifest_sha256"] != first_sha
+
+
+@pytest.mark.parametrize("invalidate", [None, "corrupt", "baseline"])
+def test_manual_retry_reuses_only_valid_staging_after_exhausted_attempts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, invalidate: str | None
+) -> None:
+    monkeypatch.delenv("MOEX_OFFLINE_ONLY", raising=False)
+    p0, p1 = _universe.PAIRS[:2]
+    calls: list[str] = []
+    delays: list[float] = []
+    unavailable = True
+
+    def fetcher(seg: dict[str, object]) -> SegmentFetchResult:
+        calls.append(str(seg["id"]))
+        if seg["pair_id"] == p1["pair_id"] and unavailable:
+            return SegmentFetchResult(obtained=False, reason_code="retryable")
+        return SegmentFetchResult(
+            obtained=True,
+            payload_files={
+                f"data/w1/candles/{seg[leg]}_1d.json": _candle_bytes(str(seg[leg]), 24)
+                for leg in ("near", "far")
+            },
+        )
+
+    options = RefreshOptions(
+        registry=(p0, p1), timeframes=("1d",), rate_limit_sec=0, sleep_fn=delays.append
+    )
+    first, missing = f"{p0['pair_id']}|1d", f"{p1['pair_id']}|1d"
+    for expected_calls in ([first, missing, missing, missing], [missing, missing, missing]):
+        calls.clear()
+        delays.clear()
+        report = run_refresh(tmp_path, fetcher, options=options)
+        assert report["status"] == "failed"
+        assert report["segments"][1]["reason_code"] == "retryable"
+        assert calls == expected_calls
+        assert delays == [0.25, 0.5]
+        assert not report["applied"]
+        assert read_inputs_manifest(tmp_path) is None
+        assert not (tmp_path / "data/w1/candles").exists()
+    if invalidate == "corrupt":
+        staged_file = next((tmp_path / "data/analytics/refresh-staging").rglob("*_1d.json"))
+        staged_file.write_bytes(b"corrupt")
+    elif invalidate == "baseline":
+        marker = tmp_path / "data/w1/current-intake.json"
+        marker.parent.mkdir(parents=True)
+        marker.write_text('{"instruments": []}')
+    unavailable = False
+    calls.clear()
+    report = run_refresh(tmp_path, fetcher, options=options)
+    assert report["applied"]
+    assert calls == ([missing] if invalidate is None else [first, missing])
+    assert report["segments"][0]["resumed"] is (invalidate is None)
+    assert read_inputs_manifest(tmp_path) is not None

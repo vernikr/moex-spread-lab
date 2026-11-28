@@ -48,8 +48,10 @@
           <legend>Локальные рыночные данные</legend>
           <div class="shortfall-actions">
             <button type="button" class="ghost" id="refresh-all-data">Обновить все данные</button>
+            <button type="button" class="ghost" id="retry-missing-data" aria-describedby="refresh-data-resume" hidden>Повторить загрузку недостающих данных</button>
             <button type="button" class="ghost" id="cancel-refresh-data" hidden>Отменить</button>
           </div>
+          <p id="refresh-data-resume" class="muted" hidden></p>
           <p id="refresh-data-checked"></p>
           <p id="refresh-data-coverage"></p>
           <p id="refresh-data-status" role="status" aria-live="polite"></p>

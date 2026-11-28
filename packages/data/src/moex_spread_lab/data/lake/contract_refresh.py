@@ -90,7 +90,11 @@ def prepare_contracts(
     sleep: Callable[[float], None],
     base_delay: float,
 ) -> tuple[dict[str, bytes], list[dict[str, Any]]]:
-    current, staged = read_terms(root), read_terms(staging)
+    current = read_terms(root)
+    try:
+        staged = read_terms(staging)
+    except (OSError, ValueError, KeyError, TypeError):
+        staged = {}
     replacements: dict[str, dict[str, Any]] = {}
     reports: list[dict[str, Any]] = []
     for secid in required_secids(segments):

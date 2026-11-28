@@ -247,6 +247,7 @@ def build_inputs_manifest(
     body: dict[str, Any] = {
         "schema_version": INPUTS_MANIFEST_SCHEMA,
         "generated_at": generated_at,
+        "contracts_sha256": sha256_bytes(canonical_bytes(instruments)),
         "pairs": pairs_map,
         "summary": _summarize_manifest(pairs_map),
     }

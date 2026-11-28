@@ -100,6 +100,10 @@ export function bindDataRefresh(onApplied) {
         out.textContent = `${ev.label || 'Обновление данных…'}${ev.percent ? ` · ${ev.percent}%` : ''}`;
       });
       renderReport(report);
+      if (report.last_successful_check) {
+        $('refresh-data-checked').textContent = `Последняя успешная проверка: ${new Date(report.last_successful_check).toLocaleString('ru-RU')}`;
+      }
+      if (report.applied) $('refresh-data-coverage').textContent = 'Обновление сведений о покрытии…';
       if (report.applied) {
         try { await onApplied(); }
         catch (_) { out.textContent += ' Данные сохранены, но каталог не удалось обновить. Обновите страницу.'; }

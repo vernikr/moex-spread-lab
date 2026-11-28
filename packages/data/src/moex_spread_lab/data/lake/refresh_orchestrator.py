@@ -216,9 +216,14 @@ def _collect(
                     "label": "Загрузка недостающих спецификаций контрактов…",
                 }
             )
-        contract_files, contract_reports = prepare_contracts(staging, plan["required"])
+        try:
+            contract_files, contract_reports = prepare_contracts(staging, plan["required"])
+        except (OSError, ValueError, KeyError, TypeError):
+            contract_reports = [
+                {"id": "contract:all", "obtained": False, "reason_code": "invalid_data"}
+            ]
     staged: dict[str, bytes] = {}
-    if all(item["obtained"] for item in reports):
+    if not contract_reports and all(item["obtained"] for item in reports):
         if progress:
             progress(
                 {

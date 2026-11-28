@@ -137,9 +137,9 @@ Certificate verification errors are non-retryable `tls_error` failures, not sour
 refusals. Cancellation is checked between ISS pages as well as before publication.
 
 The settings dialog offers a separate missing-data retry after a failed global
-refresh. It uses the same global pipeline: successful staged segments are
-hash/coverage-verified and reused; only missing or invalidated segments are
-fetched. Reuse requires the same required-set plan, local input baseline and
+refresh. It uses the same global pipeline: retained staged segments are
+reused until the final integrity barrier; only missing or previously invalidated
+segments are fetched. Reuse requires the same required-set plan, local input baseline and
 staging date. A changed scope, baseline or date can require a fresh download.
 Neither action publishes a partial set; automatic transient-error retries are
 bounded, and there is no background retry loop.

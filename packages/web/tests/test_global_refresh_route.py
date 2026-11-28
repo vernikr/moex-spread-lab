@@ -28,6 +28,20 @@ def test_production_http_route_reaches_iss_and_publishes(tmp_path, monkeypatch):
 
     def transport(request, **_kwargs):
         calls.append(request.full_url)
+        if "/candles." not in request.full_url:
+            secid = request.full_url.rsplit("/", 1)[-1].split(".")[0]
+            fields = ["SECID", "LASTDELDATE", "LOTVOLUME", "MINSTEP", "STEPPRICE", "INITIALMARGIN"]
+            return IssResponse(
+                json.dumps(
+                    {
+                        "securities": {
+                            "columns": fields,
+                            "data": [[secid, "2027-01-01", 1, 1, 1, 100]],
+                        },
+                        "marketdata": {"columns": [], "data": []},
+                    }
+                ).encode()
+            )
         fields = ["begin", "end", "open", "close", "high", "low", "value", "volume"]
         rows = [
             [f"2026-06-0{i} 10:00:00", f"2026-06-0{i} 10:59:59", 100, 100, 100, 100, 200, 2]
@@ -56,6 +70,7 @@ def test_production_http_route_reaches_iss_and_publishes(tmp_path, monkeypatch):
         assert not info["running"]
         assert info["coverage"]["pairs_ready"] == info["coverage"]["pairs_total"]
         assert info["coverage"]["h1_till"] == "2026-06-02"
+        assert info["coverage"]["contracts_missing"] == []
     finally:
         conn.close()
         server.shutdown()

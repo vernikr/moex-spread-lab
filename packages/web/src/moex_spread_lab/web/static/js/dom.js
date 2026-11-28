@@ -113,12 +113,17 @@ function renderProgressUi() {
     ch.visual = ch.floor;
   }
   const pctVal = Math.max(0, Math.min(100, Math.round(ch.visual)));
-  const text = ch.label ? `${ch.label} · ${pctVal}%` : `${pctVal}%`;
+  const elapsed = Math.floor((performance.now() - ch.startedAt) / 1000);
+  const text = ch.indeterminate
+    ? `${ch.label}${elapsed ? ` · ${elapsed} с` : ''}`
+    : ch.label ? `${ch.label} · ${pctVal}%` : `${pctVal}%`;
   barWrap.classList.add('active');
   barWrap.setAttribute('aria-hidden', 'false');
-  barWrap.setAttribute('aria-valuenow', String(pctVal));
+  if (ch.indeterminate) barWrap.removeAttribute('aria-valuenow');
+  else barWrap.setAttribute('aria-valuenow', String(pctVal));
   barWrap.setAttribute('aria-valuetext', text);
-  bar.style.width = pctVal + '%';
+  bar.style.width = ch.indeterminate ? '100%' : pctVal + '%';
+  bar.style.opacity = ch.indeterminate ? '0.4' : '1';
   pill.hidden = false;
   pill.textContent = text;
 }
@@ -127,6 +132,16 @@ export function startProgress(channel, label, floor = 2, ceiling = floor, tauMs 
   const ceil = Math.max(floor, ceiling);
   progressChannels.set(channel, { label, floor, ceiling: ceil, tauMs, startedAt: performance.now(), visual: floor });
   if (ceil > floor && tauMs > 0 && !progressTicker) progressTicker = setInterval(renderProgressUi, 80);
+  renderProgressUi();
+}
+
+export function startWaiting(channel, label) {
+  const previous = progressChannels.get(channel);
+  progressChannels.set(channel, {
+    label, floor: 0, ceiling: 0, visual: 0, indeterminate: true,
+    startedAt: previous?.indeterminate ? previous.startedAt : performance.now(),
+  });
+  if (!progressTicker) progressTicker = setInterval(renderProgressUi, 250);
   renderProgressUi();
 }
 

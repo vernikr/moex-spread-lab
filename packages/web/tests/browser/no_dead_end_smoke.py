@@ -90,8 +90,16 @@ def _assert_refresh_outcomes(page):
         "last_report": report,
         "coverage": {"pairs_ready": 1, "pairs_total": 2, "h1_till": "2026-06-02"},
     }
-    page.route("**/api/data/refresh/status", lambda route: route.fulfill(json=info))
+    pending = []
+    page.route("**/api/data/refresh/status", lambda route: pending.append(route))
     open_settings_modal(page)
+    expect(page.locator("#refresh-all-data")).to_be_disabled()
+    expect(page.locator("#refresh-data-status")).to_contain_text("Проверка состояния")
+    page.wait_for_function("() => document.querySelector('#refresh-all-data').disabled")
+    assert pending
+    pending.pop().fulfill(json=info)
+    page.unroute("**/api/data/refresh/status")
+    page.route("**/api/data/refresh/status", lambda route: route.fulfill(json=info))
     expect(page.locator("#refresh-all-data")).to_be_enabled()
     expect(page.locator("#refresh-all-data")).to_have_text("Обновить все данные")
     expect(page.locator("#retry-missing-data")).to_be_enabled()
@@ -110,6 +118,8 @@ def _assert_refresh_outcomes(page):
         expect(page.locator("#refresh-all-data")).to_be_disabled()
         expect(page.locator("#retry-missing-data")).to_be_disabled()
         expect(page.locator("#cancel-refresh-data")).to_be_visible()
+        info["last_report"] = {**noop, "last_successful_check": "2026-11-29T01:00:00Z"}
+        info["coverage"]["pairs_ready"] = 2
         route.fulfill(
             content_type="application/x-ndjson",
             body=json.dumps({"type": "result", "data": noop}) + "\n",
@@ -123,6 +133,8 @@ def _assert_refresh_outcomes(page):
     expect(page.locator("#retry-missing-data")).not_to_be_visible()
     expect(page.locator("#refresh-data-resume")).not_to_be_visible()
     page.locator("#cancel-settings").click()
+    expect(page.locator("#refresh-data-coverage")).to_contain_text("2 из 2")
+    info["last_report"] = report
     _assert_retry_guards(page, info)
 
 

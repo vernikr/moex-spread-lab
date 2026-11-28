@@ -2,6 +2,7 @@ import { $, api, apiStream, el } from './dom.js';
 
 let controller = null;
 let refreshBlocked = true;
+let statusRequest = 0;
 const REASONS = {
   tls_error: 'Не удалось проверить сертификат MOEX. Проверьте системное хранилище доверенных сертификатов; проверка TLS не отключается.',
   retryable: 'MOEX временно недоступна или ограничила частоту запросов. Автоматические повторы исчерпаны. Можно повторить загрузку недостающих данных позже.',
@@ -40,7 +41,7 @@ function renderReport(report) {
   }
   if (hint) {
     hint.hidden = !canRetry;
-    hint.textContent = 'Уже загруженные сегменты будут проверены и использованы повторно. Если временные данные устарели или повреждены, они загрузятся заново. Изменения применятся только после получения всего обязательного набора.';
+    hint.textContent = 'Повторно загружаются недостающие файлы. Полная проверка выполняется перед применением. Повреждённые сегменты будут отмечены для следующей повторной загрузки. Изменения применятся только после получения всего обязательного набора.';
   }
 }
 
@@ -51,15 +52,19 @@ function updateDisabled() {
   }
 }
 
-export async function syncRefreshButtonStatus() {
+export async function syncRefreshButtonStatus({ preserveReport = false } = {}) {
   const btn = $('refresh-all-data');
-  if (!btn) return;
+  if (!btn || controller) return;
+  const request = ++statusRequest;
+  refreshBlocked = true;
+  updateDisabled();
+  if (!preserveReport) $('refresh-data-status').textContent = 'Проверка состояния обновления…';
   try {
     const info = await api('/api/data/refresh/status');
+    if (request !== statusRequest || controller) return;
     refreshBlocked = !!info.running || !!info.offline_only;
     updateDisabled();
-    if (controller) return;
-    renderReport(info.last_report);
+    if (!preserveReport) renderReport(info.last_report);
     if (info.offline_only) $('refresh-data-status').textContent = 'Обновление отключено: офлайн-режим';
     else if (info.running) $('refresh-data-status').textContent = 'Обновление уже выполняется. Откройте настройки позже, чтобы проверить результат.';
     const checked = info.last_report?.last_successful_check;
@@ -70,9 +75,10 @@ export async function syncRefreshButtonStatus() {
     $('refresh-data-coverage').textContent = cov
       ? `Пары с доступными дневными данными: ${cov.pairs_ready} из ${cov.pairs_total}. Последняя дата среди часовых рядов: ${cov.h1_till || '—'}. Покрытие отдельных рядов различается.` : '';
   } catch (_) {
+    if (request !== statusRequest || controller) return;
     refreshBlocked = true;
     updateDisabled();
-    $('refresh-data-status').textContent = 'Не удалось проверить состояние обновления. Откройте настройки повторно.';
+    $('refresh-data-status').textContent += ' Не удалось проверить состояние обновления. Откройте настройки повторно.';
   }
 }
 
@@ -82,6 +88,7 @@ export function bindDataRefresh(onApplied) {
     if (controller || refreshBlocked) return;
     const cancel = $('cancel-refresh-data');
     const out = $('refresh-data-status');
+    ++statusRequest;
     controller = new AbortController();
     updateDisabled();
     cancel.hidden = false;
@@ -92,7 +99,10 @@ export function bindDataRefresh(onApplied) {
         out.textContent = `${ev.label || 'Обновление данных…'}${ev.percent ? ` · ${ev.percent}%` : ''}`;
       });
       renderReport(report);
-      if (report.applied) await onApplied();
+      if (report.applied) {
+        try { await onApplied(); }
+        catch (_) { out.textContent += ' Данные сохранены, но каталог не удалось обновить. Обновите страницу.'; }
+      }
     } catch (err) {
       out.textContent = err.name === 'AbortError'
         ? 'Запрошена отмена. Уже завершённое применение не откатывается; проверьте состояние повторно.'
@@ -101,6 +111,7 @@ export function bindDataRefresh(onApplied) {
       controller = null;
       updateDisabled();
       cancel.hidden = true;
+      await syncRefreshButtonStatus({ preserveReport: true });
     }
   };
   $('refresh-all-data')?.addEventListener('click', startRefresh);

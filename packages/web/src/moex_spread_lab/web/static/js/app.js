@@ -1,6 +1,6 @@
 import { applyNormHint, buildCharts, destroyCharts, fitChartsToVisibleArea } from './charts.js';
 import { buildShortfallBanner, intakeCommandFor } from './data-reasons.js';
-import { $, api, apiStream, bindBackdropClose, el, finishProgress, fmt, signed, startProgress, status, updateProgressChannel } from './dom.js';
+import { $, api, apiStream, bindBackdropClose, el, finishProgress, fmt, signed, startProgress, startWaiting, status, updateProgressChannel } from './dom.js';
 import { copyRunId, downloadCsv, renderPeriodResult, renderEvidence, renderSummary, renderTable, toggleSummaryBlock } from './ledger.js';
 import { buildPicker, findAvailableBranch, initColumnResizers, openBranch } from './picker.js';
 import { paintPlateaus } from './plateau-lamps.js';
@@ -229,14 +229,24 @@ initColumnResizers();
 bindSettings(show);
 
 (async () => {
-  startProgress('boot', 'Загрузка каталога и настроек…', 8, 68, 3500);
+  const pending = new Set(['каталог', 'настройки', 'стратегии', 'интервалы']);
+  const load = async (path, label, optional = false) => {
+    const start = performance.now();
+    try { return await api(path); }
+    catch (error) { if (!optional) throw error; return null; }
+    finally {
+      performance.measure(`boot:${path}`, { start, end: performance.now() });
+      pending.delete(label);
+      if (pending.size) startWaiting('boot', `Ожидание: ${[...pending].join(', ')}…`);
+    }
+  };
+  startWaiting('boot', 'Загрузка каталога и настроек…');
   try {
-    const [settings, c, strategiesRegistry, timeframes, coverage] = await Promise.all([
-      api('/api/settings').catch(() => null),
-      api('/api/proof/catalog'),
-      api('/api/strategies').catch(() => null),
-      api('/api/timeframes').catch(() => null),
-      api('/api/proof/coverage').catch(() => null),
+    const [settings, c, strategiesRegistry, timeframes] = await Promise.all([
+      load('/api/settings', 'настройки', true),
+      load('/api/proof/catalog', 'каталог'),
+      load('/api/strategies', 'стратегии', true),
+      load('/api/timeframes', 'интервалы', true),
     ]);
     updateProgressChannel('boot', 74, 'Построение списка инструментов…', 78, 200);
     if (strategiesRegistry) installStrategyRegistry(strategiesRegistry);
@@ -246,10 +256,13 @@ bindSettings(show);
     state.catalog = c;
     if (c.error) {
       status(`Кэш календарей недоступен: ${c.error}. Пары работают как обычно.`);
-    } else if (coverage && typeof coverage.pairs_total === 'number') {
-      status(`Данные: ${coverage.pairs_ready} из ${coverage.pairs_total} пар · часовые до ${coverage.h1_till || '—'}`, true);
     } else {
       status(`${(c.assets || []).length} календарных активов · ${(c.pair_screen?.pairs || []).length} пар в реестре · кэш до ${c.till || '—'}`, true);
+      void api('/api/proof/coverage').then(coverage => {
+        if (state.catalog === c && typeof coverage?.pairs_total === 'number') {
+          status(`Данные: ${coverage.pairs_ready} из ${coverage.pairs_total} пар · часовые до ${coverage.h1_till || '—'}`, true);
+        }
+      }).catch(() => {});
     }
     buildPicker();
     bindStrategyGlobalListeners();

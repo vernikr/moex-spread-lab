@@ -10,7 +10,7 @@ from typing import Any
 
 from moex_spread_lab.core.w0 import sha256_file
 
-from .bar_types import BarSeries, DataLakeError, SealedH1Reader
+from .bar_types import BarSeries, DataLakeError, SealedH1Reader, resolve_h1_source
 from .legacy_series import LegacyJsonBarStore
 from .parquet_store import ParquetBarStore
 
@@ -44,6 +44,9 @@ class MarketDataStore:
             self._sha_cache.clear()
         self._sha_cache[sig] = digest
         return digest
+
+    def resolve_h1(self, secid: str) -> tuple[Path | None, dict[str, Any]]:
+        return resolve_h1_source(self.root, secid, sealed_reader=self.sealed_h1)
 
     def select_h1(self, secid: str) -> Path:
         return self.sealed_h1.select(secid)

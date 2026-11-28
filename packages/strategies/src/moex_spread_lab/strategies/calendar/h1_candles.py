@@ -194,12 +194,14 @@ def read_h1_candles(
     allow_fetch: bool = True,
     offline: bool = False,
 ) -> tuple[dict[str, Any] | None, str | None]:
-    path = bar_store.select_h1(secid)
-    if not bar_store.source_available(path):
-        if allow_fetch or (root / "data/w1/candles/1h" / f"{secid}_1h.json").exists():
-            return fetch_h1_candles(root, secid, cache, attempted, offline=offline)
-        return None, "no_local_h1_file"
     try:
+        path, _ = bar_store.resolve_h1(secid)
+        if path is None:
+            return (
+                fetch_h1_candles(root, secid, cache, attempted, offline=offline)
+                if allow_fetch
+                else (None, "no_local_file")
+            )
         source = bar_store.read(path, columns=("begin", "open", "close", "volume"))
         b = source.cache_key
         a = cache.get(secid)
@@ -208,7 +210,9 @@ def read_h1_candles(
         c = _decode_bar_series(source, secid)
         cache[secid] = b, c
         return c
-    except (DataLakeError, OSError, TypeError, ValueError):
+    except DataLakeError:
+        return None, "seal_mismatch"
+    except (OSError, TypeError, ValueError):
         return None, "unreadable_h1_series"
 
 

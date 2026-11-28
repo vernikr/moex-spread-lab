@@ -175,18 +175,8 @@ class SealedH1Reader:
             raise DataLakeError(f"cannot read H1 seal: {exc}") from exc
 
     def select(self, secid: str) -> Path:
-        value = self.payload()
-        screened = self.root / "data/w1/candles-screen" / f"{secid}_1h.json"
-        intake = self.root / "data/w1/candles" / f"{secid}_1h.json"
-        if value is None:
-            return screened if screened.is_file() else intake
-        relative = value["plan"]["screen_selection"].get(secid)
-        if relative is None:
-            return screened if screened.is_file() else intake
-        chosen = self.root / relative
-        if chosen != screened and os.path.lexists(screened):
-            raise DataLakeError("new preferred screened H1 source requires a new seal")
-        return chosen
+        path, _ = resolve_h1_source(self.root, secid, sealed_reader=self)
+        return path if path is not None else self.root / "data/w1/candles" / f"{secid}_1h.json"
 
     def _read_sealed(
         self, value: dict[str, Any], legacy_path: Path, columns: Iterable[str] | None
@@ -285,6 +275,55 @@ def verify_archived_record(store: Any, legacy_path: Path) -> dict[str, Any]:
     }
 
 
+def _h1_candidate_paths(root: Path, secid: str) -> tuple[tuple[str, Path], ...]:
+    return (
+        ("candles_screen", root / "data/w1/candles-screen" / f"{secid}_1h.json"),
+        ("candles", root / "data/w1/candles" / f"{secid}_1h.json"),
+        ("candles_1h", root / "data/w1/candles/1h" / f"{secid}_1h.json"),
+    )
+
+
+def resolve_h1_source(
+    root: Path,
+    secid: str,
+    *,
+    sealed_reader: SealedH1Reader | None = None,
+) -> tuple[Path | None, dict[str, Any]]:
+    """Single offline H1 source resolver shared by screener, calendar, seal, and intake."""
+    resolved_root = root.resolve()
+    reader = sealed_reader or SealedH1Reader(resolved_root)
+    candidates = _h1_candidate_paths(resolved_root, secid)
+    expected_paths = [p.relative_to(resolved_root).as_posix() for _, p in candidates]
+    value = reader.payload()
+    screened = candidates[0][1]
+    if value is not None:
+        relative = value["plan"]["screen_selection"].get(secid)
+        if relative is not None:
+            chosen = resolved_root / relative
+            if chosen != screened and os.path.lexists(screened):
+                raise DataLakeError("new preferred screened H1 source requires a new seal")
+            return chosen, {
+                "source": "sealed_h1",
+                "expected_paths": expected_paths,
+                "found_at": relative,
+                "code": "ok",
+            }
+    for source_name, path in candidates:
+        if path.is_file():
+            return path, {
+                "source": source_name,
+                "expected_paths": expected_paths,
+                "found_at": path.relative_to(resolved_root).as_posix(),
+                "code": "ok",
+            }
+    return None, {
+        "source": None,
+        "expected_paths": expected_paths,
+        "found_at": None,
+        "code": "no_local_file",
+    }
+
+
 __all__ = [
     "H1_SEAL_SCHEMA",
     "LEGACY_CANDLE_SCHEMA",
@@ -292,5 +331,6 @@ __all__ = [
     "DataLakeError",
     "SealedH1Reader",
     "reject_sealed_table_write",
+    "resolve_h1_source",
     "verify_archived_record",
 ]

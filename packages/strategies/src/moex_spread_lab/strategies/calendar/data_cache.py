@@ -117,15 +117,12 @@ def asset_h1_signature(
     seal_sig = bar_store.sealed_h1._snapshot if bar_store.sealed_h1.payload() is not None else None
     file_sigs: list[tuple[Any, ...]] = []
     for secid in sorted(secids):
-        for candidate in (
-            bar_store.select_h1(secid),
-            root / "data/w1/candles/1h" / f"{secid}_1h.json",
-        ):
-            try:
-                st = candidate.stat()
-                file_sigs.append((str(candidate), st.st_mtime_ns, st.st_size))
-            except OSError:
-                file_sigs.append((str(candidate), None, None))
+        candidate = bar_store.select_h1(secid)
+        try:
+            st = candidate.stat()
+            file_sigs.append((str(candidate), st.st_mtime_ns, st.st_size))
+        except OSError:
+            file_sigs.append((str(candidate), None, None))
     return (eod_sig, seal_sig, tuple(file_sigs))
 
 

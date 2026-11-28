@@ -42,6 +42,19 @@ class CatalogOfflineRouteTests(unittest.TestCase):
                             self.assertEqual(resp.status, 200)
                             payload = json.loads(resp.read())
                             self.assertTrue(payload["assets"])
+
+                            conn.request("GET", "/api/proof/coverage")
+                            cov_resp = conn.getresponse()
+                            self.assertEqual(cov_resp.status, 200)
+                            cov = json.loads(cov_resp.read())
+                            for key in (
+                                "pairs_total",
+                                "pairs_ready",
+                                "h1_till",
+                                "missing_by_code",
+                                "manifest_sha256",
+                            ):
+                                self.assertIn(key, cov)
                         finally:
                             conn.close()
                     finally:

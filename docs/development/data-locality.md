@@ -65,9 +65,7 @@ forever), committing `*.sqlite`, "temporary" workflows that dump data/secrets in
   worker pools construct offline views.
 - **Fail closed, log loudly.** An offline miss returns "no local data for `secid`" instead of a
   silent HTTP attempt, so a cloud session reports the real problem ("cache absent") in seconds.
-- **Manifest, not payload.** Any future sharing step must publish a manifest (secid, from/till,
-  page, sha256) so parity between workstation and cloud inputs is verifiable before a run is
-  trusted.
+- **Manifest, not payload.** `data/inputs-manifest.json` (`msl.inputs-manifest.v1`) records offline per-pair/timeframe coverage (`from`, `till`, `rows`, `sha256`, `status`, `expiry`, `manifest_sha256`) so catalog availability and parity between workstation and cloud inputs are verifiable before a run is trusted.
 - **`MOEX_OFFLINE_ONLY=1` remains the belt-and-braces flag** for harnesses and for anyone who wants a
   hard guarantee; it is now an override, not the primary mechanism.
 

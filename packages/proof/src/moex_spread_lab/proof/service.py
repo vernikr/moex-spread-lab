@@ -275,7 +275,13 @@ class ProofService:
             timeframe=saved.timeframe,
             price_fill=saved.price_fill,
         )
-        return self.prepare(selection, calendar=self.calendar_data, settings=strict)(selection)
+        result = self.prepare(selection, calendar=self.calendar_data, settings=strict)(selection)
+        from moex_spread_lab.data.lake.inputs_manifest import read_inputs_manifest
+
+        manifest = read_inputs_manifest(self.root)
+        if manifest is not None and "manifest_sha256" not in result:
+            result = {**result, "manifest_sha256": manifest.get("manifest_sha256")}
+        return result
 
     def prepare(
         self,

@@ -231,11 +231,12 @@ bindSettings(show);
 (async () => {
   startProgress('boot', 'Загрузка каталога и настроек…', 8, 68, 3500);
   try {
-    const [settings, c, strategiesRegistry, timeframes] = await Promise.all([
+    const [settings, c, strategiesRegistry, timeframes, coverage] = await Promise.all([
       api('/api/settings').catch(() => null),
       api('/api/proof/catalog'),
       api('/api/strategies').catch(() => null),
       api('/api/timeframes').catch(() => null),
+      api('/api/proof/coverage').catch(() => null),
     ]);
     updateProgressChannel('boot', 74, 'Построение списка инструментов…', 78, 200);
     if (strategiesRegistry) installStrategyRegistry(strategiesRegistry);
@@ -245,6 +246,8 @@ bindSettings(show);
     state.catalog = c;
     if (c.error) {
       status(`Кэш календарей недоступен: ${c.error}. Пары работают как обычно.`);
+    } else if (coverage && typeof coverage.pairs_total === 'number') {
+      status(`Данные: ${coverage.pairs_ready} из ${coverage.pairs_total} пар · часовые до ${coverage.h1_till || '—'}`, true);
     } else {
       status(`${(c.assets || []).length} календарных активов · ${(c.pair_screen?.pairs || []).length} пар в реестре · кэш до ${c.till || '—'}`, true);
     }

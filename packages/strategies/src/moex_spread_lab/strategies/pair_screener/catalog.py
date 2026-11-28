@@ -17,6 +17,7 @@ from moex_spread_lab.core.timeframes import DEFAULT_TIMEFRAME, TimeframeSpec, ge
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.data import universe as _catalog
 from moex_spread_lab.data.lake.bar_types import DataLakeError
+from moex_spread_lab.data.lake.inputs_manifest import read_inputs_manifest
 from moex_spread_lab.strategies.registry import builtin_pair_strategies
 
 from ..funding_carry.study import fetch_history
@@ -297,6 +298,54 @@ def _build_data_diagnostics(
     }
 
 
+def _manifest_unavailable_entry(
+    pair: dict[str, str],
+    spec: TimeframeSpec,
+    instruments: Instruments,
+    initial_capital: float,
+    manifest_entry: dict[str, Any],
+) -> PairEntry:
+    pair_id, near, far = pair["pair_id"], pair["near"], pair["far"]
+    absent_terms: InstrumentRow = {}
+    margin_pct, margin, passes_cap = _pair_margin_metrics(
+        instruments.get(near, absent_terms), instruments.get(far, absent_terms), initial_capital
+    )
+    raw_code = str(manifest_entry.get("reason_code") or "no_local_file")
+    code = "no_local_file" if raw_code == "not_applicable" else raw_code
+    reason = f"{spec.label}: нет локальных данных для выбранного интервала."
+    return {
+        "id": pair_id,
+        "timeframe": spec.id,
+        "near": near,
+        "far": far,
+        "family": pair["family"],
+        "from": manifest_entry.get("from"),
+        "to": manifest_entry.get("till"),
+        "observations": int(manifest_entry.get("rows") or 0),
+        "expiry": manifest_entry.get("expiry") or instruments.get(far, absent_terms).get("expiry"),
+        "current_margin_pct": margin_pct,
+        "max_pair_margin_rub": margin,
+        "passes_capital_screen": passes_cap,
+        "tradable_every_day": None,
+        "min_daily_volume_rule": MIN_DAILY_VOLUME,
+        "min_leg_daily_volume": None,
+        "strategies": {"mean_reversion": False, "funding_only": False},
+        "proof_strategies": {"mean_reversion": False, "funding_only": False},
+        "data_reasons": {"mean_reversion": reason, "funding_only": reason},
+        "data_diagnostics": {
+            "code": code,
+            "secid": near,
+            "timeframe": spec.id,
+            "expected_paths": [],
+            "found_at": None,
+            "cached_from": None,
+            "cached_till": None,
+            "action": "run_intake",
+        },
+        "status": "intake_required",
+    }
+
+
 def _catalog_pair_entry(
     inputs: ScreenerInputs,
     pair: dict[str, str],
@@ -400,17 +449,36 @@ def catalog(
     spec = get_timeframe(timeframe)
     resolved_funding = funding or _make_proof_funding(inputs, fetch_fn=fetch_fn)
     instruments = _load_instruments(inputs)
-    pairs = [
-        _catalog_pair_entry(
-            inputs, pair, spec, resolved_funding, instruments, initial_capital, through=through
+    manifest = read_inputs_manifest(inputs.root)
+    manifest_pairs = cast(dict[str, Any], manifest.get("pairs", {})) if manifest else {}
+    pairs: list[PairEntry] = []
+    for pair in registry:
+        m_entry = cast(
+            dict[str, Any] | None,
+            cast(dict[str, Any], manifest_pairs.get(pair["pair_id"], {})).get(timeframe),
         )
-        for pair in registry
-    ]
+        if m_entry is not None and m_entry.get("status") != "complete":
+            pairs.append(
+                _manifest_unavailable_entry(pair, spec, instruments, initial_capital, m_entry)
+            )
+        else:
+            pairs.append(
+                _catalog_pair_entry(
+                    inputs,
+                    pair,
+                    spec,
+                    resolved_funding,
+                    instruments,
+                    initial_capital,
+                    through=through,
+                )
+            )
     return {
         "timeframe": timeframe,
         "pairs": pairs,
         "strategies": STRATEGIES,
         "execution_defaults": {"slippage_ticks": 1.0, "quantity": 1},
         "min_daily_volume": MIN_DAILY_VOLUME,
+        "manifest_sha256": manifest.get("manifest_sha256") if manifest else None,
         "price_warning": "Исторические candle/расчётные значения — аналитические ценовые прокси, не исполнения.",
     }

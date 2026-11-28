@@ -561,3 +561,18 @@ def test_catalog_diagnostics_codes_conform_to_web_enum(tmp_path: Path) -> None:
     assert diag["code"] in allowed_codes
     for reason in entry["data_reasons"].values():
         assert ".json" not in reason
+
+
+def test_catalog_derives_unavailability_from_manifest_cold_start(tmp_path: Path) -> None:
+    from moex_spread_lab.data.lake.inputs_manifest import write_inputs_manifest
+    from moex_spread_lab.strategies.pair_screener.catalog import catalog
+
+    pair = PAIRS[0]
+    written = write_inputs_manifest(tmp_path, registry=(pair,))
+    inputs = ScreenerInputs(tmp_path)
+    cat = catalog(inputs, registry=(pair,), timeframe="1h")
+    assert cat["manifest_sha256"] == written["manifest_sha256"]
+    entry = cat["pairs"][0]
+    assert entry["status"] == "intake_required"
+    assert entry["proof_strategies"] == {"mean_reversion": False, "funding_only": False}
+    assert entry["data_diagnostics"]["code"] == "h1_outside_known_paths"

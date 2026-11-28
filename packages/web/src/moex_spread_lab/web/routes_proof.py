@@ -16,6 +16,7 @@ from moex_spread_lab.core.contracts import (
 from moex_spread_lab.core.settings import read_settings
 from moex_spread_lab.core.timeframes import DEFAULT_TIMEFRAME
 from moex_spread_lab.core.universe import CALENDAR_UNIVERSE, PAIR_UNIVERSE
+from moex_spread_lab.data.lake.inputs_manifest import coverage_health
 from moex_spread_lab.proof.proof_batch import checked_plateau
 from moex_spread_lab.proof.proof_search import research_run
 from moex_spread_lab.proof.proof_windows import window_summaries
@@ -137,9 +138,16 @@ def strategy_registry_payload(*, timeframe: str = DEFAULT_TIMEFRAME) -> dict[str
 
 
 def handle_get_proof(path: str, store: Any) -> tuple[bool, Any]:
-    """Dispatch GET ``/api/proof/catalog`` and ``/api/strategies``."""
+    """Dispatch GET ``/api/proof/catalog``, ``/api/proof/coverage`` and ``/api/strategies``."""
     if path == "/api/proof/catalog":
         return True, store.proof.catalog()
+    if path == "/api/proof/coverage":
+        try:
+            timeframe = read_settings(store.inputs.root)["timeframe"]
+            tf = timeframe if isinstance(timeframe, str) else DEFAULT_TIMEFRAME
+        except (ValueError, OSError, KeyError):
+            tf = DEFAULT_TIMEFRAME
+        return True, coverage_health(store.inputs.root, timeframe=tf)
     if path == "/api/strategies":
         try:
             timeframe = read_settings(store.inputs.root)["timeframe"]

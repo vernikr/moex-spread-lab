@@ -14,6 +14,7 @@ from typing import Any
 import truststore
 
 from ..iss.catalog import normalize_iss_payload
+from ..iss.contract_description import contract_record, description
 from ..iss.iss_candles import fetch_candle_series
 from ..iss.iss_http import IssIntakeError, fetch_json_with_raw
 from .bar_types import DataLakeError
@@ -127,6 +128,7 @@ class IssRefreshFetcher:
             trading_days=options.trading_days,
         )
         self.bounds = _bounds(plan)
+        self.contract_catalog: list[dict[str, Any]] | None = None
         self.completed: dict[tuple[str, str], tuple[str, bytes]] = {}
 
     def _open(self, request: urllib.request.Request, **kwargs: Any) -> Any:
@@ -175,21 +177,57 @@ class IssRefreshFetcher:
             json.dumps(merged, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
         ).encode()
 
+    def _contract_rows(self, suffix: str) -> list[dict[str, Any]]:
+        url = f"https://iss.moex.com/iss/engines/futures/markets/forts/securities{suffix}.json"
+        payload, received, digest, _ = fetch_json_with_raw(url, timeout=20, opener=self._open)
+        normalized = normalize_iss_payload(
+            payload, url=url, received_at=received, raw_sha256=digest
+        )
+        return [{**r, "source": normalized["source"]} for r in normalized["instruments"]]
+
+    def _tick_donor(self, fields: dict[str, str]) -> dict[str, Any] | None:
+        if self.contract_catalog is None:
+            self.contract_catalog = self._contract_rows("")
+        eligible = [
+            r
+            for r in self.contract_catalog
+            if r["secid"] != fields["SECID"]
+            and r.get("asset_code") == fields.get("ASSETCODE")
+            and r.get("lot_size") == float(fields.get("LOTSIZE", "0"))
+            and r.get("tick_size")
+            and r.get("expiry", "") >= date.today().isoformat()
+        ]
+        return min(eligible, key=lambda r: (r["expiry"], r["secid"])) if eligible else None
+
     def _contract(self, secid: str) -> dict[str, Any] | str:
-        url = f"https://iss.moex.com/iss/engines/futures/markets/forts/securities/{secid}.json"
+        if is_offline_only():
+            return "source_refused"
+        url = f"https://iss.moex.com/iss/securities/{secid}.json"
         try:
             payload, received, digest, _ = fetch_json_with_raw(url, timeout=20, opener=self._open)
-            normalized = normalize_iss_payload(
-                payload, url=url, received_at=received, raw_sha256=digest
-            )
-            rows = [r for r in normalized["instruments"] if r["secid"] == secid]
-            return (
-                {**rows[0], "source": normalized["source"]}
-                if len(rows) == 1
-                else "contract_terms_missing"
+            fields = description(payload, secid)
+            try:
+                rows = self._contract_rows(f"/{secid}")
+            except IssIntakeError as exc:
+                if "404" not in str(exc):
+                    raise
+                rows = []
+            exact = next((r for r in rows if r["secid"] == secid), None)
+            donor = self._tick_donor(fields) if not exact or not exact.get("tick_size") else None
+            return contract_record(
+                fields,
+                exact,
+                donor,
+                {
+                    "url": url,
+                    "received_at": received,
+                    "raw_response_sha256": digest,
+                },
             )
         except IssIntakeError as exc:
-            return _failure(exc)
+            return (
+                "contract_terms_missing" if "contract_terms_missing" in str(exc) else _failure(exc)
+            )
 
     def prepare_contracts(
         self, staging: Path, segments: list[dict[str, Any]]

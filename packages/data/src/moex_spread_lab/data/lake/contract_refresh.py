@@ -112,4 +112,16 @@ def prepare_contracts(
                 }
             )
     files = _write_replacements(root, staging, replacements) if replacements else {}
+    for secid in required_secids(segments):
+        record = replacements.get(secid, current.get(secid, {}))
+        tick = record.get("tick_size_source", {})
+        if tick.get("basis") == "current_contract_fallback":
+            reports.append(
+                {
+                    "id": f"contract:{secid}",
+                    "obtained": True,
+                    "reason_code": "current_contract_tick_fallback",
+                    "donor_secid": tick["secid"],
+                }
+            )
     return files, reports

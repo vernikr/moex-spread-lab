@@ -332,6 +332,23 @@ def test_refresh_requires_exact_specifications_and_publishes_them_atomically(
         requests.append(request.full_url)
         if "/candles." in request.full_url:
             return candles(request, **kwargs)
+        if "/engines/" not in request.full_url:
+            fields = {
+                "SECID": "FAR",
+                "LOTSIZE": "10",
+                "UNIT": "в российских рублях за 1 единицу",
+                "LSTDELDATE": "2027-01-01",
+            }
+            return JsonResponse(
+                json.dumps(
+                    {
+                        "description": {
+                            "columns": ["name", "value"],
+                            "data": list(fields.items()) if provide else [],
+                        }
+                    }
+                ).encode()
+            )
         columns = ["SECID", "LASTDELDATE", "LOTVOLUME", "MINSTEP", "STEPPRICE", "INITIALMARGIN"]
         rows = [["FAR", "2027-01-01", 10, 0.1, 1, 200]] if provide else []
         return JsonResponse(
@@ -364,4 +381,61 @@ def test_refresh_requires_exact_specifications_and_publishes_them_atomically(
     assert row["secid"] == "FAR"
     assert row["source"]["raw_response_sha256"]
     assert row["historical_evidence"] is False
-    assert sum("/securities/FAR.json" in r for r in requests) == 1
+    assert sum("/securities/FAR.json" in r for r in requests) == 2
+
+
+@pytest.mark.parametrize("compatible", [True, False])
+def test_description_primary_tick_fallback_and_atomic_admission(tmp_path, options, compatible):
+    intake = tmp_path / "data/w1/current-intake.json"
+    payload = json.loads(intake.read_text())
+    payload["instruments"] = [r for r in payload["instruments"] if r["secid"] != "FAR"]
+    intake.write_text(json.dumps(payload))
+    before = file_snapshot(tmp_path)
+    calls = []
+    candles = candle_transport([])
+
+    def opener(request, **kwargs):
+        url = request.full_url
+        calls.append(url)
+        if "/candles." in url:
+            return candles(request, **kwargs)
+        if "/engines/" not in url:
+            fields = {
+                "SECID": "FAR",
+                "LOTSIZE": "1000",
+                "UNIT": "в российских рублях за 1 юань",
+                "LSTDELDATE": "2025-03-20",
+                "ASSETCODE": "CNY",
+            }
+            result = {"description": {"columns": ["name", "value"], "data": list(fields.items())}}
+        else:
+            columns = ["SECID", "LASTDELDATE", "LOTVOLUME", "MINSTEP", "STEPPRICE", "ASSETCODE"]
+            rows = (
+                []
+                if "/FAR.json" in url
+                else [["CRZ9", "2099-12-20", 1000 if compatible else 100, 0.001, 999, "CNY"]]
+            )
+            result = {
+                "securities": {"columns": columns, "data": rows},
+                "marketdata": {"columns": [], "data": []},
+            }
+        return JsonResponse(json.dumps(result).encode())
+
+    fetch = make_iss_fetcher(tmp_path, options=options, opener=opener)
+    result = run_refresh(tmp_path, fetch, options=options)
+    assert result["applied"] is compatible
+    assert "/iss/securities/FAR.json" in next(u for u in calls if "/candles." not in u)
+    if not compatible:
+        assert file_snapshot(tmp_path) == before
+        return
+    archived = json.loads((tmp_path / "data/w1/historical-contracts.json").read_text())
+    row = archived["instruments"][0]
+    assert row["tick_value"] == 1
+    assert row["initial_margin"] is None
+    assert row["tick_size_source"]["secid"] == "CRZ9"
+    assert result["segments"][-1] == {
+        "id": "contract:FAR",
+        "obtained": True,
+        "reason_code": "current_contract_tick_fallback",
+        "donor_secid": "CRZ9",
+    }

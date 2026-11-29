@@ -272,6 +272,11 @@ def _selected_contract(
         "settlement": instrument.get("settlement"),
         "source_vintage": vintage,
         "tariff_group": instrument.get("tariff_group"),
+        **(
+            {"tick_size_source": instrument["tick_size_source"]}
+            if "tick_size_source" in instrument
+            else {}
+        ),
         "historical_evidence": instrument.get("historical_evidence", secid in historical_secids),
         "historical_specification_basis": instrument.get("historical_specification_basis"),
     }

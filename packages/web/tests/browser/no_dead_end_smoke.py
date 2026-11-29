@@ -1,6 +1,7 @@
 """No dead-end states: unavailable query param, 1d->1h->1d shortfall actions, and capital change."""
 
 import json
+import re
 
 from _harness import (
     expect,
@@ -21,10 +22,21 @@ def _assert_no_filenames(page):
     assert ".json" not in body_text, f"Technical filename leaked into UI: {body_text}"
 
 
+def _without_snapshot_prices(root):
+    screen_failures(root)
+    for name in ("current-intake.json", "historical-contracts.json"):
+        path = root / "data/w1" / name
+        if path.exists():
+            payload = json.loads(path.read_text())
+            for row in payload["instruments"]:
+                row["settlement"] = None
+            path.write_text(json.dumps(payload))
+
+
 def scenario(browser):
     with (
         temporary_root() as root,
-        serve_fixture(root, screen_failures) as base_url,
+        serve_fixture(root, _without_snapshot_prices) as base_url,
         page_session(browser, f"{base_url}/?universe=pair_screen&pair=NONEXISTENT_PAIR") as page,
     ):
         # 1. Query parameter pointing at an unavailable pair never selects it or leaks .json
@@ -32,6 +44,10 @@ def scenario(browser):
         _assert_no_filenames(page)
         assert page.evaluate("Boolean(window.leafId)")
         assert page.evaluate("window.leaves.get(window.leafId)?.enabled === true")
+
+        capital = page.locator("#window-list tr.current [data-gate=capital] span")
+        expect(capital).not_to_have_attribute("data-state", "unknown")
+        expect(capital).to_have_attribute("title", re.compile("историческим отметкам окна"))
 
         # 2. Timeframe 1d -> 1h -> 1d: shortfall banner + actions, no .json
         open_settings_modal(page)

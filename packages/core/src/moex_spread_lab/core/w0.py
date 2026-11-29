@@ -235,7 +235,6 @@ def _selected_contract(
         "lot_size",
         "tick_size",
         "tick_value",
-        "initial_margin",
         "source_vintage",
     ):
         if field not in instrument:
@@ -269,12 +268,8 @@ def _selected_contract(
             error=error,
             positive=True,
         ),
-        "initial_margin": _validate_contract_number(
-            instrument["initial_margin"],
-            f"{secid}.initial_margin",
-            error=error,
-            positive=True,
-        ),
+        "initial_margin": instrument.get("initial_margin"),
+        "settlement": instrument.get("settlement"),
         "source_vintage": vintage,
         "tariff_group": instrument.get("tariff_group"),
         "historical_evidence": instrument.get("historical_evidence", secid in historical_secids),

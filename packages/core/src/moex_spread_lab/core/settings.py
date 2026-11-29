@@ -15,6 +15,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any, cast
 
+from .margin import MARGIN_METHOD, margin_metadata
 from .timeframes import DEFAULT_TIMEFRAME, get_timeframe
 from .w0 import W0Error, load_object
 
@@ -28,6 +29,7 @@ DEFAULT_PRICE_FILL = "reference_same_bar"
 VALID_PRICE_FILLS = ("next_open", "next_close", "reference_same_bar")
 # 0 means "draw a fresh seed for every run"; any other value makes every random
 # choice of the project reproducible.
+
 DEFAULT_RANDOM_SEED = 0
 MAX_RANDOM_SEED = 2_147_483_647
 # Schema marker embedded in ResearchSettings.metadata() so stored run identities are
@@ -94,6 +96,12 @@ def _validated_price_fill(value: object) -> str:
     return value
 
 
+def _validated_margin_method(value: object) -> str:
+    if value != MARGIN_METHOD:
+        raise W0Error("Поддерживается только метод ГО «Константа 10%».")
+    return MARGIN_METHOD
+
+
 def _validated_bool(key: str, value: object) -> bool:
     if type(value) is not bool:
         raise W0Error(f"{key}: укажите true или false.")
@@ -126,6 +134,7 @@ _VALIDATORS: dict[str, Callable[[object], object]] = {
     "allow_failed_volume": lambda value: _validated_bool("allow_failed_volume", value),
     "allow_failed_capital": lambda value: _validated_bool("allow_failed_capital", value),
     "random_seed": random_seed,
+    "margin_method": _validated_margin_method,
 }
 
 
@@ -141,13 +150,14 @@ class ResearchSettings:
     timeframe: str = DEFAULT_TIMEFRAME
     price_fill: str = DEFAULT_PRICE_FILL
     random_seed: int = DEFAULT_RANDOM_SEED
+    margin_method: str = MARGIN_METHOD
 
     def __post_init__(self) -> None:
         for key, validator in _VALIDATORS.items():
             object.__setattr__(self, key, validator(getattr(self, key)))
 
     def metadata(self) -> dict[str, float | bool | str]:
-        payload = {"schema": RESEARCH_SETTINGS_SCHEMA, **asdict(self)}
+        payload = {"schema": RESEARCH_SETTINGS_SCHEMA, **asdict(self), **margin_metadata()}
         return cast(dict[str, float | bool | str], payload)
 
     @classmethod
@@ -165,6 +175,9 @@ def _validated_patch(value: object) -> dict[str, object]:
     if not isinstance(value, dict):
         raise W0Error("Неизвестные или пустые настройки расчёта.")
     mapping = dict(cast(dict[str, object], value))
+    rate = mapping.pop("margin_rate", 0.10)
+    if type(rate) not in (int, float) or rate != 0.10:
+        raise W0Error("Ставка ГО фиксирована: 10%.")
     schema = mapping.pop("schema", RESEARCH_SETTINGS_SCHEMA)
     if schema != RESEARCH_SETTINGS_SCHEMA:
         raise W0Error("Версия настроек расчёта не поддерживается.")

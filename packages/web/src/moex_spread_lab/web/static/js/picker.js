@@ -203,8 +203,8 @@ function applySelectionSplit(value, remember = true) {
   selectionSplit = pct;
   const container = $('selection-lists');
   if (container) {
-    container.style.setProperty('--selection-top-fr', pct.toFixed(2));
-    container.style.setProperty('--selection-bottom-fr', (100 - pct).toFixed(2));
+    container.style.setProperty('--selection-top', `${pct.toFixed(2)}fr`);
+    container.style.setProperty('--selection-bottom', `${(100 - pct).toFixed(2)}fr`);
   }
   const handle = $('resize-selection-lists');
   if (handle) {

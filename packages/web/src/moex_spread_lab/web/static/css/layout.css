@@ -24,7 +24,7 @@ h1{margin:1px 0 0;font-size:14px;letter-spacing:-.02em}
 .column-resizer::after{content:"";position:absolute;width:4px;height:10px;border-left:1px dotted #8aa0b3;border-right:1px dotted #8aa0b3;opacity:.7}
 .column-resizer:hover::before,.column-resizer:focus-visible::before,.column-resizer.active::before{height:64px;background:#70e1b9;box-shadow:0 0 9px #70e1b977}
 body.is-resizing,body.is-resizing *{cursor:col-resize!important;user-select:none!important}
-.row-resizer{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;cursor:row-resize;touch-action:none;user-select:none;outline:none}
+.row-resizer{position:relative;display:flex;align-items:center;justify-content:center;height:10px;min-width:0;cursor:row-resize;touch-action:none;user-select:none;outline:none}
 .row-resizer::before{content:"";height:2px;width:42px;border-radius:99px;background:#294154;transition:width .15s,background .15s,box-shadow .15s}
 .row-resizer::after{content:"";position:absolute;height:4px;width:10px;border-top:1px dotted #8aa0b3;border-bottom:1px dotted #8aa0b3;opacity:.7}
 .row-resizer:hover::before,.row-resizer:focus-visible::before,.row-resizer.active::before{width:64px;background:#70e1b9;box-shadow:0 0 9px #70e1b977}
@@ -147,7 +147,7 @@ body.is-resizing-row,body.is-resizing-row *{cursor:row-resize!important;user-sel
 .listbox optgroup{font-size:9px;text-transform:uppercase;letter-spacing:.1em;color:#8aa0b3;font-style:normal;padding:4px 6px 2px}
 #norm{min-height:180px;flex:1 1 0}
 #selection-controls{display:flex;flex-direction:column;gap:6px;flex:1;min-height:0}
-.selection-lists{--selection-top-fr:50;--selection-bottom-fr:50;display:grid;grid-template-rows:minmax(96px,calc(var(--selection-top-fr) * 1fr)) 10px minmax(96px,calc(var(--selection-bottom-fr) * 1fr));gap:0;flex:1 1 0;min-height:0}
+.selection-lists{--selection-top:50fr;--selection-bottom:50fr;display:grid;grid-template-rows:minmax(96px,var(--selection-top)) 10px minmax(96px,var(--selection-bottom));gap:0;flex:1 1 0;min-height:0}
 .pick-panel{min-height:0;display:flex;flex-direction:column;gap:0}
 .pick-panel h2{margin:0 0 4px;color:#a7b8c8;font-size:10px}
 .pick-all,.picker-row{display:flex;align-items:center;gap:6px;min-height:25px;padding:2px 7px}

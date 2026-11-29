@@ -90,6 +90,7 @@ class CarryTests(unittest.TestCase):
             self.contracts,
             "NEAR",
             "FAR",
+            reference_prices=(19.0, 19.0),
             observed_daily_pnl=[-450.0, 20.0],
         )
 

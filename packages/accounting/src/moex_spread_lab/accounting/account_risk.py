@@ -83,7 +83,7 @@ def assess_vtb_pair(  # noqa: PLR0913  # public keyword-only stress screen API p
     key_rate: float = DEFAULT_KEY_RATE,
     observed_daily_pnl: Iterable[float] | None = None,
     quantity: int = 1,
-    reference_prices: tuple[float, float] | None = None,
+    reference_prices: tuple[float, float],
 ) -> dict[str, Any]:
     """Fail-closed working VTB capital screen; never credits LQDT as strategy cash."""
     capital = _finite(initial_capital, "initial capital")
@@ -96,10 +96,7 @@ def assess_vtb_pair(  # noqa: PLR0913  # public keyword-only stress screen API p
         raise AccountRiskError("quantity must be a positive integer")
 
     contracts, contracts_hash = load_contracts(contracts_path, near, far)
-    near_price, far_price = reference_prices or (
-        contracts[near]["settlement"],
-        contracts[far]["settlement"],
-    )
+    near_price, far_price = reference_prices
     near_margin = pair_margin(leg_notional(contracts[near], near_price, quantity), 0)
     far_margin = pair_margin(0, leg_notional(contracts[far], far_price, quantity))
     pair_requirement = max(near_margin, far_margin)

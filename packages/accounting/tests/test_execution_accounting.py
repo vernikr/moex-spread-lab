@@ -286,9 +286,21 @@ def test_observed_loss_rejects_non_finite_series(tmp_path: Path) -> None:
     path = _contracts(tmp_path)
     for bad in ([1.0, float("nan")], [float("inf")], [1.0, 2.0, float("-inf")]):
         with pytest.raises(AccountRiskError, match="must be finite"):
-            assess_vtb_pair(path, "SBERF", "SRZ6", initial_capital=30000.0, observed_daily_pnl=bad)
+            assess_vtb_pair(
+                path,
+                "SBERF",
+                "SRZ6",
+                reference_prices=(100.0, 12500.0),
+                initial_capital=30000.0,
+                observed_daily_pnl=bad,
+            )
     worst = assess_vtb_pair(
-        path, "SBERF", "SRZ6", initial_capital=30000.0, observed_daily_pnl=[10.0, -400.0]
+        path,
+        "SBERF",
+        "SRZ6",
+        reference_prices=(100.0, 12500.0),
+        initial_capital=30000.0,
+        observed_daily_pnl=[10.0, -400.0],
     )
     assert worst["stress_inputs"]["observed_worst_daily_loss_rub"] == 400.0
 
@@ -312,14 +324,26 @@ def test_assess_vtb_pair_rejects_percent_rates_and_fractional_quantity(tmp_path:
     path = _contracts(tmp_path)
     for kwargs in ({"quantity": 1.5}, {"quantity": True}, {"quantity": 0}):
         with pytest.raises(AccountRiskError, match="quantity must be a positive integer"):
-            assess_vtb_pair(path, "SBERF", "SRZ6", **cast(dict[str, Any], kwargs))
+            assess_vtb_pair(
+                path,
+                "SBERF",
+                "SRZ6",
+                reference_prices=(100.0, 12500.0),
+                **cast(dict[str, Any], kwargs),
+            )
     for kwargs in (
         {"key_rate": 14.0},
         {"key_rate": float("nan")},
         {"initial_capital": float("inf")},
     ):
         with pytest.raises(AccountRiskError, match=r"must be a (finite number|fraction)"):
-            assess_vtb_pair(path, "SBERF", "SRZ6", **cast(dict[str, Any], kwargs))
+            assess_vtb_pair(
+                path,
+                "SBERF",
+                "SRZ6",
+                reference_prices=(100.0, 12500.0),
+                **cast(dict[str, Any], kwargs),
+            )
     for args, kwargs in (
         ((-1.0, 0.0), {}),
         ((1.0, 0.0), {"days": 1.5}),
@@ -327,13 +351,15 @@ def test_assess_vtb_pair_rejects_percent_rates_and_fractional_quantity(tmp_path:
     ):
         with pytest.raises(AccountRiskError):
             ebs_undercovered_margin_charge(*args, **cast(dict[str, Any], kwargs))
-    ok = assess_vtb_pair(path, "SBERF", "SRZ6", quantity=2)
+    ok = assess_vtb_pair(path, "SBERF", "SRZ6", reference_prices=(100.0, 12500.0), quantity=2)
     assert json.dumps(ok, allow_nan=False)
 
 
 def test_assess_vtb_pair_scenarios_and_buffers(tmp_path: Path) -> None:
     path = _contracts(tmp_path)
-    ok = assess_vtb_pair(path, "SBERF", "SRZ6", initial_capital=30000.0)
+    ok = assess_vtb_pair(
+        path, "SBERF", "SRZ6", reference_prices=(100.0, 12500.0), initial_capital=30000.0
+    )
     assert ok["schema_version"] == ACCOUNT_RISK_SCHEMA
     assert (
         ok["pair"]["pair_margin_no_offset_rub"],
@@ -351,7 +377,9 @@ def test_assess_vtb_pair_scenarios_and_buffers(tmp_path: Path) -> None:
         == 0.0
     )
 
-    partial = assess_vtb_pair(path, "SBERF", "SRZ6", initial_capital=15000.0)
+    partial = assess_vtb_pair(
+        path, "SBERF", "SRZ6", reference_prices=(100.0, 12500.0), initial_capital=15000.0
+    )
     assert (
         partial["summary"]["current_snapshot_passed"],
         partial["summary"]["all_scenarios_passed"],
@@ -362,6 +390,7 @@ def test_assess_vtb_pair_scenarios_and_buffers(tmp_path: Path) -> None:
         path,
         "SBERF",
         "SRZ6",
+        reference_prices=(100.0, 12500.0),
         initial_capital=30000.0,
         stress_vm_buffer=4000.0,
         uncertainty_buffer=2000.0,
@@ -374,7 +403,14 @@ def test_assess_vtb_pair_scenarios_and_buffers(tmp_path: Path) -> None:
     assert stressed["stress_inputs"]["effective_vm_buffer_rub"] == 12000.0
     assert stressed["summary"]["all_scenarios_passed"] is True
 
-    small = assess_vtb_pair(path, "SBERF", "SRZ6", observed_daily_pnl=[-450.0, 20.0], quantity=2)
+    small = assess_vtb_pair(
+        path,
+        "SBERF",
+        "SRZ6",
+        reference_prices=(100.0, 12500.0),
+        observed_daily_pnl=[-450.0, 20.0],
+        quantity=2,
+    )
     assert small["stress_inputs"]["effective_vm_buffer_rub"] == 10000.0
 
 
@@ -389,10 +425,10 @@ def test_assess_vtb_pair_rejects_bad_inputs_and_unknown_kwargs(tmp_path: Path) -
     )
     for kw in bad:
         with pytest.raises(AccountRiskError):
-            assess_vtb_pair(path, "SBERF", "SRZ6", **kw)
+            assess_vtb_pair(path, "SBERF", "SRZ6", reference_prices=(100.0, 12500.0), **kw)
     extra: dict[str, Any] = {"unknown_option": 1}
     with pytest.raises(TypeError):
-        assess_vtb_pair(path, "SBERF", "SRZ6", **extra)
+        assess_vtb_pair(path, "SBERF", "SRZ6", reference_prices=(100.0, 12500.0), **extra)
 
 
 @pytest.mark.parametrize(
@@ -473,7 +509,7 @@ def test_carry_study_observations_reach_the_account_risk_screen(tmp_path: Path) 
     contracts = _contracts(tmp_path)
     study = tmp_path / "study.json"
     study.write_text(
-        '{"rows": [{"daily_gross_carry_pnl": 1.0}, {"daily_gross_carry_pnl": -400.0}]}',
+        '{"rows": [{"daily_gross_carry_pnl": 1.0, "near_settle": 100, "far_settle": 12500}, {"daily_gross_carry_pnl": -400.0}]}',
         encoding="utf-8",
     )
     output = tmp_path / "risk.json"
@@ -531,3 +567,21 @@ def test_accounting_manifest_exposes_only_live_contracts() -> None:
     }
     assert manifest["inputs"] == ["iss-intake.v1"]
     assert manifest["outputs"] == ["vtb-account-risk.v1"]
+
+
+def test_account_risk_explicit_marks_override_missing_snapshots(tmp_path):
+    import inspect
+
+    path = _contracts(tmp_path)
+    original = assess_vtb_pair(path, "SBERF", "SRZ6", reference_prices=(100.0, 12500.0))
+    payload = json.loads(path.read_text())
+    for r in payload["instruments"]:
+        r["settlement"] = None
+    path.write_text(json.dumps(payload))
+    result = assess_vtb_pair(path, "SBERF", "SRZ6", reference_prices=(100.0, 12500.0))
+    assert result["pair"] == original["pair"]
+    assert result["summary"] == original["summary"]
+    assert (
+        inspect.signature(assess_vtb_pair).parameters["reference_prices"].default
+        is inspect.Parameter.empty
+    )

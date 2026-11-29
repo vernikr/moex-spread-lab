@@ -12,7 +12,7 @@ from moex_spread_lab.accounting.account_risk import (
     DEFAULT_STRESS_VM_BUFFER,
     DEFAULT_UNCERTAINTY_BUFFER,
 )
-from moex_spread_lab.core.margin import contracts_margin
+from moex_spread_lab.core.margin import maximum_contracts_margin
 from moex_spread_lab.core.settings import INITIAL_CAPITAL, MIN_DAILY_VOLUME
 from moex_spread_lab.core.timeframes import DEFAULT_TIMEFRAME, TimeframeSpec, get_timeframe
 from moex_spread_lab.core.w0 import W0Error, validate_contract_terms
@@ -201,20 +201,46 @@ def _valid_positive_float(value: object) -> float | None:
 
 
 def _pair_margin_metrics(
-    near_terms: InstrumentRow, far_terms: InstrumentRow, initial_capital: float
+    margin: float | None, initial_capital: float
 ) -> tuple[float | None, float | None, bool | None]:
-    m_near = _valid_positive_float(near_terms.get("settlement"))
-    m_far = _valid_positive_float(far_terms.get("settlement"))
     cap = _valid_positive_float(initial_capital)
-    if m_near is None or m_far is None or cap is None:
+    if margin is None or cap is None:
         return None, None, None
+    return (
+        round(margin / cap * 100, 2),
+        margin,
+        3 * margin + DEFAULT_STRESS_VM_BUFFER + DEFAULT_UNCERTAINTY_BUFFER <= cap,
+    )
+
+
+def _window_margin(
+    inputs: ScreenerInputs,
+    pair: dict[str, str],
+    timeframe: str,
+    instruments: Instruments,
+    through: str | None,
+) -> float | None:
+    start, end = HISTORY_WINDOWS[pair["pair_id"]]
     try:
-        margin = contracts_margin(near_terms, far_terms, m_near, m_far)
-    except W0Error:
-        return None, None, None
-    margin_pct = round(margin / cap * 100, 2)
-    passes_cap = 3 * margin + DEFAULT_STRESS_VM_BUFFER + DEFAULT_UNCERTAINTY_BUFFER <= cap
-    return margin_pct, margin, passes_cap
+        marks: list[dict[str, Any]] = []
+        for secid in (pair["near"], pair["far"]):
+            rows = inputs.bars(pair["pair_id"], secid, timeframe, columns=("begin", "close")).rows
+            marks.append(
+                {
+                    str(r["begin"]).replace(" ", "T"): r.get("close")
+                    for r in rows
+                    if start <= str(r["begin"])[:10] <= end
+                    and (through is None or _bar_within_through(r["begin"], through))
+                }
+            )
+        common = marks[0].keys() & marks[1].keys()
+        return maximum_contracts_margin(
+            instruments.get(pair["near"], {}),
+            instruments.get(pair["far"], {}),
+            ((marks[0][t], marks[1][t]) for t in sorted(common)),
+        )
+    except (W0Error, DataLakeError):
+        return None
 
 
 def _relative_paths(root: Path, paths: Sequence[Path]) -> list[str]:
@@ -290,9 +316,7 @@ def _manifest_unavailable_entry(
 ) -> PairEntry:
     pair_id, near, far = pair["pair_id"], pair["near"], pair["far"]
     absent_terms: InstrumentRow = {}
-    margin_pct, margin, passes_cap = _pair_margin_metrics(
-        instruments.get(near, absent_terms), instruments.get(far, absent_terms), initial_capital
-    )
+    margin_pct, margin, passes_cap = _pair_margin_metrics(None, initial_capital)
     raw_code = str(manifest_entry.get("reason_code") or "no_local_file")
     code = "no_local_file" if raw_code == "not_applicable" else raw_code
     reason = f"{spec.label}: нет локальных данных для выбранного интервала."
@@ -374,7 +398,7 @@ def _catalog_pair_entry(
     }
     absent_terms: InstrumentRow = {}
     margin_pct, margin, passes_cap = _pair_margin_metrics(
-        instruments.get(near, absent_terms), instruments.get(far, absent_terms), initial_capital
+        _window_margin(inputs, pair, timeframe, instruments, through), initial_capital
     )
     status = (
         "excluded_thin_leg"

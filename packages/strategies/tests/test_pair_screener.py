@@ -326,37 +326,10 @@ def test_build_result_through_ignores_post_cutoff_thin_volume_and_funding_gaps(
     assert res["daily"][-1]["date"] <= cutoff
 
 
-def test_pair_margin_metrics_rejects_bool_nan_inf_and_non_positive_values() -> None:
-    assert _pair_margin_metrics({"settlement": True}, {"settlement": 1000.0}, 30000.0) == (
-        None,
-        None,
-        None,
-    )
-    assert _pair_margin_metrics({"settlement": float("nan")}, {"settlement": 1000.0}, 30000.0) == (
-        None,
-        None,
-        None,
-    )
-    assert _pair_margin_metrics({"settlement": float("inf")}, {"settlement": 1000.0}, 30000.0) == (
-        None,
-        None,
-        None,
-    )
-    assert _pair_margin_metrics({"settlement": -5000.0}, {"settlement": 1000.0}, 30000.0) == (
-        None,
-        None,
-        None,
-    )
-    assert _pair_margin_metrics({"settlement": 1000.0}, {"settlement": 1000.0}, 0.0) == (
-        None,
-        None,
-        None,
-    )
-    assert _pair_margin_metrics(
-        {"settlement": 1000.0, "tick_size": 1.0, "tick_value": 15.0},
-        {"settlement": 2000.0, "tick_size": 1.0, "tick_value": 15.0},
-        30000.0,
-    ) == (10.0, 3000.0, True)
+def test_pair_margin_metrics_requires_window_margin_and_valid_capital() -> None:
+    assert _pair_margin_metrics(None, 30000.0) == (None, None, None)
+    assert _pair_margin_metrics(3000.0, 0.0) == (None, None, None)
+    assert _pair_margin_metrics(3000.0, 30000.0) == (10.0, 3000.0, True)
 
 
 def test_mean_reversion_screener_skips_zero_volume_and_missing_open_bars(
@@ -597,3 +570,36 @@ def test_catalog_blocks_missing_terms_before_proof_despite_existing_candles(tmp_
     assert entry["data_diagnostics"]["code"] == "contract_terms_missing"
     assert not any(entry["proof_strategies"].values())
     assert "CRZ6" in entry["data_reasons"]["mean_reversion"]
+
+
+def test_catalog_margin_uses_synchronized_window_marks_not_settlement(tmp_path, monkeypatch):
+    from moex_spread_lab.strategies.pair_screener.catalog import catalog
+
+    days = _write_fixture(tmp_path)
+    inputs = ScreenerInputs(tmp_path)
+    pair = next(p for p in PAIRS if p["pair_id"] == "CNYRUBF/CRZ6")
+    monkeypatch.setitem(HISTORY_WINDOWS, pair["pair_id"], (str(days[0]), str(days[-1])))
+    near = inputs.candles(pair["pair_id"], pair["near"])
+    doc = json.loads(near.read_text())
+    doc["rows"][-1]["close"] = 1000
+    # An unmatched timestamp must not create an artificial capital failure.
+    doc["rows"].append({**doc["rows"][-1], "begin": f"{days[-1]} 23:59:00", "close": 999999})
+    near.write_text(json.dumps(doc))
+    full = catalog(inputs, registry=(pair,))["pairs"][0]
+    early = catalog(inputs, registry=(pair,), through=str(days[-2]))["pairs"][0]
+    assert full["max_pair_margin_rub"] == 100000
+    assert full["passes_capital_screen"] is False
+    assert early["max_pair_margin_rub"] < 2000
+    assert early["passes_capital_screen"] is True
+    terms = json.loads(inputs.contracts.read_text())
+    for r in terms["instruments"]:
+        r["settlement"] = 999999
+    inputs.contracts.write_text(json.dumps(terms))
+    assert catalog(inputs, registry=(pair,))["pairs"][0]["max_pair_margin_rub"] == 100000
+    assert (
+        catalog(inputs, registry=(pair,), through="2000-01-01")["pairs"][0]["max_pair_margin_rub"]
+        is None
+    )
+    terms["instruments"][0]["tick_value"] = None
+    inputs.contracts.write_text(json.dumps(terms))
+    assert catalog(inputs, registry=(pair,))["pairs"][0]["max_pair_margin_rub"] is None

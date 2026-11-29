@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any, cast
 
-from moex_spread_lab.core.w0 import W0Error, write_json
+from moex_spread_lab.core.w0 import W0Error, load_contracts, write_json
 
 from .account_risk import (
     DEFAULT_INITIAL_CAPITAL,
@@ -67,10 +67,20 @@ def _run_account_risk_cmd(args: Any) -> int:
     from moex_spread_lab.accounting.account_risk import assess_vtb_pair
 
     observed_daily_pnl = _carry_study_pnl(args.carry_study)
+    if args.carry_study:
+        try:
+            rows = json.loads(args.carry_study.read_text())["rows"]
+            reference_prices = (rows[0]["near_settle"], rows[0]["far_settle"])
+        except (KeyError, IndexError, TypeError) as exc:
+            raise W0Error("carry study requires explicit first-row leg settlement marks") from exc
+    else:
+        contracts, _ = load_contracts(args.contracts, args.near, args.far)
+        reference_prices = (contracts[args.near]["settlement"], contracts[args.far]["settlement"])
     result = assess_vtb_pair(
         args.contracts,
         args.near,
         args.far,
+        reference_prices=reference_prices,
         initial_capital=args.initial_capital,
         stress_vm_buffer=args.stress_vm_buffer,
         uncertainty_buffer=args.uncertainty_buffer,

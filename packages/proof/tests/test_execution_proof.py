@@ -141,13 +141,13 @@ class ExecutionProofTests(unittest.TestCase):
         for row in doc["payload"]["history"]["data"]:
             row[sr_idx] = 0.000004
         cache_path.write_text(json.dumps(doc))
-        settings = ResearchSettings(initial_capital_rub=100_000.0)
+        settings = ResearchSettings(initial_capital_rub=60_000.0)
         auto_req = {
             "universe": "pair_screen",
             "pair": "CNYRUBF/CRZ6",
             "strategy": "funding_only",
             "sizing": "max_affordable",
-            "initial_capital_rub": 100_000.0,
+            "initial_capital_rub": 60_000.0,
             "slippage_ticks": 1.0,
             "parameters": {"lookback": 10},
         }

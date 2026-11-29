@@ -13,6 +13,7 @@ from typing import Any
 
 from moex_spread_lab.accounting.costs import side_cost, tariff_profile
 from moex_spread_lab.core.contracts import WindowSnapshot, plugin_is_builtin
+from moex_spread_lab.core.margin import contracts_margin
 from moex_spread_lab.core.settings import MIN_DAILY_VOLUME
 from moex_spread_lab.core.universe import PAIR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error
@@ -116,11 +117,9 @@ def study_cut(spec: ReplaySpec) -> CarryWindowState:
         funding_window=window,
         near_mult=near_mult,
         far_mult=far_mult,
-        margin_pair=(
-            float(spec.terms[near].get("initial_margin") or 0.0)
-            + float(spec.terms[far].get("initial_margin") or 0.0)
-        )
-        * int(spec.execution["quantity"]),
+        margin_pair=contracts_margin(
+            spec.terms[near], spec.terms[far], ref_near, ref_far, int(spec.execution["quantity"])
+        ),
     )
 
 
@@ -194,8 +193,12 @@ def _pluginreport_for(
         if metrics_only
         else (
             execution["initial_capital_rub"],
-            float(spec.terms[near].get("initial_margin") or 0)
-            + float(spec.terms[far].get("initial_margin") or 0),
+            {
+                r["date"]: contracts_margin(
+                    spec.terms[near], spec.terms[far], r["near_settle"], r["far_settle"]
+                )
+                for r in state.study["rows"]
+            },
             spec.benchmark_prices or {},
         )
     )
@@ -275,6 +278,8 @@ def sizing_intent_payload(
     series_rows = [
         {
             "date": row["date"],
+            "near": row["near_settle"],
+            "far": row["far_settle"],
             "spread": round(
                 row["near_settle"] * state.near_mult - row["far_settle"] * state.far_mult, 8
             ),

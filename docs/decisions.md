@@ -61,3 +61,9 @@ The proof workbench supersedes the S2 pair table at `/`: library-based auto-tuni
 The user delegated interim drawdown and maximum top-up defaults and approved moving to Stage 2. The [versioned pilot policy](risk/pilot-policy.md) owns these provisional numbers, their review and reporting conventions, and the conditions for resuming.
 
 No user approval of a strategy, stack, legal interpretation, automated trading permission or VPS deployment is implied by these decisions.
+
+## Temporary pair margin assumption (#391 / #392)
+
+The owner selected `constant_10pct_larger_leg`: pair GO is 10% of the larger absolute RUB leg notional, including each leg's quantity and RUB price-point multiplier. The rate, not the RUB amount, is constant. It is the only Settings method until evidenced alternatives are implemented. Entry sizing uses fill-time inputs; holding requirements use the applicable observed marks, preserving journal-only row conventions. Standalone historical GO is not needed by this method, but missing lot/tick economics must still fail closed. This is not verified MOEX/VTB EBS/KPUR margin or netting, does not remove VM/capital buffers, and grants no funding/trading authority.
+
+Verification for #392 re-records the mixed-cohort numerical/run-ID goldens because the approved margin assumption intentionally changes affordable quantities, daily posted cash and method metadata. Fixture digests now include explicit settlement references; stress-screen fixtures scale tick economics instead of obsolete standalone GO. Fast/reference byte parity remains enforced (identical unit-margin arithmetic before quantity scaling). Browser cohort-lamp scenarios enforce the stress reserve: with the lower margin assumption, a deliberately unbuffered maximum-size replay can legitimately suffer a cash shortfall and must remain unranked, not receive an invented score. Historical lot/tick economics remain a separate unresolved #390 dependency.

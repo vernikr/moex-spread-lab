@@ -12,6 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, cast
 
+from moex_spread_lab.core.margin import contracts_margin
 from moex_spread_lab.core.settings import MIN_DAILY_VOLUME
 from moex_spread_lab.core.timeframes import get_timeframe
 from moex_spread_lab.strategies.pair_mean_reversion.engine import compute_rolling_z
@@ -113,8 +114,13 @@ def resolve_window(spec: ReplaySpec) -> PairMarketWindow:
         funding_window=spec.prepared[2],
         near_mult=float(near_contract["tick_value"]) / float(near_contract["tick_size"]),
         far_mult=float(far_contract["tick_value"]) / float(far_contract["tick_size"]),
-        margin_pair=(float(near_contract["initial_margin"]) + float(far_contract["initial_margin"]))
-        * quantity,
+        margin_pair=contracts_margin(
+            near_contract,
+            far_contract,
+            series["rows"][0]["near_close"],
+            series["rows"][0]["far_close"],
+            quantity,
+        ),
     )
 
 

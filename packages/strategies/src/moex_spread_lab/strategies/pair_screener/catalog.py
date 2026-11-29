@@ -12,6 +12,7 @@ from moex_spread_lab.accounting.account_risk import (
     DEFAULT_STRESS_VM_BUFFER,
     DEFAULT_UNCERTAINTY_BUFFER,
 )
+from moex_spread_lab.core.margin import contracts_margin
 from moex_spread_lab.core.settings import INITIAL_CAPITAL, MIN_DAILY_VOLUME
 from moex_spread_lab.core.timeframes import DEFAULT_TIMEFRAME, TimeframeSpec, get_timeframe
 from moex_spread_lab.core.w0 import W0Error, validate_contract_terms
@@ -202,12 +203,15 @@ def _valid_positive_float(value: object) -> float | None:
 def _pair_margin_metrics(
     near_terms: InstrumentRow, far_terms: InstrumentRow, initial_capital: float
 ) -> tuple[float | None, float | None, bool | None]:
-    m_near = _valid_positive_float(near_terms.get("initial_margin"))
-    m_far = _valid_positive_float(far_terms.get("initial_margin"))
+    m_near = _valid_positive_float(near_terms.get("settlement"))
+    m_far = _valid_positive_float(far_terms.get("settlement"))
     cap = _valid_positive_float(initial_capital)
     if m_near is None or m_far is None or cap is None:
         return None, None, None
-    margin = m_near + m_far
+    try:
+        margin = contracts_margin(near_terms, far_terms, m_near, m_far)
+    except W0Error:
+        return None, None, None
     margin_pct = round(margin / cap * 100, 2)
     passes_cap = 3 * margin + DEFAULT_STRESS_VM_BUFFER + DEFAULT_UNCERTAINTY_BUFFER <= cap
     return margin_pct, margin, passes_cap

@@ -195,7 +195,7 @@ class CapitalReplayTests(ProofWorkspaceCase):
         self,
     ):
         req = {**PAIR, "targets": TARGETS}
-        for initial, excluded in ((15000, 2), (60000, 0)):
+        for initial, excluded in ((12000, 2), (60000, 0)):
             save_settings(
                 self.root,
                 {"initial_capital_rub": initial, "allow_failed_capital": False},
@@ -282,7 +282,7 @@ class CapitalReplayTests(ProofWorkspaceCase):
         data = json.loads(path.read_text())
         for c in data["instruments"]:
             if c["secid"] in ("CNYRUBF", "CRZ6"):
-                c["initial_margin"] = 16000
+                c["tick_value"] = 100
         path.write_text(json.dumps(data))
         p = self.run_proof(PAIR)
         self.assertFalse(p["trades"])
@@ -291,7 +291,7 @@ class CapitalReplayTests(ProofWorkspaceCase):
         self.assertEqual(p["summary"]["ledger_reconciliation_rub"], 0)
         for c in data["instruments"]:
             if c["secid"] == "CNYRUBF":
-                c["initial_margin"] = None
+                c["tick_value"] = None
         path.write_text(json.dumps(data))
         with self.assertRaises(W0Error):
             self.run_proof(PAIR)

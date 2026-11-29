@@ -97,6 +97,7 @@ def test_migration_partial_writes_and_last_snapshot(tmp_path: Path):
         "timeframe": "1d",
         "price_fill": "reference_same_bar",
         "random_seed": 0,
+        "margin_method": "constant_10pct_larger_leg",
     }
     assert path.read_text() == legacy
     save_settings(root, {"allow_failed_volume": False})
@@ -111,6 +112,7 @@ def test_migration_partial_writes_and_last_snapshot(tmp_path: Path):
         "timeframe": "1d",
         "price_fill": "reference_same_bar",
         "random_seed": 0,
+        "margin_method": "constant_10pct_larger_leg",
     }
 
 
@@ -227,7 +229,7 @@ def test_no_free_margin_new_data_or_risk_override(tmp_path_factory):
     cal = {
         **C,
         "strategy": "zscore_mean_reversion",
-        "quantity": 6,
+        "quantity": 12,
         "parameters": {"window": 10, "entry_z": 1.5, "exit_z": 0.5},
     }
     proof = research_run(svc, cal, optimize=False)
@@ -311,7 +313,7 @@ def test_no_volume_observations_leave_the_plateau_unavailable(tmp_path_factory):
     assert "Нет наблюдений" in r["excluded"][0]["reason"]
 
 
-def test_missing_reference_margin_is_not_a_stress_failure_with_known_go(tmp_path_factory):
+def test_missing_reference_go_does_not_block_notional_method(tmp_path_factory):
     root = tmp_path_factory.mktemp("missing-margin")
     screen_failures(root, thin_calendar=True)
     svc = ProofService(root)
@@ -321,5 +323,5 @@ def test_missing_reference_margin_is_not_a_stress_failure_with_known_go(tmp_path
     next(i for i in doc["instruments"] if i["secid"] == "SRZ6")["initial_margin"] = None
     path.write_text(json.dumps(doc))
     r = checked_plateau(svc, {**ACTIVE, "targets": [C]})
-    assert r["plateau"] is None
-    assert r["excluded"][0]["target"] == C
+    assert r["plateau"] is not None
+    assert not r.get("excluded")

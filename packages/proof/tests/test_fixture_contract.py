@@ -31,7 +31,7 @@ def _funding_weekend(root: Path) -> None:
 @pytest.mark.parametrize(
     ("builder", "count", "digest"),
     [
-        (build_pair_root, 6, "d9214649bfe00267c2a78e8077649a1db2bb99dff0ad9a76f193d0098191acdd"),
+        (build_pair_root, 6, "f26d8bc79372d3c105b8c5b32cd03e09e13b0f5270cea605c6482bc2ffb52aa3"),
         (
             build_calendar_root,
             6,
@@ -43,7 +43,7 @@ def _funding_weekend(root: Path) -> None:
             12,
             "ce25f9d88a12ab704cc7649a9a6194043070227e43886fdf417112136083ba94",
         ),
-        (_funding_weekend, 10, "ad54bd622fc9a79be2758d63c204c7db70126482189883bfbfa42c86a538c79d"),
+        (_funding_weekend, 10, "96d847ec41549de12aaedecd30908f9c7da444e0b6d7ba715a116bf1aecdfa45"),
     ],
 )
 def test_synthetic_workspace_content_contract(tmp_path, builder, count, digest):

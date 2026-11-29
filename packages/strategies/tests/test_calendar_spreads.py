@@ -69,7 +69,7 @@ class CalendarSpreadTests(unittest.TestCase):
         first = window["rows"][0]
         self.assertEqual(first["spread"], 1000.0)
         self.assertEqual(first["open_spread"], 1010.0)
-        self.assertAlmostEqual(first["margin"], 0.15 * (30000 + 31000))
+        self.assertAlmostEqual(first["margin"], 0.10 * max(30000, 31000))
         self.assertEqual(window["min_spread_volume"], 500)
         self.assertTrue(first["dividend_in_window"])
 
@@ -854,7 +854,7 @@ class ProofPayloadTests(unittest.TestCase):
             fixed["trades"][0]["exit"]["costs"],
             {"exchange_clearing": 1.35, "broker": 0.0, "slippage": 14.5},
         )
-        self.assertEqual(fixed["trades"][0]["margin_rub"], 281.68)
+        self.assertEqual(fixed["trades"][0]["margin_rub"], 1416.8)
         self.assertEqual(fixed["trades"][0]["gross_rub"], 43.5)
         self.assertEqual(fixed["trades"][0]["net_rub"], 12.35)
         self.assertEqual(fixed["summary"]["ledger_reconciliation_rub"], 0.0)

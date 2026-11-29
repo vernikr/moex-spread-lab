@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from moex_spread_lab.accounting.costs import COST_COMPONENTS, COST_SCHEMA
+from moex_spread_lab.core.margin import contracts_margin
 from moex_spread_lab.core.w0 import W0Error, read_hashed_json
 from moex_spread_lab.core.w0 import load_contracts as _load_w0_contracts
 
@@ -150,7 +151,9 @@ def build_sim_context(series: dict[str, Any], params: Any) -> SimContext:
         raise AnalyticsError("fewer than two pair timestamps with benchmark marks")
     near_contract = series["contracts"][series["near"]]
     far_contract = series["contracts"][series["far"]]
-    margin_per_pair = float(near_contract["initial_margin"]) + float(far_contract["initial_margin"])
+    margin_per_pair = contracts_margin(
+        near_contract, far_contract, rows[0]["near_close"], rows[0]["far_close"]
+    )
     if not params.sizing_intents and margin_per_pair * params.quantity > params.initial_capital:
         raise AnalyticsError(
             f"ГО для выбранного размера ({margin_per_pair * params.quantity:.2f} ₽) превышает "

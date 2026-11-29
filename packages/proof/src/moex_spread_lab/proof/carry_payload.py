@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from moex_spread_lab.core.contracts import plugin_trust_tier
+from moex_spread_lab.core.margin import pair_margin
 
 from .carry_route import (
     PERPETUAL_OPEN_STATUS,
@@ -113,7 +114,11 @@ def _trade_rows(state: CarryWindowState, report: dict[str, Any]) -> list[dict[st
                         or reasons.get((row.get("exit_decision_date") or "", "exit"))
                         or row["status"]
                     ),
-                    margin_pair=state.margin_pair,
+                    margin_pair=pair_margin(
+                        daily_by_date[entry_date]["near_settle"] * state.near_mult,
+                        daily_by_date[entry_date]["far_settle"] * state.far_mult,
+                    )
+                    * int(spec.execution["quantity"]),
                     gross_rub=float(row["gross_pnl"]),
                     costs_rub=float(row["transaction_costs"]),
                     net_rub=float(row["net_pnl"]),
@@ -165,7 +170,15 @@ def _series_rows(state: CarryWindowState, report: dict[str, Any]) -> list[dict[s
                 "funding_source": "MOEX ISS SWAPRATE; EOD settlement history",
                 **(marks[row["date"]].series_fields(book_marks) if row["date"] in marks else {}),
                 "signal_z": None,
-                "margin_rub": round(state.margin_pair, 2) if position else 0.0,
+                "margin_rub": round(
+                    pair_margin(
+                        row["near_settle"] * state.near_mult, row["far_settle"] * state.far_mult
+                    )
+                    * quantity,
+                    2,
+                )
+                if position
+                else 0.0,
             }
         )
     return rows

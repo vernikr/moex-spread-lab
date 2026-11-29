@@ -288,6 +288,8 @@ def sizing_unit(
         {
             "date": row["date"],
             "benchmark_mark_date": row.get("benchmark_mark_date"),
+            "near": row["near_close"],
+            "far": row["far_close"],
             "spread": row["spread_value"],
             "volume_eligible": positive_pair_volume(row),
             "funding_rub": journal.get(row["date"], {}).get("funding_rub"),

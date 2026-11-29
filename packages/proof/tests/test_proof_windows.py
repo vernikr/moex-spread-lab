@@ -302,7 +302,7 @@ def test_accepted_trade_count_does_not_count_unfunded_intents(service):
     data = json.loads(path.read_text())
     for contract in data["instruments"]:
         if contract["secid"] in ("CNYRUBF", "CRZ6"):
-            contract["initial_margin"] = 16000
+            contract["tick_value"] = 100
     path.write_text(json.dumps(data))
     row = window_summaries(service, {"requests": [PAIR]})["rows"][0]
     assert row["trades"] == 0

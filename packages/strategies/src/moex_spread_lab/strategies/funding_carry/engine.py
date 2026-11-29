@@ -489,6 +489,7 @@ def build_carry_strategy(
         initial_capital=cfg.capital,
         observed_daily_pnl=[float(r["daily_gross_carry_pnl"]) for r in rows[1:]],
         quantity=cfg.qty,
+        reference_prices=(rows[0]["near_settle"], rows[0]["far_settle"]),
     )
     return build_carry_report(
         sim,

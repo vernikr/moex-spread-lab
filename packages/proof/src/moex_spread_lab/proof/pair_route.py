@@ -278,12 +278,12 @@ def prepare_pair(
             far,
             quantity=quantity,
             initial_capital=settings.initial_capital_rub,
+            reference_prices=reference_prices,
         )
         if not settings.allow_failed_capital and not risk["summary"]["all_scenarios_passed"]:
             raise W0Error("пара не проходит стресс-экран рабочего капитала")
         return risk
 
-    risk_for(execution_settings(selection)["quantity"])
     instruments = load_instruments(inputs.contracts)
     terms = {secid: instruments.get(secid, {}) for secid in (near, far)}
     dates, prices = benchmark_marks(inputs.benchmark)
@@ -295,6 +295,13 @@ def prepare_pair(
         if price_strategy
         else service._funding_inputs(inputs, pair, funding, settings.validation_percent)
     )
+    first = prepared[0]["rows"][0]
+    reference_prices = (
+        (first["near_close"], first["far_close"])
+        if price_strategy
+        else (first["near_settle"], first["far_settle"])
+    )
+    risk_for(execution_settings(selection)["quantity"])
     # Reuse immutable input hashes throughout this request's Optuna trials.
     source_hashes = {
         "benchmark_sha256": sha256_bytes(inputs.benchmark),

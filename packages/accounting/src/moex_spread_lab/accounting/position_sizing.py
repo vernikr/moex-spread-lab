@@ -6,6 +6,7 @@ from copy import deepcopy
 from typing import Any, cast
 
 from moex_spread_lab.core._fastcore_loader import load_fastcore
+from moex_spread_lab.core.margin import margin_metadata
 from moex_spread_lab.core.w0 import W0Error, run_id
 
 from .account_risk import DEFAULT_STRESS_VM_BUFFER, DEFAULT_UNCERTAINTY_BUFFER
@@ -20,7 +21,7 @@ from .sizing_fast import (
 )
 
 AUTO_SIZING = "max_affordable"
-SIZING_POLICY = "max-affordable.v1"
+SIZING_POLICY = "max-affordable.v2"
 
 
 def automatic(request: dict[str, Any]) -> bool:
@@ -267,6 +268,7 @@ class _Replay:
             selection["parameters"] = {k: v for k, v in parameters.items() if k in editable}
         proof["skipped_entries"] = self.rejected
         proof["sizing"].update(
+            **margin_metadata(),
             policy=SIZING_POLICY,
             mode=AUTO_SIZING,
             entry_capital_ceiling_rub=initial,

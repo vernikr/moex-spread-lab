@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from moex_spread_lab.core.margin import leg_notional, margin_metadata, pair_margin
 from moex_spread_lab.core.w0 import W0Error, load_contracts
 
 ACCOUNT_RISK_SCHEMA = "vtb-account-risk.v1"
@@ -82,6 +83,7 @@ def assess_vtb_pair(  # noqa: PLR0913  # public keyword-only stress screen API p
     key_rate: float = DEFAULT_KEY_RATE,
     observed_daily_pnl: Iterable[float] | None = None,
     quantity: int = 1,
+    reference_prices: tuple[float, float] | None = None,
 ) -> dict[str, Any]:
     """Fail-closed working VTB capital screen; never credits LQDT as strategy cash."""
     capital = _finite(initial_capital, "initial capital")
@@ -94,23 +96,27 @@ def assess_vtb_pair(  # noqa: PLR0913  # public keyword-only stress screen API p
         raise AccountRiskError("quantity must be a positive integer")
 
     contracts, contracts_hash = load_contracts(contracts_path, near, far)
-    near_margin = _finite(contracts[near]["initial_margin"], "near margin") * quantity
-    far_margin = _finite(contracts[far]["initial_margin"], "far margin") * quantity
-    pair_margin = near_margin + far_margin
+    near_price, far_price = reference_prices or (
+        contracts[near]["settlement"],
+        contracts[far]["settlement"],
+    )
+    near_margin = pair_margin(leg_notional(contracts[near], near_price, quantity), 0)
+    far_margin = pair_margin(0, leg_notional(contracts[far], far_price, quantity))
+    pair_requirement = max(near_margin, far_margin)
     one_leg_margin = max(near_margin, far_margin)
     observed_worst_loss = _observed_loss(observed_daily_pnl) * quantity
     effective_vm_buffer = max(vm_buffer * quantity, observed_worst_loss)
 
     scenarios: list[dict[str, Any]] = []
     for scenario_id, margin, description in (
-        ("current_snapshot_no_offset", pair_margin, "current ISS margin sum; no offset credit"),
+        ("constant_10pct_larger_leg", pair_requirement, "temporary 10% of larger RUB leg notional"),
         (
             "single_leg_failure",
             one_leg_margin,
             "larger individual leg margin before the second leg",
         ),
-        ("two_times_margin_shock", pair_margin * 2.0, "2x pair margin shock"),
-        ("three_times_margin_shock", pair_margin * 3.0, "3x pair margin shock"),
+        ("two_times_margin_shock", pair_requirement * 2.0, "2x pair margin shock"),
+        ("three_times_margin_shock", pair_requirement * 3.0, "3x pair margin shock"),
     ):
         total_required = margin + effective_vm_buffer + uncertainty
         scenarios.append(
@@ -141,11 +147,12 @@ def assess_vtb_pair(  # noqa: PLR0913  # public keyword-only stress screen API p
             "near": near,
             "far": far,
             "quantity_per_leg": int(quantity),
+            **margin_metadata(),
             "near_initial_margin_rub": _round(near_margin),
             "far_initial_margin_rub": _round(far_margin),
-            "pair_margin_no_offset_rub": _round(pair_margin),
+            "pair_margin_no_offset_rub": _round(pair_requirement),
             "largest_single_leg_margin_rub": _round(one_leg_margin),
-            "source_vintage": "current_iss_snapshot",
+            "source_vintage": "temporary_notional_assumption",
         },
         "stress_inputs": {
             "initial_capital_rub": _round(capital),
@@ -159,10 +166,10 @@ def assess_vtb_pair(  # noqa: PLR0913  # public keyword-only stress screen API p
         "ebs_undercovered_margin_sensitivity": {
             "formula": "max(ГО - RubCash, 0) * (key_rate + 2%) * days / 365",
             "one_day_zero_rub_cash_charge_rub": _round(
-                ebs_undercovered_margin_charge(pair_margin, 0.0, key_rate=rate)
+                ebs_undercovered_margin_charge(pair_requirement, 0.0, key_rate=rate)
             ),
             "one_day_full_initial_capital_cash_charge_rub": _round(
-                ebs_undercovered_margin_charge(pair_margin, capital, key_rate=rate)
+                ebs_undercovered_margin_charge(pair_requirement, capital, key_rate=rate)
             ),
             "charge_status": "sensitivity_not_historical_account_charge",
         },

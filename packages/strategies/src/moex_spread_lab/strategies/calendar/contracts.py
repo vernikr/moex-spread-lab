@@ -11,6 +11,7 @@ from moex_spread_lab.accounting.account_risk import (
     DEFAULT_STRESS_VM_BUFFER,
     DEFAULT_UNCERTAINTY_BUFFER,
 )
+from moex_spread_lab.core.margin import MARGIN_RATE
 from moex_spread_lab.core.settings import INITIAL_CAPITAL, MIN_DAILY_VOLUME
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.data.universe.assets import (
@@ -99,17 +100,14 @@ def terms(contracts_path: Path, assets: tuple[str, ...]) -> dict[str, dict[str, 
         if not live:
             continue
         row = live[0]
-        if not all(
-            is_pos_num(row.get(k))
-            for k in ("tick_value", "tick_size", "initial_margin", "settlement")
-        ):
+        if not all(is_pos_num(row.get(k)) for k in ("tick_value", "tick_size")):
             continue
         mult = float(row["tick_value"]) / float(row["tick_size"])
         terms[asset] = {
             "mult": mult,
             "tick_value": row["tick_value"],
             "tick_size": row["tick_size"],
-            "margin_rate": float(row["initial_margin"]) / (float(row["settlement"]) * mult),
+            "margin_rate": MARGIN_RATE,
             "reference_contract": row["secid"],
         }
     return terms

@@ -85,6 +85,7 @@ def build_pair_root(root: Path) -> list[date]:
                         "tick_size": 0.001,
                         "tick_value": 1,
                         "initial_margin": 1000,
+                        "settlement": 13.0,
                         "source_vintage": "current_snapshot",
                     }
                     for secid in ("CNYRUBF", "CRZ6")

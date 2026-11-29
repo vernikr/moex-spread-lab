@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from moex_spread_lab.accounting.costs import tariff_profile
+from moex_spread_lab.core.margin import pair_margin
 from moex_spread_lab.core.settings import INITIAL_CAPITAL, MIN_DAILY_VOLUME
 
 from ..calendar_eval import evaluate_variants, read_benchmark, row_dict
@@ -76,7 +77,7 @@ def _build_daily_window_row(
             implied_ruonia_deviation_pp(m, b, n, s, convergence_supported=t),
             (r - date.fromisoformat(d)).days,
             n > 0,
-            float(terms["margin_rate"]) * (b + k),
+            pair_margin(b, k),
             float(f["VOLUME"] or 0),
             a,
             g,

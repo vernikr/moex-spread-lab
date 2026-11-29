@@ -17,8 +17,8 @@ from moex_spread_lab.core.w0 import W0Error
 
 type Row = Mapping[str, Any]
 type Trade = Mapping[str, Any]
-type Acct = tuple[float, float, Callable[[str], float], float]
-type AccountTerms = tuple[float, float, Mapping[str, float]]
+type Acct = tuple[float, Mapping[str, float], Callable[[str], float], float]
+type AccountTerms = tuple[float, float | Mapping[str, float], Mapping[str, float]]
 type SideCostSpec = float | Callable[[Row], float]
 
 
@@ -148,14 +148,24 @@ def _account_config(
     initial_capital: object, margin_per_pair: object, benchmark: object, rows: list[Row]
 ) -> Acct:
     capital = cast(float, initial_capital)
-    margin = cast(float, margin_per_pair)
+    margins = cast(
+        dict[str, float],
+        (
+            dict(cast(Mapping[str, float], margin_per_pair))
+            if isinstance(margin_per_pair, Mapping)
+            else dict.fromkeys((r["date"] for r in rows), margin_per_pair)
+        ),
+    )
     if (
         type(initial_capital) not in (int, float)
         or not math.isfinite(capital)
         or capital <= 0
-        or type(margin_per_pair) not in (int, float)
-        or not math.isfinite(margin)
-        or margin <= 0
+        or any(
+            type(margins.get(r["date"])) not in (int, float)
+            or not math.isfinite(margins[r["date"]])
+            or margins[r["date"]] <= 0
+            for r in rows
+        )
         or not isinstance(benchmark, Mapping)
         or not benchmark
     ):
@@ -175,15 +185,15 @@ def _account_config(
         return marks[days[index]]
 
     start = mark(rows[0]["date"])
-    return capital, margin, mark, start
+    return capital, margins, mark, start
 
 
 def _apply_account(daily: list[dict[str, Any]], quantity: int, account: Acct) -> None:
-    capital, margin, mark, start = account
+    capital, margins, mark, start = account
     overlay = lqdt_overlay_values(
         capital,
         [r["cumulative_gross_pnl"] - r["cumulative_transaction_costs"] for r in daily],
-        [margin * quantity if r["position"] else 0.0 for r in daily],
+        [margins[r["date"]] * quantity if r["position"] else 0.0 for r in daily],
         [mark(r["date"]) for r in daily],
     )
     peak = 0.0

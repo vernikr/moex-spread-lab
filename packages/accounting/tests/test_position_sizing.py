@@ -79,8 +79,8 @@ def unit_proof(near=(50000, 49000, 49000, 49200), entries=((0, 1), (2, 3)), *, m
         s: {
             "secid": s,
             "tick_size": 1.0,
-            "tick_value": 1.0,
-            "initial_margin": margin / 2,
+            "tick_value": margin / 5000,
+            "initial_margin": None,
             "tariff_group": "stock",
         }
         for s in ("SRZ6", "GZZ6")
@@ -168,19 +168,25 @@ class FundedSizingTests(unittest.TestCase):
         )
 
     def test_scan_column_cache_is_not_reused_for_a_different_series(self):
-        from types import SimpleNamespace
-
-        from moex_spread_lab.accounting.sizing_fast import _get_or_build_scan_columns
+        from moex_spread_lab.accounting.sizing_fast import Terms, _get_or_build_scan_columns
 
         dates = ["2026-01-01", "2026-01-02"]
         rows_a = [
-            {"date": d, "spread": float(i), "volume_eligible": True} for i, d in enumerate(dates)
-        ]
-        rows_b = [
-            {"date": d, "spread": float(i) * 10.0, "volume_eligible": True}
+            {"date": d, "near": 1000, "far": 1000, "spread": float(i), "volume_eligible": True}
             for i, d in enumerate(dates)
         ]
-        terms = SimpleNamespace(native=False, margin=100.0)
+        rows_b = [
+            {
+                "date": d,
+                "near": 1000,
+                "far": 1000,
+                "spread": float(i) * 10.0,
+                "volume_eligible": True,
+            }
+            for i, d in enumerate(dates)
+        ]
+        unit, _, contracts = unit_proof()
+        terms = Terms(unit, contracts, ResearchSettings())
         marks = dict.fromkeys(dates, 1.0)
         cache: dict = {}
         first = _get_or_build_scan_columns(rows_a, terms, marks, cache, "cut")
@@ -372,8 +378,9 @@ class FundedSizingTests(unittest.TestCase):
         unit["trades"][0]["exit"].update(near_price=200000, far_price=200000)
         unit["trades"][1]["entry"].update(near_price=200000, far_price=200000)
         p = replay(unit, marks)
-        self.assertEqual([t["quantity"] for t in p["trades"]], [18, 3])
-        self.assertEqual([t["sizing"]["margin_per_pair_rub"] for t in p["trades"]], [1500, 6000])
+        self.assertEqual([t["quantity"] for t in p["trades"]], [1])
+        self.assertEqual([t["sizing"]["margin_per_pair_rub"] for t in p["trades"]], [15000])
+        self.assertEqual(len(p["skipped_entries"]), 1)
         self.assert_reconciles(p)
 
     def test_native_next_open_exit_never_uses_that_days_later_fx_fixing(self):

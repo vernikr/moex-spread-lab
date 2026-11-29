@@ -97,6 +97,8 @@ def test_sizing_scales_funding_only_on_accepted_exposure(terminal):
 
 def test_rejected_intent_does_not_generate_funding():
     unit, contracts, window = setup(margin=31000)
+    for contract in contracts.values():
+        contract["tick_value"] *= 10
     unit["series"] = attach_daily_unit_funding(
         unit["series"], unit["trades"], window, near_lot_size=10
     )["series"]

@@ -8,6 +8,7 @@ from typing import Any
 
 from moex_spread_lab.accounting.costs import lqdt_overlay_values, side_cost
 from moex_spread_lab.core.contracts import EntryBandPoint
+from moex_spread_lab.core.margin import contracts_margin, margin_metadata
 
 from ..base import population_rolling_stats
 from .fast_scan import (
@@ -409,8 +410,16 @@ def assemble_baseline_report(
             params.initial_capital,
             [row["strategy_value"] - params.initial_capital for row in state.daily],
             [
-                ctx.margin_per_pair * params.quantity if row["position"] else 0.0
-                for row in state.daily
+                contracts_margin(
+                    ctx.near_contract,
+                    ctx.far_contract,
+                    prices["near_close"],
+                    prices["far_close"],
+                    params.quantity,
+                )
+                if row["position"]
+                else 0.0
+                for row, prices in zip(state.daily, rows, strict=True)
             ],
             [float(row["benchmark_price"]) for row in rows],
         )
@@ -453,6 +462,7 @@ def assemble_baseline_report(
             "accounting": "free_cash_in_lqdt_margin_cash_idle"
             if params.cash_in_lqdt
             else "idle_cash_no_yield",
+            **margin_metadata(),
             "margin_per_pair": _round(ctx.margin_per_pair),
             "margin_gate": "deferred_to_funded_sizing" if params.sizing_intents else "passed",
         },

@@ -128,7 +128,12 @@ def _run_mean_reversion_branch(req: _BranchReq) -> StrategyRunOutcome:
         }
     qty = int(req.execution["quantity"])
     risk = assess_vtb_pair(
-        req.inputs.contracts, near, far, initial_capital=req.initial_capital, quantity=qty
+        req.inputs.contracts,
+        near,
+        far,
+        initial_capital=req.initial_capital,
+        quantity=qty,
+        reference_prices=(series["rows"][0]["near_close"], series["rows"][0]["far_close"]),
     )
     if not risk["summary"]["all_scenarios_passed"]:
         raise ScreenerError("пара не проходит стресс-экран рабочего капитала")
@@ -208,7 +213,12 @@ def _run_funding_only_branch(req: _BranchReq) -> StrategyRunOutcome:
         slippage_ticks=float(req.execution["slippage_ticks"]),
     )
     risk = assess_vtb_pair(
-        req.inputs.contracts, near, far, initial_capital=req.initial_capital, quantity=qty
+        req.inputs.contracts,
+        near,
+        far,
+        initial_capital=req.initial_capital,
+        quantity=qty,
+        reference_prices=(study["rows"][0]["near_settle"], study["rows"][0]["far_settle"]),
     )
     if not risk["summary"]["all_scenarios_passed"]:
         raise ScreenerError("пара не проходит стресс-экран рабочего капитала")

@@ -227,14 +227,14 @@ def test_build_result_branches_preserve_deterministic_run_ids(tmp_path: Path) ->
         },
         validation_share=20.0,
     )
-    assert carry_cny["run_id"] == "63d79585f8498670"  # re-recorded for #258: causal row carry fees
+    assert carry_cny["run_id"] == "6afd4666c3ee2448"  # re-recorded for #258: causal row carry fees
     assert all("Non-CNY" not in note for note in carry_cny["notes"])
 
     carry_gld = build_result(
         inputs,
         {"pair": "GLDRUBF/GLZ6", "strategy": "funding_only", "parameters": {"lookback": 10}},
     )
-    assert carry_gld["run_id"] == "7f7263b0dcbef98e"  # re-recorded for #258: causal row carry fees
+    assert carry_gld["run_id"] == "603ea696f6de625a"  # re-recorded for #258: causal row carry fees
     assert any("Non-CNY funding-rule caps" in note for note in carry_gld["notes"])
 
 
@@ -327,27 +327,35 @@ def test_build_result_through_ignores_post_cutoff_thin_volume_and_funding_gaps(
 
 
 def test_pair_margin_metrics_rejects_bool_nan_inf_and_non_positive_values() -> None:
-    assert _pair_margin_metrics({"initial_margin": True}, {"initial_margin": 1000.0}, 30000.0) == (
+    assert _pair_margin_metrics({"settlement": True}, {"settlement": 1000.0}, 30000.0) == (
+        None,
+        None,
+        None,
+    )
+    assert _pair_margin_metrics({"settlement": float("nan")}, {"settlement": 1000.0}, 30000.0) == (
+        None,
+        None,
+        None,
+    )
+    assert _pair_margin_metrics({"settlement": float("inf")}, {"settlement": 1000.0}, 30000.0) == (
+        None,
+        None,
+        None,
+    )
+    assert _pair_margin_metrics({"settlement": -5000.0}, {"settlement": 1000.0}, 30000.0) == (
+        None,
+        None,
+        None,
+    )
+    assert _pair_margin_metrics({"settlement": 1000.0}, {"settlement": 1000.0}, 0.0) == (
         None,
         None,
         None,
     )
     assert _pair_margin_metrics(
-        {"initial_margin": float("nan")}, {"initial_margin": 1000.0}, 30000.0
-    ) == (None, None, None)
-    assert _pair_margin_metrics(
-        {"initial_margin": float("inf")}, {"initial_margin": 1000.0}, 30000.0
-    ) == (None, None, None)
-    assert _pair_margin_metrics(
-        {"initial_margin": -5000.0}, {"initial_margin": 1000.0}, 30000.0
-    ) == (None, None, None)
-    assert _pair_margin_metrics({"initial_margin": 1000.0}, {"initial_margin": 1000.0}, 0.0) == (
-        None,
-        None,
-        None,
-    )
-    assert _pair_margin_metrics(
-        {"initial_margin": 1000.0}, {"initial_margin": 2000.0}, 30000.0
+        {"settlement": 1000.0, "tick_size": 1.0, "tick_value": 15.0},
+        {"settlement": 2000.0, "tick_size": 1.0, "tick_value": 15.0},
+        30000.0,
     ) == (10.0, 3000.0, True)
 
 

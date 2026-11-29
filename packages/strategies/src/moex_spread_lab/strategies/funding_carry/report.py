@@ -12,6 +12,7 @@ from moex_spread_lab.accounting.costs import (
     side_cost,
     tariff_profile,
 )
+from moex_spread_lab.core.margin import contracts_margin, margin_metadata
 
 from .study import CARRY_SCHEMA, STRATEGY_SCHEMA, CarryStrategyError, _round
 
@@ -123,15 +124,17 @@ def row_side_costs(
 
 
 def _finalize_daily(
-    s: Any, margin_leg_sum: float, mark_fn: Callable[[str], dict[str, Any]]
+    s: Any, margins: list[float], mark_fn: Callable[[str], dict[str, Any]]
 ) -> LqdtOverlay | None:
     overlay = None
     if s.cfg.cash_in_lqdt:
-        margin = margin_leg_sum * s.cfg.qty
         overlay = lqdt_overlay_values(
             s.cfg.capital,
             [r["cumulative_gross_pnl"] - r["cumulative_transaction_costs"] for r in s.daily],
-            [margin if r["position"] else 0.0 for r in s.daily],
+            [
+                margin * s.cfg.qty if r["position"] else 0.0
+                for margin, r in zip(margins, s.daily, strict=True)
+            ],
             [float(mark_fn(r["date"])["price"]) for r in s.daily],
         )
         for r, val in zip(s.daily, overlay.values, strict=True):
@@ -151,8 +154,11 @@ def build_carry_report(
     near, far, far_exp, assign_status, contracts, contracts_hash, contracts_path = leg_info
     bench_path, bench_hash, mark_fn, cost_prof, risk = run_info
     cfg, w_obs = s.cfg, s.cfg.warmup
-    margin_sum = float(contracts[near]["initial_margin"]) + float(contracts[far]["initial_margin"])
-    overlay = _finalize_daily(s, margin_sum, mark_fn)
+    margins = [
+        contracts_margin(contracts[near], contracts[far], r["near_settle"], r["far_settle"])
+        for r in s.daily
+    ]
+    overlay = _finalize_daily(s, margins, mark_fn)
     is_basis, last = cfg.variant == "basis_median", s.daily[-1]
     pos_f = f"mean_previous_{w_obs}_daily_funding_received > 0"
     return {
@@ -165,6 +171,7 @@ def build_carry_report(
         "rule_id": "H2-S1" if is_basis else "H3-F1",
         "hypothesis": "funding_filtered_basis_reversion" if is_basis else "funding_only_carry",
         "parameters": {
+            **margin_metadata(),
             "warmup_observations": w_obs,
             "trailing_funding_condition": pos_f,
             "entry_condition": f"current_basis <= median_previous_{w_obs}_basis"

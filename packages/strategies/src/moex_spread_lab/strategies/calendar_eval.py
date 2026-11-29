@@ -16,6 +16,7 @@ from moex_spread_lab.core.contracts import (
     StrategyIntentRun,
     WindowSnapshot,
 )
+from moex_spread_lab.core.margin import pair_margin
 from moex_spread_lab.core.universe import CALENDAR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error
 
@@ -296,7 +297,7 @@ def _account_single_trade(
     q = _benchmark_price_at(benchmark, dates, a)
     r = _benchmark_price_at(benchmark, dates, b)
     unit_margin = (
-        margin_rate * (near_ent + far_ent) * ent_pt
+        pair_margin(near_ent * ent_pt, far_ent * ent_pt)
         if margin_rate is not None
         else float(a["margin"])
     )

@@ -16,6 +16,7 @@ NEAR_CONTRACT: dict[str, Any] = {
     "tick_size": 0.001,
     "tick_value": 1,
     "initial_margin": 900,
+    "settlement": 19.0,
     "source_vintage": "current_snapshot",
 }
 FAR_CONTRACT: dict[str, Any] = {

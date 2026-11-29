@@ -5,6 +5,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
+from moex_spread_lab.core.margin import pair_margin
+
 from ..calendar_eval import row_dict
 from ..calendar_ruonia.engine import implied_ruonia_deviation_pp, window_dividend_rub
 from .contracts import ASSETS, MIN_H1_CALENDAR_OBSERVATIONS, spread_id
@@ -187,7 +189,7 @@ def _build_single_h1_row(st: _H1BuildState, stamp: str) -> dict[str, Any] | None
             s,
             st.dte_cache.setdefault(s_day, (st.expiry_date - date.fromisoformat(s_day)).days),
             st.dividend > 0,
-            float(st.terms["margin_rate"]) * (d + g),
+            pair_margin(d, g),
             a,
             b,
             c,

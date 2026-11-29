@@ -10,6 +10,7 @@ from typing import Any
 
 from moex_spread_lab.accounting.costs import cost_totals as _cost_totals
 from moex_spread_lab.accounting.costs import lqdt_overlay_values, side_cost, tariff_profile
+from moex_spread_lab.core.margin import contracts_margin, pair_margin
 from moex_spread_lab.core.w0 import W0Error, run_id
 from moex_spread_lab.strategies import attach_entry_levels
 
@@ -61,7 +62,7 @@ def _trade_rows(
     raw_totals: list[tuple[float, float, float]],
 ) -> list[dict[str, Any]]:
     """Trade rows: gross includes funding, costs come from the recomputed fill blocks."""
-    near_mult, far_mult, quantity, margin, benchmark = scaling
+    near_mult, far_mult, quantity, _margin, benchmark = scaling
     trades: list[dict[str, Any]] = []
     for number, (intent, events) in enumerate(zip(unit["trades"], blocks, strict=True), 1):
         entry, exit_ = intent["entry"], intent["exit"]
@@ -94,7 +95,10 @@ def _trade_rows(
                     entry=events["entry"],
                     exit=events["exit"],
                     exit_reason=intent["exit_reason"],
-                    margin_pair=margin,
+                    margin_pair=pair_margin(
+                        entry["near_price"] * near_mult * quantity,
+                        entry["far_price"] * far_mult * quantity,
+                    ),
                     gross_rub=gross,
                     costs_rub=cost,
                     net_rub=gross - cost,
@@ -152,7 +156,7 @@ def _account_curve(
     """LQDT-aware excess drawdown over the replay of the same trades at sub-kopeck
     precision: the rounded ledger must not be used to calculate risk drawdown.
     """
-    mults, margin, quantity, marks = curve
+    mults, _margin, quantity, marks = curve
     entries = {trade["entry"]["date"]: trade for trade in trades}
     exits = {trade["exit"]["date"]: trade for trade in trades}
     funding_by_date = {row["date"]: float(row["funding_rub"] or 0.0) for row in unit["series"]}
@@ -177,9 +181,7 @@ def _account_curve(
             fee += sum(enter["costs"].values())
         cumulative += change - fee + funding_by_date[day] * quantity
         precise_pnl.append(round(capital + cumulative, 8) - capital)
-    overlay = lqdt_overlay_values(
-        capital, precise_pnl, [margin if row["position"] else 0.0 for row in ledger], marks
-    )
+    overlay = lqdt_overlay_values(capital, precise_pnl, [row["margin_rub"] for row in rows], marks)
     return _excess_drawdown(overlay.values, marks, capital)
 
 
@@ -249,7 +251,9 @@ def fixed_pair_accounting(
     near, far = pair["near"], pair["far"]
     contracts = [series["contracts"][near], series["contracts"][far]]
     near_mult, far_mult = point_value(contracts[0]), point_value(contracts[1])
-    margin = sum(float(contract["initial_margin"]) for contract in contracts) * quantity
+    margin = contracts_margin(
+        contracts[0], contracts[1], template_rows[0]["near"], template_rows[0]["far"], quantity
+    )
     rows = _scaled_series(unit, template_rows, quantity, builtin=builtin)
     blocks = _trade_blocks(
         unit, {r["date"]: r for r in rows}, contracts, (quantity, slippage, far_mult)
@@ -266,7 +270,13 @@ def fixed_pair_accounting(
     )
     ledger = price_ledger(rows, trades, near_mult, far_mult, quantity)
     for row, entry in zip(rows, ledger, strict=True):
-        row["margin_rub"] = round(margin, 2) if entry["position"] else 0.0
+        row["margin_rub"] = (
+            round(
+                contracts_margin(contracts[0], contracts[1], row["near"], row["far"], quantity), 2
+            )
+            if entry["position"]
+            else 0.0
+        )
     marks = [
         mark(benchmark[0], benchmark[1], row.get("benchmark_mark_date") or row["date"])
         for row in rows

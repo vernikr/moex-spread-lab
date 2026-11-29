@@ -45,10 +45,11 @@ BYTE_EXACT_PLATFORM = "Linux"
 # now price next_open tariffs, margins, and exit marks at causal open leg quotes and
 # fill_point instead of same-day EOD closes; verified diff is isolated to SRH3/SRM3
 # window 0 while pair window 1 is unchanged to 9 decimals.
-BYTE_EXACT_RUN_ID = "63d2ea90c684d46a"
-BYTE_EXACT_DIGEST = "210b486eafb753e3db8e81efdaf86dd503891d96978bc6d0a4b20a78e34cd98a"
+# Re-recorded for #392: owner-approved 10% larger-leg margin changes sizing, cash paths and method metadata.
+BYTE_EXACT_RUN_ID = "4fcb3f219685bbdb"
+BYTE_EXACT_DIGEST = "8ed464c045d0019cece5229e4e1abeb12f854381ec7f58b6afebbe9e55aceacc"
 # Platform-independent: floats rounded to 9 decimals, generated ids replaced.
-NUMERIC_DIGEST = "2ad255147e9d977ce22aa0c6ec52381e64025a0862588ae36c2c0bc73808382c"
+NUMERIC_DIGEST = "358c6589a0c88cebf1dd05a059ac9943c3528a88d453cf9db943f710d0168d75"
 ROUND_DIGITS = 9
 
 

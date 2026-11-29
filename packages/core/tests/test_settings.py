@@ -3,6 +3,7 @@ import threading
 import unittest
 import unittest.mock
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -145,6 +146,7 @@ class GlobalPeriodTests(unittest.TestCase):
                     "timeframe": "1d",
                     "price_fill": "reference_same_bar",
                     "random_seed": 0,
+                    "margin_method": "constant_10pct_larger_leg",
                 },
             )
             self.assertFalse(settings_path(root).exists())
@@ -192,7 +194,7 @@ class ResearchSettingsBoundaryTests(unittest.TestCase):
         )
         for kwargs in bad:
             with self.subTest(case=kwargs), self.assertRaises(W0Error):
-                ResearchSettings(**kwargs)
+                ResearchSettings(**cast(dict[str, Any], kwargs))
 
     def test_construction_normalizes_to_loader_semantics(self):
         settings = ResearchSettings(validation_percent=10.0, slippage_ticks=2)

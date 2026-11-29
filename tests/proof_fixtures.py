@@ -85,7 +85,9 @@ def screen_failures(root, *, thin_calendar=False):
     doc = json.loads(path.read_text())
     for row in doc["instruments"]:
         if row["secid"] in (("CNYRUBF", "CRZ6") if thin_calendar else ("SRZ6",)):
-            row["initial_margin"] = 6000  # ~12k actual margin fits; 3× margin plus buffers fails.
+            row["tick_value"] *= (
+                9 if thin_calendar else 4
+            )  # Notional GO fits; 3x GO plus buffers fails.
     path.write_text(json.dumps(doc))
 
 

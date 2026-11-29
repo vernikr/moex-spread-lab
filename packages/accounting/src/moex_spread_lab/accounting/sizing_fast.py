@@ -6,6 +6,7 @@ import math
 from array import array
 from typing import Any, cast
 
+from moex_spread_lab.core.margin import contracts_margin, pair_margin
 from moex_spread_lab.core.w0 import W0Error
 
 from .account_risk import DEFAULT_STRESS_VM_BUFFER, DEFAULT_UNCERTAINTY_BUFFER
@@ -119,7 +120,6 @@ class Terms:
         self.legs: list[dict[str, Any]] = []
         self.margin = 0.0
         if self.native:
-            self.rate = positive(contract.get("margin_rate"), "коэффициент ГО")
             self.tick_size = positive(contract.get("tick_size"), "шаг цены")
             self.reference_point = positive(contract.get("point_value_rub"), "стоимость пункта")
             self.group = self._tariff_group(contract)
@@ -129,7 +129,6 @@ class Terms:
                 self.legs = [contracts[instrument[k]] for k in ("near", "far")]
             except KeyError as exc:
                 raise W0Error("Нет параметров обеих ног для расчёта размера.") from exc
-            self.margin = sum(positive(c.get("initial_margin"), "ГО ноги") for c in self.legs)
             for leg in self.legs:
                 positive(leg.get("tick_size"), "шаг цены ноги")
                 positive(leg.get("tick_value"), "стоимость шага ноги")
@@ -165,10 +164,10 @@ class Terms:
                 "tariff_group": self.group,
             }
             legs = [({**common, "secid": "near"}, near), ({**common, "secid": "far"}, far)]
-            margin = self.rate * (near + far) * point
+            margin = pair_margin(near * point, far * point)
         else:
             legs = list(zip(self.legs, (near, far), strict=True))
-            margin = self.margin
+            margin = contracts_margin(self.legs[0], self.legs[1], near, far)
         return margin, side_cost(
             self.profile,
             legs,
@@ -178,14 +177,21 @@ class Terms:
         )
 
     def posted_margin(self, index: int, quantity: int) -> float:
+        row = self.rows[index]
         if self.native:
-            row = self.rows[index]
-            return self.rate * (row["near"] + row["far"]) * self.point(index) * quantity
-        return self.margin * quantity
+            return (
+                pair_margin(row["near"] * self.point(index), row["far"] * self.point(index))
+                * quantity
+            )
+        return contracts_margin(self.legs[0], self.legs[1], row["near"], row["far"]) * quantity
 
 
 def _scan_terms_shape(terms: Terms) -> tuple[Any, ...]:
-    return (terms.native, terms.margin, getattr(terms, "rate", 0.0))
+    return (
+        terms.native,
+        terms.settings.margin_method,
+        tuple((c["tick_value"], c["tick_size"]) for c in terms.legs),
+    )
 
 
 def _get_or_build_scan_columns(
@@ -212,7 +218,7 @@ def _get_or_build_scan_columns(
         posted_units = array("d", (terms.posted_margin(i, 1) for i in range(n)))
     else:
         points = array("d", [1.0]) * n
-        posted_units = array("d", [terms.margin]) * n
+        posted_units = array("d", (terms.posted_margin(i, 1) for i in range(n)))
     elig, entry_elig, exit_elig = (
         array("B", (bool(r.get(key, r.get("volume_eligible", True))) for r in rows))
         for key in ("volume_eligible", "entry_eligible", "exit_eligible")

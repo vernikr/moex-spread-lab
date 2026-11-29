@@ -94,6 +94,7 @@ def test_nonfinite_inputs_fail_closed():
 def test_replay_matches_native_cash_flows_on_real_study(tmp_path, quantity, prefix, negative_late):
     from funding_fixtures import PAIR, change, fixture
     from moex_spread_lab.accounting.costs import side_cost, tariff_profile
+    from moex_spread_lab.core.margin import contracts_margin
     from moex_spread_lab.core.w0 import load_contracts
     from moex_spread_lab.proof.service import ProofService
     from moex_spread_lab.strategies.funding_carry.engine import build_carry_strategy
@@ -171,7 +172,15 @@ def test_replay_matches_native_cash_flows_on_real_study(tmp_path, quantity, pref
         far_expiry=contracts[pair["far"]]["expiry"],
         account=(
             30000,
-            contracts[pair["near"]]["initial_margin"] + contracts[pair["far"]]["initial_margin"],
+            {
+                r["date"]: contracts_margin(
+                    contracts[pair["near"]],
+                    contracts[pair["far"]],
+                    r["near_settle"],
+                    r["far_settle"],
+                )
+                for r in study["rows"]
+            },
             prices,
         ),
     )

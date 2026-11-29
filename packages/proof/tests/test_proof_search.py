@@ -510,7 +510,7 @@ def test_daily_hurdle_marks_positions_across_a_split_and_reconciles_at_exit():
 def test_http_home_alias_new_search_rerun_and_local_origin_boundary(pair_service, bad):
     proof = pair_service
     assert read_settings(proof.root) == {
-        k: v for k, v in ResearchSettings().metadata().items() if k != "schema"
+        k: v for k, v in ResearchSettings().metadata().items() if k not in {"schema", "margin_rate"}
     }
     with pytest.raises(W0Error):
         save_settings(proof.root, {"validation_percent": bad})

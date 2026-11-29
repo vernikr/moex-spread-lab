@@ -58,6 +58,8 @@ def _carry_study(dates, *, basis, funding, gross):
             {
                 "date": day,
                 "basis_far_minus_near": basis_value,
+                "near_settle": 19.0,
+                "far_settle": 19.0 + basis_value,
                 "daily_funding_received_short_near": funding_value,
                 "daily_gross_carry_pnl": gross_value,
             }

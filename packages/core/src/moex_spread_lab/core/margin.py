@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from .w0 import W0Error
@@ -50,3 +50,16 @@ def contracts_margin(
     return pair_margin(
         leg_notional(near, near_price, quantity), leg_notional(far, far_price, quantity)
     )
+
+
+def maximum_contracts_margin(
+    near: Mapping[str, Any],
+    far: Mapping[str, Any],
+    price_pairs: Iterable[tuple[float, float]],
+) -> float:
+    """Ex-post window diagnostic only; never an entry-sizing reference."""
+    margins = (contracts_margin(near, far, a, b) for a, b in price_pairs)
+    result = max(margins, default=None)
+    if result is None:
+        raise W0Error("No synchronized valuation marks for window margin")
+    return result

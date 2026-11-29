@@ -33,6 +33,9 @@ def validate_dialog(page):
     for name, value in defaults.items():
         expect(page.locator("#" + name)).to_have_value(value)
     expect(page.locator("#global-fill")).to_have_value("reference_same_bar")
+    expect(page.locator("#global-margin-method")).to_have_value("constant_10pct_larger_leg")
+    expect(page.locator("#global-margin-method option")).to_have_count(1)
+    expect(page.locator("#margin-help")).to_contain_text("Не фактическое ГО ВТБ")
     expect(page.locator('#global-timeframe[role="radiogroup"]')).to_be_visible()
     expect(page.locator('#global-timeframe [role=radio][data-value="1d"]')).to_have_attribute(
         "aria-checked", "true"
@@ -91,17 +94,18 @@ def run_preferences(page, url):
     saved = apply_settings(
         page,
         rerun=False,
-        global_capital=15000,
+        global_capital=12000,
         global_slippage=2.5,
         global_seed=41,
         validation_percent=25,
         global_fill="next_close",
     )
+    assert saved["margin_method"] == "constant_10pct_larger_leg"
     assert {
         k: saved[k]
         for k in ("initial_capital_rub", "slippage_ticks", "random_seed", "validation_percent")
     } == {
-        "initial_capital_rub": 15000,
+        "initial_capital_rub": 12000,
         "slippage_ticks": 2.5,
         "random_seed": 41,
         "validation_percent": 25,
@@ -114,10 +118,10 @@ def run_preferences(page, url):
     page.wait_for_function("() => typeof window.releaseSmokeResponse==='function'")
     release_response(page)
     for tab, before in zip((page, other), sizes, strict=True):
-        capital_ready(tab, 15000)
+        capital_ready(tab, 12000)
         ready(tab, "validation")
         assert tab.evaluate("payload.trades[0].quantity") < before
-        assert tab.evaluate("payload.sizing.initial_capital_rub") == 15000
+        assert tab.evaluate("payload.sizing.initial_capital_rub") == 12000
         assert tab.evaluate("payload.selection.slippage_ticks") == 2.5
         expect(tab.locator("#window-list tr.current [data-gate=capital] span")).to_have_attribute(
             "data-state", "fail"

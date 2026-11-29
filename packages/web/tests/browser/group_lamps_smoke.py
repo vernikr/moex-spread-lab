@@ -151,7 +151,7 @@ def run(page):
                 log.append(request.post_data_json)
 
     page.on("request", record)
-    apply_settings(page, global_fill="next_open")
+    apply_settings(page, global_fill="next_open", allow_failed_capital=False)
     focus_steps(page, profiles, runs, searches)
     stale_profile_steps(page)
     tuning_steps(page, profiles)

@@ -27,6 +27,9 @@
         <span class="settings-label" id="global-timeframe-label">Таймфрейм свечей</span>
         <div class="settings-value"><div id="global-timeframe" class="segmented" role="radiogroup" aria-labelledby="global-timeframe-label" aria-describedby="timeframe-help"></div></div>
         <p id="timeframe-help">Интервал применяется к свечам, pair-proof и графикам. Календарь на 1h использует нативный spread H1, если он доступен; иначе явно помеченный far − near proxy по синхронным H1 ногам. Дневные цены не подставляются.</p>
+        <label for="global-margin-method">Расчёт ГО</label>
+        <div class="settings-value"><select id="global-margin-method" required aria-describedby="margin-help"><option value="constant_10pct_larger_leg">Константа 10%</option></select></div>
+        <p class="help" id="margin-help">Временное допущение: 10% от большего абсолютного рублёвого номинала ног с учётом количества контрактов. Не фактическое ГО ВТБ или биржи; резерв под вариационную маржу считается отдельно.</p>
         <label for="global-fill">Исполнение</label>
         <div class="settings-value"><select id="global-fill" required aria-describedby="fill-help"></select></div>
         <p id="fill-help">Для ценовых стратегий (возврат к среднему и сходимость к RUONIA). Стратегия фондирования всегда использует расчётную цену в тот же день.</p>

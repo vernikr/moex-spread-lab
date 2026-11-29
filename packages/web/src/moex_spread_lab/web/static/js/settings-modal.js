@@ -66,8 +66,10 @@ export function setPreferences(x) {
     timeframe: x.timeframe || '1d',
     price_fill: x.price_fill || 'reference_same_bar',
     random_seed: Number(x.random_seed) || 0,
+    margin_method: x.margin_method || 'constant_10pct_larger_leg',
   };
   setSegmentedTimeframe(state.preferences.timeframe);
+  $('global-margin-method').value = state.preferences.margin_method;
   const fillSel = $('global-fill');
   if (fillSel && [...fillSel.options].some(o => o.value === state.preferences.price_fill)) {
     fillSel.value = state.preferences.price_fill;
@@ -225,6 +227,7 @@ export function bindSettings(runShow) {
         timeframe: state.selectedTimeframe,
         price_fill: fill.value,
         random_seed: seed.valueAsNumber,
+        margin_method: $('global-margin-method').value,
       });
       setPreferences(x);
       dlg.close();

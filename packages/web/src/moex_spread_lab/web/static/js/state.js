@@ -36,6 +36,7 @@ export const state = {
     timeframe: '1d',
     price_fill: 'reference_same_bar',
     random_seed: 0,
+    margin_method: 'constant_10pct_larger_leg',
   },
   settingRevision: 0,
   savingSettings: false,
@@ -148,6 +149,7 @@ export const settingsKey = (x = state.preferences) =>
     x.timeframe,
     x.price_fill,
     x.random_seed,
+    x.margin_method || 'constant_10pct_larger_leg',
   ]);
 
 export const targetKey = t => [t.universe, t.asset || '', t.pair].join('|');

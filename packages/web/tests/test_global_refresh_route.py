@@ -30,6 +30,23 @@ def test_production_http_route_reaches_iss_and_publishes(tmp_path, monkeypatch):
         calls.append(request.full_url)
         if "/candles." not in request.full_url:
             secid = request.full_url.rsplit("/", 1)[-1].split(".")[0]
+            if "/engines/" not in request.full_url:
+                description = {
+                    "SECID": secid,
+                    "LOTSIZE": "1",
+                    "UNIT": "в российских рублях за 1 единицу",
+                    "LSTDELDATE": "2027-01-01",
+                }
+                return IssResponse(
+                    json.dumps(
+                        {
+                            "description": {
+                                "columns": ["name", "value"],
+                                "data": list(description.items()),
+                            }
+                        }
+                    ).encode()
+                )
             fields = ["SECID", "LASTDELDATE", "LOTVOLUME", "MINSTEP", "STEPPRICE", "INITIALMARGIN"]
             return IssResponse(
                 json.dumps(

@@ -82,7 +82,16 @@ def _assert_refresh_outcomes(page):
         "applied": False,
         "message": "Не удалось получить все обязательные данные. Сохранённые данные не изменены",
         "last_successful_check": "2026-11-28T18:00:00Z",
-        "segments": [{"id": "TEST/FAR|1h", "obtained": False, "reason_code": "retryable"}],
+        "segments": [
+            {"id": "TEST/FAR|1h", "obtained": False, "reason_code": "retryable"},
+            {
+                "id": "contract:CRH5",
+                "obtained": True,
+                "reason_code": "current_contract_tick_fallback",
+                "donor_secid": "CRZ6",
+            },
+            {"id": "contract:UNKNOWN", "obtained": False, "reason_code": "contract_terms_missing"},
+        ],
     }
     info = {
         "offline_only": False,
@@ -103,13 +112,20 @@ def _assert_refresh_outcomes(page):
     expect(page.locator("#refresh-all-data")).to_be_enabled()
     expect(page.locator("#refresh-all-data")).to_have_text("Обновить все данные")
     expect(page.locator("#retry-missing-data")).to_be_enabled()
-    expect(page.locator("#retry-missing-data")).to_contain_text("(1)")
+    expect(page.locator("#retry-missing-data")).to_contain_text("(2)")
     expect(page.locator("#refresh-data-resume")).to_contain_text("всего обязательного набора")
     expect(page.locator("#refresh-data-checked")).to_contain_text("Последняя успешная проверка")
     expect(page.locator("#refresh-data-coverage")).to_contain_text("1 из 2")
     page.locator("#refresh-data-report summary").click()
     expect(page.locator("#refresh-data-details")).to_contain_text(
         "Автоматические повторы исчерпаны"
+    )
+    expect(page.locator("#refresh-data-details")).to_contain_text(
+        "Исторический шаг цены не подтверждён"
+    )
+    expect(page.locator("#refresh-data-details")).to_contain_text("CRZ6")
+    expect(page.locator("#refresh-data-details")).to_contain_text(
+        "ГО обязательно рассчитывается выбранным методом"
     )
     _assert_no_filenames(page)
     noop = {"status": "unchanged", "applied": False, "message": "Проверено. Новых данных нет"}

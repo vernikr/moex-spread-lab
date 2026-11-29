@@ -9,7 +9,8 @@ const REASONS = {
   source_refused: 'MOEX отказала в доступе к данным.',
   not_exists: 'Источник не предоставляет необходимую историю.',
   empty_response: 'MOEX вернула пустой ответ. Наличие истории не подтверждено.',
-  contract_terms_missing: 'Отсутствует полная спецификация контракта. Нужны подтверждённые параметры лота, шага цены и ГО; свечей недостаточно.',
+  contract_terms_missing: 'Недостаточно параметров контракта: нужны лот, единица котировки и шаг цены (точный либо из текущего контракта того же семейства и размера). ГО обязательно рассчитывается выбранным методом в настройках; биржевое ГО его не заменяет.',
+  current_contract_tick_fallback: 'Исторический шаг цены не подтверждён: использован шаг текущего контракта того же семейства и размера. Контракт-источник',
   invalid_data: 'Полученные данные не прошли проверку.',
   invalid_window: 'Не удалось определить период загрузки.',
   publication_failed: 'Не удалось безопасно применить полный набор.',
@@ -26,11 +27,12 @@ function renderReport(report) {
   if (!list || !details) return;
   const failed = (report?.segments || []).filter(item => !item.obtained);
   const excluded = [...(report?.excluded_nature || []), ...(report?.excluded_no_data || [])];
-  const rows = [...failed, ...excluded];
+  const warnings = (report?.segments || []).filter(item => item.obtained && item.reason_code);
+  const rows = [...failed, ...excluded, ...warnings];
   if (report?.reason_code) rows.unshift({ id: 'Применение', reason_code: report.reason_code });
   list.replaceChildren(...rows.map(item => {
     const code = item.reason_code || item.reason;
-    return el('li', '', `${item.id}: ${REASONS[code] || 'Требуется проверка данных.'} (${code})`);
+    return el('li', '', `${item.id}: ${REASONS[code] || 'Требуется проверка данных.'}${item.donor_secid ? ': ' + item.donor_secid : ''} (${code})`);
   }));
   details.hidden = rows.length === 0;
   const retry = $('retry-missing-data');

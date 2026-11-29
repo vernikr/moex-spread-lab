@@ -176,7 +176,45 @@ const RESIZABLE_COLUMNS = [
 ];
 const desiredColumnWidths = { selection: 296, norm: 262 };
 const columnWidths = { selection: 296, norm: 262 };
+const SELECTION_SPLIT_MIN = 15;
+const SELECTION_SPLIT_MAX = 85;
+const SELECTION_SPLIT_INITIAL = 50;
+const MIN_PICK_PANEL_HEIGHT = 96;
+let desiredSelectionSplit = SELECTION_SPLIT_INITIAL;
+let selectionSplit = SELECTION_SPLIT_INITIAL;
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+
+function selectionSplitBounds() {
+  const container = $('selection-lists');
+  const handle = $('resize-selection-lists');
+  if (!container) return { min: SELECTION_SPLIT_MIN, max: SELECTION_SPLIT_MAX };
+  const avail = container.clientHeight - (handle ? handle.offsetHeight : 10);
+  if (avail <= MIN_PICK_PANEL_HEIGHT * 2) return { min: 50, max: 50 };
+  const minPct = Math.max(SELECTION_SPLIT_MIN, (MIN_PICK_PANEL_HEIGHT / avail) * 100);
+  const maxPct = Math.min(SELECTION_SPLIT_MAX, 100 - (MIN_PICK_PANEL_HEIGHT / avail) * 100);
+  return { min: minPct, max: Math.max(minPct, maxPct) };
+}
+
+function applySelectionSplit(value, remember = true) {
+  const requested = clamp(Number(value), SELECTION_SPLIT_MIN, SELECTION_SPLIT_MAX);
+  if (remember) desiredSelectionSplit = requested;
+  const { min, max } = selectionSplitBounds();
+  const pct = clamp(requested, min, max);
+  selectionSplit = pct;
+  const container = $('selection-lists');
+  if (container) {
+    container.style.setProperty('--selection-top-fr', pct.toFixed(2));
+    container.style.setProperty('--selection-bottom-fr', (100 - pct).toFixed(2));
+  }
+  const handle = $('resize-selection-lists');
+  if (handle) {
+    const rounded = Math.round(pct);
+    handle.setAttribute('aria-valuemin', String(Math.round(min)));
+    handle.setAttribute('aria-valuemax', String(Math.round(max)));
+    handle.setAttribute('aria-valuenow', String(rounded));
+    handle.setAttribute('aria-valuetext', `${rounded}% верхний список`);
+  }
+}
 
 function applyColumnWidth(name, value, remember = true) {
   const col = RESIZABLE_COLUMNS.find(x => x.key === name);
@@ -200,11 +238,15 @@ function applyColumnWidth(name, value, remember = true) {
 function applyResponsiveWidths() {
   applyColumnWidth('norm', desiredColumnWidths.norm, false);
   applyColumnWidth('selection', desiredColumnWidths.selection, false);
+  applySelectionSplit(desiredSelectionSplit, false);
 }
 
 function persistColumnWidths() {
   try {
-    localStorage.setItem(COLUMN_LAYOUT_KEY, JSON.stringify(desiredColumnWidths));
+    localStorage.setItem(
+      COLUMN_LAYOUT_KEY,
+      JSON.stringify({ ...desiredColumnWidths, selectionSplit: Math.round(desiredSelectionSplit * 10) / 10 }),
+    );
   } catch (_) {}
 }
 
@@ -221,6 +263,12 @@ export function initColumnResizers() {
       col.max,
     );
   }
+  const savedSplit = Number(saved.selectionSplit);
+  selectionSplit = desiredSelectionSplit = clamp(
+    Number.isFinite(savedSplit) && saved.selectionSplit != null ? savedSplit : SELECTION_SPLIT_INITIAL,
+    SELECTION_SPLIT_MIN,
+    SELECTION_SPLIT_MAX,
+  );
   applyResponsiveWidths();
   for (const col of RESIZABLE_COLUMNS) {
     const handle = $(col.handleId);
@@ -265,6 +313,64 @@ export function initColumnResizers() {
       if (next == null) return;
       event.preventDefault();
       applyColumnWidth(col.key, next);
+      persistColumnWidths();
+    });
+  }
+  const rowHandle = $('resize-selection-lists');
+  if (rowHandle) {
+    rowHandle.addEventListener('pointerdown', event => {
+      if (event.button !== 0) return;
+      const container = $('selection-lists');
+      const topPanel = container?.firstElementChild;
+      if (!container || !topPanel) return;
+      event.preventDefault();
+      const { pointerId, clientY: startY } = event;
+      const avail = container.clientHeight - rowHandle.offsetHeight;
+      if (avail <= 0) return;
+      const startTopHeight = topPanel.getBoundingClientRect().height;
+      rowHandle.classList.add('active');
+      document.body.classList.add('is-resizing-row');
+      try {
+        rowHandle.setPointerCapture(pointerId);
+      } catch (_) {}
+      const move = e => {
+        if (e.pointerId !== pointerId) return;
+        const pct = ((startTopHeight + e.clientY - startY) / avail) * 100;
+        applySelectionSplit(pct);
+      };
+      const finish = e => {
+        if (e.pointerId !== pointerId) return;
+        if (e.type === 'pointerup') move(e);
+        for (const t of ['pointermove', 'pointerup', 'pointercancel']) {
+          rowHandle.removeEventListener(t, t === 'pointermove' ? move : finish);
+        }
+        rowHandle.classList.remove('active');
+        document.body.classList.remove('is-resizing-row');
+        persistColumnWidths();
+        try {
+          if (rowHandle.hasPointerCapture(pointerId)) rowHandle.releasePointerCapture(pointerId);
+        } catch (_) {}
+      };
+      rowHandle.addEventListener('pointermove', move);
+      rowHandle.addEventListener('pointerup', finish);
+      rowHandle.addEventListener('pointercancel', finish);
+    });
+    rowHandle.addEventListener('dblclick', () => {
+      applySelectionSplit(SELECTION_SPLIT_INITIAL);
+      persistColumnWidths();
+    });
+    rowHandle.addEventListener('keydown', event => {
+      const next =
+        event.key === 'ArrowUp' || event.key === 'ArrowDown'
+          ? selectionSplit + (event.key === 'ArrowDown' ? 1 : -1) * (event.shiftKey ? 10 : 2)
+          : event.key === 'Home'
+            ? SELECTION_SPLIT_MIN
+            : event.key === 'End'
+              ? SELECTION_SPLIT_MAX
+              : null;
+      if (next == null) return;
+      event.preventDefault();
+      applySelectionSplit(next);
       persistColumnWidths();
     });
   }

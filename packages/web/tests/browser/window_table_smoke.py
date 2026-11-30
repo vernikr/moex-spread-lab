@@ -185,6 +185,10 @@ def funding_fixture(root):
     from funding_fixtures import change, fixture, weekend
 
     days = fixture(root)
+    # HTTP catalogs require a published RUONIA snapshot, even for this pair-only fixture.
+    ruonia = root / "data/benchmark-cache/CBR_RUONIA.json"
+    ruonia.parent.mkdir(parents=True, exist_ok=True)
+    ruonia.write_text(json.dumps({"rows": [{"date": str(days[0]), "rate": 15.0}]}))
     weekend(root)
     change(
         root,

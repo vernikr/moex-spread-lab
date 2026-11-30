@@ -66,6 +66,11 @@ def clear_strategy_registry_cache() -> None:
     clear_discovery_cache()
 
 
+def cached_strategy_registry() -> StrategyRegistry | None:
+    """Return the currently cached process-wide registry without triggering discovery."""
+    return _registry
+
+
 def get_strategy_registry(*, refresh: bool = False) -> StrategyRegistry:
     """Return the process-wide registry, discovering it on first use."""
     global _registry

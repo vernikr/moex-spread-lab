@@ -25,6 +25,25 @@ def test_production_http_route_reaches_iss_and_publishes(tmp_path, monkeypatch):
     for pair in universe.PAIRS:
         monkeypatch.setitem(universe.HISTORY_WINDOWS, pair["pair_id"], ("2026-06-01", "2026-06-02"))
     calls = []
+    for name in ("spread-history-cache", "carry-history-cache", "carry-screen-history-cache"):
+        (tmp_path / "data" / name).mkdir(parents=True, exist_ok=True)
+    benchmark = tmp_path / "data/benchmark/lqdt-lineage.json"
+    benchmark.parent.mkdir(parents=True, exist_ok=True)
+    benchmark.write_text(
+        json.dumps(
+            {
+                "schema_version": "lqdt-lineage.v1",
+                "rows": [
+                    {
+                        "date": "2026-01-01",
+                        "price": 1.0,
+                        "source_kind": "observed",
+                        "source_ticker": "LQDT",
+                    }
+                ],
+            }
+        )
+    )
 
     def transport(request, **_kwargs):
         calls.append(request.full_url)

@@ -1,7 +1,7 @@
 """Process-startup SHA-256 digest over calculation packages only.
 
-Covers ``packages/{core,accounting,strategies,proof}/src`` Python and C sources
-(``.py``, ``.c``, ``.h``) while strictly excluding ``web``, ``remote``, ``data``,
+Covers ``packages/{core,data,accounting,strategies,proof}/src`` Python and C sources
+(``.py``, ``.c``, ``.h``) while strictly excluding ``web``, ``remote``,
 ``tests``, ``*.egg-info``, compiled shared libraries, static assets, and runtime
 data directories.
 """
@@ -14,8 +14,8 @@ from pathlib import Path
 
 from .derived_cache import canonical_bytes, sha256_bytes, sha256_file
 
-MATH_CODE_DIGEST_SCHEMA = "msl.math-code-digest.v1"
-CALCULATION_PACKAGES = ("core", "accounting", "strategies", "proof")
+MATH_CODE_DIGEST_SCHEMA = "msl.math-code-digest.v2"
+CALCULATION_PACKAGES = ("core", "data", "accounting", "strategies", "proof")
 _SOURCE_SUFFIXES = frozenset({".py", ".c", ".h"})
 _INSTALLED_REPO_ROOT = Path(__file__).resolve().parents[5]
 

@@ -20,6 +20,10 @@ def _seed_synthetic_repo(root: Path) -> None:
     (root / "packages/core/src/moex_spread_lab/core/_fastcore.c").write_text(
         "int fastcore_version(void) { return 1; }\n", encoding="utf-8"
     )
+    (root / "packages/data/src/moex_spread_lab/data/lake").mkdir(parents=True)
+    (root / "packages/data/src/moex_spread_lab/data/lake/mart_reader.py").write_text(
+        "SCHEMA = 'v1'\n", encoding="utf-8"
+    )
     (root / "packages/accounting/src/moex_spread_lab/accounting").mkdir(parents=True)
     (root / "packages/accounting/src/moex_spread_lab/accounting/costs.py").write_text(
         "FEE = 1.0\n", encoding="utf-8"
@@ -68,6 +72,7 @@ def test_positive_invalidation_on_calculation_python_and_fastcore_c(tmp_path: Pa
     targets = (
         tmp_path / "packages/core/src/moex_spread_lab/core/margin.py",
         tmp_path / "packages/core/src/moex_spread_lab/core/_fastcore.c",
+        tmp_path / "packages/data/src/moex_spread_lab/data/lake/mart_reader.py",
         tmp_path / "packages/accounting/src/moex_spread_lab/accounting/costs.py",
         tmp_path / "packages/strategies/src/moex_spread_lab/strategies/signals.py",
         tmp_path / "packages/proof/src/moex_spread_lab/proof/service.py",
@@ -83,7 +88,7 @@ def test_positive_invalidation_on_calculation_python_and_fastcore_c(tmp_path: Pa
         assert math_code_digest(tmp_path, fresh=True) == baseline
 
 
-def test_negative_scope_excludes_web_remote_data_tests_egg_info_and_binaries(
+def test_negative_scope_excludes_web_remote_runtime_data_tests_egg_info_and_binaries(
     tmp_path: Path,
 ) -> None:
     _seed_synthetic_repo(tmp_path)
@@ -93,7 +98,6 @@ def test_negative_scope_excludes_web_remote_data_tests_egg_info_and_binaries(
         "packages/web/src/moex_spread_lab/web/server.py": "PORT = 8765\n",
         "packages/web/src/moex_spread_lab/web/static/js/app.js": "console.log('ui');\n",
         "packages/remote/src/moex_spread_lab/remote/cli.py": "TIMEOUT = 30\n",
-        "packages/data/src/moex_spread_lab/data/cli.py": "ONLINE = False\n",
         "packages/strategies/tests/test_dummy.py": "assert True\n",
         "packages/core/src/msl_core.egg-info/PKG-INFO": "Metadata-Version: 2.1\n",
         "packages/core/src/msl_core.egg-info/SOURCES.txt": "foo.py\n",

@@ -20,7 +20,7 @@ from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.strategies.mart_sources import require_mart
 
 from ..strategy_catalog import get_strategy_registry
-from .proof_result_cache import ProofResultCache
+from .proof_result_cache import CachedJSON, ProofResultCache
 
 _ENV_KEYS = (
     "MOEX_OFFLINE_ONLY",
@@ -69,7 +69,7 @@ def _verify_snapshot(root: Path, epoch: str, registry: Any) -> None:
         raise W0Error("Strategy registry changed during proof calculation")
 
 
-def execute_cached(
+def _execute_cached(
     root: Path,
     endpoint: str,
     selection: dict[str, Any],
@@ -77,7 +77,8 @@ def execute_cached(
     check_cancelled: Callable[[], None],
     *,
     cache_enabled: bool = True,
-) -> dict[str, Any]:
+    encoded: bool = False,
+) -> dict[str, Any] | CachedJSON:
     """Compute or reuse a result; uncertain plugins and unavailable rows are never cached."""
     epoch = require_mart(root).digest
     registry = get_strategy_registry()
@@ -95,11 +96,11 @@ def execute_cached(
     )
     code = math_code_digest()
     cache: ProofResultCache | None = None
-    hit: dict[str, Any] | None = None
+    hit: dict[str, Any] | CachedJSON | None = None
     if eligible:
         try:
             cache = _cache(root / "data/analytics/proof-cache.sqlite")
-            hit = cache.get(epoch, code, key, endpoint)
+            hit = (cache.get_encoded if encoded else cache.get)(epoch, code, key, endpoint)
         except (OSError, sqlite3.Error, ValueError, TypeError):
             cache = None
     check_cancelled()
@@ -121,3 +122,40 @@ def execute_cached(
         with suppress(OSError, sqlite3.Error, ValueError, TypeError):
             cache.set(epoch, code, key, endpoint, result)
     return result
+
+
+def execute_cached(
+    root: Path,
+    endpoint: str,
+    selection: dict[str, Any],
+    calculate: Callable[[ResearchSettings], dict[str, Any]],
+    check_cancelled: Callable[[], None],
+    *,
+    cache_enabled: bool = True,
+) -> dict[str, Any]:
+    return cast(
+        "dict[str, Any]",
+        _execute_cached(
+            root, endpoint, selection, calculate, check_cancelled, cache_enabled=cache_enabled
+        ),
+    )
+
+
+def execute_cached_encoded(
+    root: Path,
+    endpoint: str,
+    selection: dict[str, Any],
+    calculate: Callable[[ResearchSettings], dict[str, Any]],
+    check_cancelled: Callable[[], None],
+    *,
+    cache_enabled: bool = True,
+) -> dict[str, Any] | CachedJSON:
+    return _execute_cached(
+        root,
+        endpoint,
+        selection,
+        calculate,
+        check_cancelled,
+        cache_enabled=cache_enabled,
+        encoded=True,
+    )

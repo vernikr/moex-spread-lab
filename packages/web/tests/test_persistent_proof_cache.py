@@ -164,3 +164,54 @@ def test_single_plateau_cache_equals_legacy_full_report(
         server.server_close()
         thread.join(timeout=2)
         store.close()
+
+
+def test_cached_encoded_response_matches_fresh_plain_gzip_and_stream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import gzip
+
+    store = _prepare_http_store(tmp_path, monkeypatch)
+    from perf_equivalence_fixtures import pair_screen_request
+
+    calls: list[int] = []
+    original = routes_proof.research_run
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(routes_proof, "research_run", counted)
+    server, thread = _start_server(store)
+    request = pair_screen_request()
+    try:
+        fresh = _post(server.server_port, "/api/proof/run", request)
+        for headers in ({}, {"Accept-Encoding": "gzip"}, {"X-Progress-Stream": "1"}):
+            conn = HTTPConnection("127.0.0.1", server.server_port, timeout=60)
+            try:
+                conn.request(
+                    "POST",
+                    "/api/proof/run",
+                    json.dumps(request),
+                    {"Content-Type": "application/json", **headers},
+                )
+                response = conn.getresponse()
+                body = response.read()
+                assert response.status == 200
+                if response.getheader("Content-Encoding") == "gzip":
+                    body = gzip.decompress(body)
+                if headers.get("X-Progress-Stream"):
+                    events = [json.loads(line) for line in body.splitlines()]
+                    result = events[-1]
+                    assert result["type"] == "result"
+                    assert result["data"] == fresh
+                else:
+                    assert json.loads(body) == fresh
+            finally:
+                conn.close()
+        assert len(calls) == 1
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+        store.close()

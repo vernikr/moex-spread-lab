@@ -22,6 +22,7 @@ from typing import Any
 from urllib.parse import unquote
 
 from moex_spread_lab.core._fastcore_loader import clean_obj
+from moex_spread_lab.proof.cache.proof_result_cache import CachedJSON
 
 WEB_PACKAGE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = (WEB_PACKAGE_DIR / "static").resolve()
@@ -182,7 +183,7 @@ class LoopbackHandler(BaseHTTPRequestHandler):
             remaining -= len(chunk)
 
     def send_json(self, status: int, value: Any) -> None:
-        raw = _json_bytes(value)
+        raw = value.raw if isinstance(value, CachedJSON) else _json_bytes(value)
         if len(raw) >= GZIP_MIN_BYTES and _accepts_gzip(getattr(self, "headers", None)):
             compressed = gzip.compress(raw, compresslevel=6)
             if len(compressed) < len(raw):
@@ -212,6 +213,13 @@ class LoopbackHandler(BaseHTTPRequestHandler):
         line = _json_bytes(value) + b"\n"
         try:
             self.wfile.write(line)
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError) as exc:
+            raise ConnectionAbortedError("Клиент закрыл соединение.") from exc
+
+    def emit_ndjson_cached(self, value: CachedJSON) -> None:
+        try:
+            self.wfile.write(b'{"type":"result","data":' + value.raw + b"}\n")
             self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError) as exc:
             raise ConnectionAbortedError("Клиент закрыл соединение.") from exc

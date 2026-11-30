@@ -25,7 +25,8 @@ from moex_spread_lab.data.lake.refresh_orchestrator import (
     read_last_refresh_report,
     run_refresh,
 )
-from moex_spread_lab.proof.cache.execution import execute_cached
+from moex_spread_lab.proof.cache.execution import execute_cached_encoded
+from moex_spread_lab.proof.cache.proof_result_cache import CachedJSON
 from moex_spread_lab.proof.proof_batch import checked_plateau
 from moex_spread_lab.proof.proof_search import research_run, single_plateau
 from moex_spread_lab.proof.proof_windows import window_summaries
@@ -72,7 +73,10 @@ def _run_and_send(
     handler.start_ndjson()
     try:
         data = fn(lambda ev: handler.emit_ndjson({"type": "progress", **ev}))
-        handler.emit_ndjson({"type": "result", "data": data})
+        if isinstance(data, CachedJSON):
+            handler.emit_ndjson_cached(data)
+        else:
+            handler.emit_ndjson({"type": "result", "data": data})
     except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
         raise
     except (ValueError, OSError) as exc:
@@ -216,7 +220,7 @@ def _guarded_run(
     try:
         check_connected()
         return send(
-            lambda cb: execute_cached(
+            lambda cb: execute_cached_encoded(
                 store.inputs.root,
                 endpoint,
                 selection,
@@ -340,7 +344,7 @@ def handle_post_proof(
             store.proof_search_lock.release()
     else:
         result = run_and_send(
-            lambda cb: execute_cached(
+            lambda cb: execute_cached_encoded(
                 store.inputs.root,
                 path,
                 selection,

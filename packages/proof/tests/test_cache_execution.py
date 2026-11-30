@@ -1,0 +1,91 @@
+"""Persistent cache policy never reuses an unverified calculation snapshot."""
+
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from moex_spread_lab.core.settings import ResearchSettings, save_settings
+from moex_spread_lab.core.w0 import W0Error
+from moex_spread_lab.proof.cache import execution
+
+
+@pytest.fixture
+def snapshots(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    state: dict[str, Any] = {"epoch": "a" * 64, "code": "b" * 64, "registry": []}
+    monkeypatch.delenv("MOEX_DERIVED_CACHE", raising=False)
+    monkeypatch.setattr(
+        execution, "require_mart", lambda root: SimpleNamespace(digest=state["epoch"])
+    )
+    monkeypatch.setattr(execution, "math_code_digest", lambda: state["code"])
+    monkeypatch.setattr(execution, "get_strategy_registry", lambda: state["registry"])
+    return state
+
+
+def test_effective_settings_epochs_endpoints_and_environment_key_the_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, snapshots: dict[str, Any]
+) -> None:
+    calls: list[ResearchSettings] = []
+
+    def run(settings: ResearchSettings) -> dict[str, Any]:
+        calls.append(settings)
+        return {"run_id": str(len(calls)), "capital": settings.initial_capital_rub}
+
+    def get(endpoint: str = "run", selection: dict[str, Any] | None = None) -> dict[str, Any]:
+        return execution.execute_cached(tmp_path, endpoint, selection or {}, run, lambda: None)
+
+    first = get()
+    assert get() == first and len(calls) == 1
+    execution._cache.cache_clear()
+    assert get() == first and len(calls) == 1
+    get("windows")
+    get(selection={"pair": "A/B"})
+    save_settings(tmp_path, {"initial_capital_rub": 99999.0})
+    assert get()["capital"] == 99999.0
+    snapshots["epoch"] = "c" * 64
+    get()
+    snapshots["code"] = "d" * 64
+    get()
+    monkeypatch.setenv("MOEX_PROOF_REFERENCE_EVAL", "1")
+    get()
+    assert len(calls) == 7
+
+
+def test_bypass_external_plugins_and_unavailable_results(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, snapshots: dict[str, Any]
+) -> None:
+    calls: list[int] = []
+
+    def run(_: ResearchSettings) -> dict[str, Any]:
+        calls.append(1)
+        return {"rows": [{"status": "unavailable"}]}
+
+    monkeypatch.setenv("MOEX_DERIVED_CACHE", "0")
+    execution.execute_cached(tmp_path, "windows", {}, run, lambda: None)
+    assert not (tmp_path / "data/analytics/proof-cache.sqlite").exists()
+    monkeypatch.delenv("MOEX_DERIVED_CACHE")
+    snapshots["registry"] = [object()]
+    monkeypatch.setattr(execution, "plugin_is_builtin", lambda plugin: False)
+    execution.execute_cached(tmp_path, "windows", {}, run, lambda: None)
+    assert not (tmp_path / "data/analytics/proof-cache.sqlite").exists()
+    snapshots["registry"] = []
+    execution.execute_cached(tmp_path, "windows", {}, run, lambda: None)
+    execution.execute_cached(tmp_path, "windows", {}, run, lambda: None)
+    assert len(calls) == 4
+
+
+@pytest.mark.parametrize("change", ["epoch", "registry"])
+def test_changed_snapshot_cannot_be_published(
+    tmp_path: Path, snapshots: dict[str, Any], change: str
+) -> None:
+    def run(_: ResearchSettings) -> dict[str, Any]:
+        snapshots[change] = "c" * 64 if change == "epoch" else []
+        return {"run_id": "mixed"}
+
+    with pytest.raises(W0Error, match="changed during proof calculation"):
+        execution.execute_cached(tmp_path, "run", {}, run, lambda: None)
+    snapshots["epoch"] = "a" * 64
+    assert execution.execute_cached(
+        tmp_path, "run", {}, lambda _: {"run_id": "fresh"}, lambda: None
+    ) == {"run_id": "fresh"}

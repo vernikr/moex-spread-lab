@@ -1,0 +1,111 @@
+"""Bind persistent proof results to a verified input and calculation snapshot."""
+
+from __future__ import annotations
+
+import importlib.metadata
+import os
+import platform
+import sqlite3
+import sys
+from collections.abc import Callable
+from contextlib import suppress
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, cast
+
+from moex_spread_lab.core.code_digest import math_code_digest
+from moex_spread_lab.core.contracts import plugin_is_builtin
+from moex_spread_lab.core.settings import ResearchSettings
+from moex_spread_lab.core.w0 import W0Error
+from moex_spread_lab.strategies.mart_sources import require_mart
+
+from ..strategy_catalog import get_strategy_registry
+from .proof_result_cache import ProofResultCache
+
+_ENV_KEYS = (
+    "MOEX_OFFLINE_ONLY",
+    "MOEX_PROOF_REFERENCE_EVAL",
+    "MOEX_PROOF_DISABLE_C",
+    "MOEX_FASTCORE_SANITIZE",
+    "MOEX_UI_SMOKE_TRIALS",
+    "MOEX_PROOF_WORKERS",
+    "MOEX_PROOF_FORCE_POOL",
+)
+
+
+@lru_cache(maxsize=1)
+def runtime_signature() -> dict[str, Any]:
+    """Capture dependency versions once at startup, never walking during a request."""
+    return {
+        "python": sys.version,
+        "platform": platform.platform(),
+        "dependencies": {
+            name: importlib.metadata.version(name)
+            for name in ("numpy", "pyarrow", "optuna", "duckdb", "sqlalchemy")
+        },
+    }
+
+
+@lru_cache(maxsize=8)
+def _cache(path: Path) -> ProofResultCache:
+    return ProofResultCache(path)
+
+
+def _has_unavailable(value: Any) -> bool:
+    if isinstance(value, dict):
+        mapping = cast("dict[str, Any]", value)
+        return mapping.get("status") == "unavailable" or any(
+            _has_unavailable(item) for item in mapping.values()
+        )
+    if isinstance(value, (tuple, list)):
+        return any(_has_unavailable(item) for item in cast("list[Any]", value))
+    return False
+
+
+def _verify_snapshot(root: Path, epoch: str, registry: Any) -> None:
+    if require_mart(root).digest != epoch:
+        raise W0Error("Data Mart changed during proof calculation")
+    if get_strategy_registry() is not registry:
+        raise W0Error("Strategy registry changed during proof calculation")
+
+
+def execute_cached(
+    root: Path,
+    endpoint: str,
+    selection: dict[str, Any],
+    calculate: Callable[[ResearchSettings], dict[str, Any]],
+    check_cancelled: Callable[[], None],
+) -> dict[str, Any]:
+    """Compute or reuse a result; uncertain plugins and unavailable rows are never cached."""
+    epoch = require_mart(root).digest
+    registry = get_strategy_registry()
+    settings = ResearchSettings.load(root)
+    key = {
+        "selection": selection,
+        "settings": settings.metadata(),
+        "runtime": runtime_signature(),
+        "environment": {name: os.environ.get(name) for name in _ENV_KEYS},
+    }
+    eligible = os.environ.get("MOEX_DERIVED_CACHE") != "0" and all(
+        plugin_is_builtin(plugin) for plugin in registry
+    )
+    code = math_code_digest()
+    cache: ProofResultCache | None = None
+    if eligible:
+        try:
+            cache = _cache(root / "data/analytics/proof-cache.sqlite")
+            hit = cache.get(epoch, code, key, endpoint)
+            if hit is not None:
+                check_cancelled()
+                _verify_snapshot(root, epoch, registry)
+                return hit
+        except (OSError, sqlite3.Error, ValueError, TypeError):
+            cache = None
+    check_cancelled()
+    result = calculate(settings)
+    check_cancelled()
+    _verify_snapshot(root, epoch, registry)
+    if cache is not None and not _has_unavailable(result):
+        with suppress(OSError, sqlite3.Error, ValueError, TypeError):
+            cache.set(epoch, code, key, endpoint, result)
+    return result

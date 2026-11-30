@@ -147,7 +147,7 @@ export function refreshGroupProfile(delay = 140) {
     state.profileController = controller;
     startProgress('plateau', 'Светофор группы: подготовка…', 4, 38, 1500);
     try {
-      const r = await apiStream('/api/proof/plateau', body, controller.signal, ev => {
+      const r = await apiStream('/api/proof/plateau', { ...body, dataset_epoch: state.datasetEpoch }, controller.signal, ev => {
         if (version !== state.profileVersion) return;
         const pctVal = Math.round(ev.percent || 0);
         updateProgressChannel('plateau', ev.percent || 0, ev.label || 'Светофор группы…', ev.stage === 'prepare' ? 45 : 98, ev.stage === 'plateau' ? 1200 : 0);

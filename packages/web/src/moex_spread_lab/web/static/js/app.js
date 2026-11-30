@@ -162,7 +162,7 @@ async function show(fromSearch = false) {
     return true;
   };
   try {
-    const next = await apiStream('/api/proof/run', { ...request, include_plateau: state.chartWithLamps }, controller.signal, ev => {
+    const next = await apiStream('/api/proof/run', { ...request, include_plateau: state.chartWithLamps, dataset_epoch: state.datasetEpoch }, controller.signal, ev => {
       if (!fresh()) return;
       const ceil = ev.stage === 'prepare' ? 32 : ev.stage === 'run' ? 56 : 95;
       updateProgressChannel('chart', ev.percent || 0, ev.label || 'Расчёт окна…', ceil, ev.stage === 'run' ? 900 : 0);

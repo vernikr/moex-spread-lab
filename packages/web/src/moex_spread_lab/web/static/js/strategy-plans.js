@@ -41,7 +41,7 @@ export const hasSelection = () =>
 
 export function proofPlanKey(req) {
   const fill = req.fill || strategyFill(req.strategy);
-  return JSON.stringify([targetKey(req), req.strategy, fill, req.sizing, Object.entries(req.parameters || {}).sort(), settingsKey()]);
+  return JSON.stringify([targetKey(req), req.strategy, fill, req.sizing, Object.entries(req.parameters || {}).sort(), settingsKey(), state.datasetEpoch]);
 }
 
 function defaultLeafRequest(l) {
@@ -72,7 +72,7 @@ export function sharedRequest() {
 
 export function groupSpec() {
   const body = { ...sharedRequest(), targets: [...state.checked].sort().map(k => state.leaves.get(k).target) };
-  return { body, key: JSON.stringify([settingsKey(), body]) };
+  return { body, key: JSON.stringify([settingsKey(), state.datasetEpoch, body]) };
 }
 
 function fieldRangeError(inputs) {

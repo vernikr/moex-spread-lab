@@ -211,7 +211,7 @@ export function refreshWindowReadings(delay = 220) {
     startProgress('windows', `Окна: 0/${pending.length}`, 4, 12, 600);
     $('window-label').textContent = `${baseLabel} · 0/${pending.length}`;
     try {
-      const r = await apiStream('/api/proof/windows', { requests: pending.map(p => p.req) }, controller.signal, ev => {
+      const r = await apiStream('/api/proof/windows', { requests: pending.map(p => p.req), dataset_epoch: state.datasetEpoch }, controller.signal, ev => {
         if (version !== state.windowReadVersion || branch !== state.branchId) return;
         const pctVal = Math.round(ev.percent || 0);
         updateProgressChannel('windows', ev.percent || 0, ev.label || `Окна: ${ev.done}/${ev.total}`);

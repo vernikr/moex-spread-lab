@@ -122,6 +122,15 @@ async function refreshCatalog() {
     api('/api/strategies').catch(() => null),
   ]);
   if (nextStrategies) installStrategyRegistry(nextStrategies);
+  const generationChanged = state.datasetEpoch !== nextCatalog.dataset_epoch;
+  if (generationChanged) {
+    stopWindowReadings();
+    stopProfile();
+    cancelSearch();
+    state.windowReadings.clear();
+    clearGroup();
+    emit('moex:invalidate');
+  }
   state.catalog = nextCatalog;
   state.datasetEpoch = nextCatalog.dataset_epoch;
   buildPicker();
@@ -133,7 +142,9 @@ async function refreshCatalog() {
   const preferredBranch = (targetLeaf?.enabled ? targetLeaf.branch : '') || oldBranch;
   const key = findAvailableBranch(preferredBranch);
   if (key) {
-    return openBranch(key, target?.pair || '', oldStrategy, false);
+    const opened = openBranch(key, target?.pair || '', oldStrategy, false);
+    if (generationChanged && state.sharedStrategy) refreshGroupProfile(0);
+    return opened;
   }
   state.leafId = '';
   const fallbackMeta = (target?.pair && pairAvailability(target.pair)) || state.catalog?.pair_screen?.pairs?.[0] || null;

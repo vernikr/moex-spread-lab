@@ -170,7 +170,7 @@ async function startTuning(runShow) {
     while (fresh()) {
       const targets = [...state.checked].map(k => state.leaves.get(k).target);
       tuneState(`Optuna: подготовка окон (${explicit ? targets.length : 1}) · 2%`);
-      result = await apiStream('/api/proof/optimize', { ...request, ...(explicit ? { targets } : {}) }, controller.signal, ev => {
+      result = await apiStream('/api/proof/optimize', { ...request, ...(explicit ? { targets } : {}), dataset_epoch: state.datasetEpoch }, controller.signal, ev => {
         if (!fresh()) return;
         const pctVal = Math.max(0, Math.min(99, Math.round(ev.percent || 0)));
         const ceil = ev.stage === 'prepare' ? 11 : ev.stage === 'search' ? Math.min(88, ev.percent + 1) : 99;

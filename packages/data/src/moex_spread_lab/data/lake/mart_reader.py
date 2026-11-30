@@ -1,0 +1,116 @@
+"""Read verified immutable mart generations without legacy JSON access."""
+
+from __future__ import annotations
+
+from collections import OrderedDict
+from collections.abc import Iterable
+from dataclasses import replace
+from pathlib import Path
+from typing import Any, cast
+
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
+
+from .bar_types import BarSeries, DataLakeError
+from .mart_benchmark import benchmark_marks
+from .mart_builder import TABLE_FILES, verify_mart
+from .mart_candles import candle_series
+from .refresh_publication import dataset_lock
+
+
+def _rows(table: pa.Table) -> list[dict[str, Any]]:
+    return cast("list[dict[str, Any]]", cast(Any, table).to_pylist())
+
+
+def _select(table: pa.Table, field: str, key: str) -> list[dict[str, Any]]:
+    mask = cast(Any, pc.equal)(table.column(field), key)
+    return _rows(cast("pa.Table", cast(Any, table).filter(mask)))
+
+
+class MartReader:
+    """Pin and verify a single generation; its data and cache remain immutable."""
+
+    def __init__(self, root: Path, mart_path: Path | None = None) -> None:
+        self.root = root.absolute()
+        self.path = mart_path if mart_path is not None else self.root / "data/mart"
+        with dataset_lock(self.root):
+            self.manifest = verify_mart(self.path)
+            try:
+                self._tables = {
+                    name: cast("pa.Table", cast(Any, pq.ParquetFile)(self.path / name).read())
+                    for name in TABLE_FILES
+                }
+            except (OSError, pa.ArrowException) as exc:
+                raise DataLakeError(f"cannot read mart table: {exc}") from exc
+        self.digest: str = self.manifest["mart_sha256"]
+        self.series: dict[str, dict[str, Any]] = {
+            r["path"]: r for r in self.manifest["candle_series"]
+        }
+        self._cache: OrderedDict[tuple[str, str], Any] = OrderedDict()
+        self._pages = {row["page"]: row for row in _rows(self._tables["history-pages.parquet"])}
+
+    def _table(self, name: str) -> pa.Table:
+        return self._tables[name]
+
+    def _remember(self, key: tuple[str, str], value: Any) -> None:
+        self._cache[key] = value
+        self._cache.move_to_end(key)
+        while len(self._cache) > 128:
+            self._cache.popitem(last=False)
+
+    def read(self, path: Path, *, columns: Iterable[str] | None = None) -> BarSeries:
+        try:
+            relative = (
+                path.relative_to(self.root).as_posix() if path.is_absolute() else path.as_posix()
+            )
+        except ValueError as exc:
+            raise DataLakeError(f"candle path outside mart: {path}") from exc
+        record = self.series.get(relative)
+        if record is None:
+            raise DataLakeError(f"candle series not registered in mart: {relative}")
+        key = ("candles", relative)
+        result: BarSeries | None = self._cache.get(key)
+        if result is None:
+            result = candle_series(
+                self.root,
+                record,
+                _select(self._table("candles.parquet"), "series", relative),
+                self.digest,
+            )
+            self._remember(key, result)
+        else:
+            self._cache.move_to_end(key)
+        if columns is None:
+            return result
+        requested = tuple(columns)
+        rows: list[dict[str, Any]] = []
+        for row in result.rows:
+            selected = {name: row[name] for name in requested if name in row}
+            if "price_proxy_kind" in row:
+                selected["price_proxy_kind"] = row["price_proxy_kind"]
+            rows.append(selected)
+        return replace(result, rows=tuple(rows))
+
+    def history_pages(self) -> list[dict[str, Any]]:
+        return list(self._pages.values())
+
+    def history_rows(self, page: str) -> list[dict[str, Any]]:
+        key = ("history", page)
+        cached: list[dict[str, Any]] | None = self._cache.get(key)
+        if cached is not None:
+            self._cache.move_to_end(key)
+            return cached
+        record = self._pages.get(page)
+        if record is None:
+            raise DataLakeError(f"history page not registered in mart: {page}")
+        rows = _select(self._table("history.parquet"), "page", page)
+        result = [{name: row[name] for name in record["columns"]} for row in rows]
+        self._remember(key, result)
+        return result
+
+    def contracts(self) -> list[dict[str, Any]]:
+        return _rows(self._table("contracts.parquet"))
+
+    def benchmark_marks(self) -> tuple[list[str], dict[str, float]]:
+        return benchmark_marks(self._table("benchmark.parquet"))

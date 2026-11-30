@@ -27,6 +27,7 @@ from moex_spread_lab.core.w0 import W0Error, canonical_bytes
 from moex_spread_lab.core.w0 import sha256_bytes as sha256_raw_bytes
 from moex_spread_lab.data.lake.io import atomic_write_json, writer_lock
 from moex_spread_lab.strategies.calendar.contracts import stress_ok
+from moex_spread_lab.strategies.calendar.data_cache import ruonia_content_digest
 from moex_spread_lab.strategies.mart_sources import active_mart
 
 WINDOWS_CATALOG_SCHEMA = "msl.windows-catalog.v1"
@@ -291,7 +292,7 @@ def _parse_base_bytes(raw: bytes) -> dict[str, Any] | None:
 
 
 def _read_valid_base_catalog(
-    root: Path, mart_sha256: str, code_digest: str
+    root: Path, mart_sha256: str, code_digest: str, ruonia_digest: str | None
 ) -> dict[str, Any] | None:
     try:
         raw = (root / WINDOWS_CATALOG_REL).read_bytes()
@@ -300,7 +301,12 @@ def _read_valid_base_catalog(
     doc = _parse_base_bytes(raw)
     if doc is None:
         return None
-    if doc.get("mart_sha256") != mart_sha256 or doc.get("math_code_digest") != code_digest:
+    if (
+        doc.get("mart_sha256") != mart_sha256
+        or doc.get("math_code_digest") != code_digest
+        or "ruonia_sha256" not in doc
+        or doc["ruonia_sha256"] != ruonia_digest
+    ):
         return None
     tf_map = cast("dict[str, Any]", doc["timeframes"])
     if not all(tf in tf_map for tf in MATERIALIZED_TIMEFRAMES):
@@ -312,6 +318,7 @@ def _materialize_base_catalog(
     service: CatalogService,
     mart_sha256: str,
     code_digest: str,
+    ruonia_digest: str | None,
     build_fn: BuildCatalogFn,
 ) -> dict[str, Any]:
     tf_map = {
@@ -324,6 +331,7 @@ def _materialize_base_catalog(
         "schema_version": WINDOWS_CATALOG_SCHEMA,
         "mart_sha256": mart_sha256,
         "math_code_digest": code_digest,
+        "ruonia_sha256": ruonia_digest,
         "timeframes": tf_map,
     }
     return cast("dict[str, Any]", json.loads(canonical_bytes(doc)))
@@ -342,14 +350,19 @@ def _mart_catalog_payload(
         built["dataset_epoch"] = mart_sha256
         return cast("dict[str, Any]", json.loads(canonical_bytes(built)))
     code_digest = _code_digest.math_code_digest()
-    hit = _read_valid_base_catalog(service.root, mart_sha256, code_digest)
+    ruonia_digest = ruonia_content_digest(service.root)
+    hit = _read_valid_base_catalog(service.root, mart_sha256, code_digest, ruonia_digest)
     if hit is not None:
         return project_base_catalog(hit, settings, mart_sha256)
     with _root_lock(service.root), writer_lock(service.root / WINDOWS_CATALOG_LOCK_REL):
-        hit = _read_valid_base_catalog(service.root, mart_sha256, code_digest)
+        hit = _read_valid_base_catalog(service.root, mart_sha256, code_digest, ruonia_digest)
         if hit is not None:
             return project_base_catalog(hit, settings, mart_sha256)
-        base_doc = _materialize_base_catalog(service, mart_sha256, code_digest, build_fn)
+        base_doc = _materialize_base_catalog(
+            service, mart_sha256, code_digest, ruonia_digest, build_fn
+        )
+        if ruonia_content_digest(service.root) != ruonia_digest:
+            raise W0Error("RUONIA changed during catalog materialization")
         with suppress(OSError):
             atomic_write_json(service.root / WINDOWS_CATALOG_REL, base_doc)
     return project_base_catalog(base_doc, settings, mart_sha256)

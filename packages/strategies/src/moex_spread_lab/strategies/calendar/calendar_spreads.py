@@ -21,7 +21,7 @@ from .data_cache import (
     load_shared_metadata,
     resolve_intraday_till,
     run_calendar_data_proof,
-    ruonia_stat_sig,
+    ruonia_content_digest,
     scan_cache_json_sigs,
     slice_window_through,
     stat_extras,
@@ -123,7 +123,7 @@ class CalendarData:
 
     def _eod_signature(self) -> tuple[Any, ...]:
         if self.offline and (index := active_mart_index(self.root)) is not None:
-            return ("mart", index.digest, ruonia_stat_sig(self.root))
+            return ("mart", index.digest, ruonia_content_digest(self.root))
         files, _ = scan_cache_json_sigs(self.cache)
         extras = stat_extras(self.root)
         freshness = history_eligibility_signature((self.cache,))
@@ -131,7 +131,7 @@ class CalendarData:
 
     def _shared_metadata(self) -> dict[str, Any]:
         if self.offline and (index := active_mart_index(self.root)) is not None:
-            sig: tuple[Any, ...] = ("mart", index.digest, ruonia_stat_sig(self.root))
+            sig: tuple[Any, ...] = ("mart", index.digest, ruonia_content_digest(self.root))
             if self._shared_meta is None or self._shared_meta_sig != sig:
                 self._shared_meta = load_shared_metadata(self.root, self.cache, read_benchmark)
                 self._shared_meta_sig = sig

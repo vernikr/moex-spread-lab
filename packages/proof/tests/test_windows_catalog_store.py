@@ -188,11 +188,11 @@ def test_honesty_invalidation_on_code_digest_and_mart_epoch_and_single_flight(
     orig_mat = catalog_store._materialize_base_catalog
 
     def slow_counting_mat(
-        service: Any, mart_sha: str, digest: str, build_fn: Any
+        service: Any, mart_sha: str, digest: str, ruonia_digest: str | None, build_fn: Any
     ) -> dict[str, Any]:
         mat_calls.append((mart_sha, digest))
         time.sleep(0.03)
-        return orig_mat(service, mart_sha, digest, build_fn)
+        return orig_mat(service, mart_sha, digest, ruonia_digest, build_fn)
 
     monkeypatch.setattr(catalog_store, "_materialize_base_catalog", slow_counting_mat)
 

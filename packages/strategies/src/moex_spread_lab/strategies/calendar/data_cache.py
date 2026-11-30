@@ -10,7 +10,7 @@ from typing import Any
 
 from moex_spread_lab.core.contracts import plugin_proof_adapter
 from moex_spread_lab.core.settings import MIN_DAILY_VOLUME, EvaluationSplit
-from moex_spread_lab.core.w0 import W0Error
+from moex_spread_lab.core.w0 import W0Error, sha256_file
 from moex_spread_lab.data.iss.history_eligibility import history_page_is_eligible
 from moex_spread_lab.data.iss.iss_http import HISTORY_PAGE_SIZE
 
@@ -72,11 +72,10 @@ def scan_cache_json_sigs(
     return files, dir_sig
 
 
-def ruonia_stat_sig(root: Path) -> tuple[int, int] | None:
+def ruonia_content_digest(root: Path) -> str | None:
     try:
-        st = (root / "data/benchmark-cache/CBR_RUONIA.json").stat()
-        return (st.st_mtime_ns, st.st_size)
-    except OSError:
+        return sha256_file(root / "data/benchmark-cache/CBR_RUONIA.json")
+    except FileNotFoundError:
         return None
 
 
@@ -376,7 +375,7 @@ def load_shared_metadata(root: Path, cache: Path, read_benchmark_fn: Any) -> dic
             "ruonia": ruonia_rates,
             "benchmark": dict(benchmark),
             "benchmark_dates": list(b_dates),
-            "extras_sig": ("mart", index.digest, ruonia_stat_sig(root)),
+            "extras_sig": ("mart", index.digest, ruonia_content_digest(root)),
         }
     extras = stat_extras(root)
     till = cached_till_date(cache)

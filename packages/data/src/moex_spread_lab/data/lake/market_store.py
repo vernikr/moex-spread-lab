@@ -11,7 +11,9 @@ from typing import Any
 from moex_spread_lab.core.w0 import sha256_file
 
 from .bar_types import BarSeries, DataLakeError, resolve_h1_source
+from .io import dataset_lock
 from .legacy_series import LegacyJsonBarStore
+from .mart_manifest import MartSignature, mart_signature
 from .mart_reader import MartReader
 from .parquet_store import ParquetBarStore
 
@@ -32,19 +34,17 @@ class MarketDataStore:
         self._cache_lock = Lock()
         self._sha_cache: dict[tuple[str, int, int], str] = {}
         self._mart: MartReader | None = None
-        self._mart_signature: tuple[int, int, int, int] | None = None
+        self._mart_signature: MartSignature | None = None
         self._mart_lock = Lock()
 
     def _mart_reader(self) -> MartReader | None:
-        manifest = self.root / "data/mart/mart-manifest.json"
-        try:
-            stat = manifest.stat()
-        except FileNotFoundError:
-            if (self.root / "data/mart").is_symlink():
-                raise DataLakeError("active data mart is incomplete") from None
+        mart_dir = self.root / "data/mart"
+        if not self.root.is_dir():
             return None
-        sig = (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size)
-        with self._mart_lock:
+        with dataset_lock(self.root), self._mart_lock:
+            sig = mart_signature(mart_dir)
+            if sig is None:
+                return None
             if self._mart is None or sig != self._mart_signature:
                 self._mart = MartReader(self.root)
                 self._mart_signature = sig

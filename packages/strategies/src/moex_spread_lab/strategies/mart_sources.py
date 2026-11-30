@@ -16,9 +16,7 @@ import threading
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, cast
-
-import pyarrow.parquet as pq
+from typing import Any
 
 from moex_spread_lab.core.margin import MARGIN_RATE
 from moex_spread_lab.core.w0 import W0Error, validate_contract_terms
@@ -29,12 +27,11 @@ from moex_spread_lab.data.iss.iss_http import (
     IssHistoryError,
     history_url,
 )
-from moex_spread_lab.data.lake.bar_types import DataLakeError
-from moex_spread_lab.data.lake.mart_manifest import MART_MANIFEST, TABLE_FILES
+from moex_spread_lab.data.lake.io import dataset_lock
+from moex_spread_lab.data.lake.mart_manifest import MartSignature, mart_signature
 from moex_spread_lab.data.lake.mart_reader import MartReader
 
 _CURRENT_VINTAGES = frozenset({"current_snapshot", "fixture"})
-type _StatTuple = tuple[int, int, int, int, int]
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,18 +57,8 @@ class _HistoryQuery:
     error: type[W0Error]
 
 
-_MART_CACHE: OrderedDict[tuple[str, tuple[_StatTuple, ...]], MartIndex] = OrderedDict()
+_MART_CACHE: OrderedDict[tuple[str, MartSignature], MartIndex] = OrderedDict()
 _MART_LOCK = threading.Lock()
-
-
-def _stat_signature(mart_dir: Path) -> tuple[_StatTuple, ...]:
-    stats: list[_StatTuple] = []
-    for name in (MART_MANIFEST, *TABLE_FILES):
-        st = (mart_dir / name).stat()
-        stats.append(
-            (st.st_dev, st.st_ino, st.st_mtime_ns, int(getattr(st, "st_ctime_ns", 0)), st.st_size)
-        )
-    return tuple(stats)
 
 
 def _build_index(reader: MartReader) -> MartIndex:
@@ -82,8 +69,7 @@ def _build_index(reader: MartReader) -> MartIndex:
     contracts = reader.contracts()
     by_secid = {str(row["secid"]): row for row in contracts}
     current = tuple(row for row in contracts if row.get("source_vintage") in _CURRENT_VINTAGES)
-    b_table = cast(Any, pq.ParquetFile)(reader.path / "benchmark.parquet").read()
-    b_rows = {str(row["date"]): row for row in cast("list[dict[str, Any]]", b_table.to_pylist())}
+    b_rows = {str(row["date"]): row for row in reader.benchmark_rows()}
     return MartIndex(
         reader=reader,
         digest=reader.digest,
@@ -99,29 +85,26 @@ def active_mart_index(root: Path) -> MartIndex | None:
     """Return verified ``MartIndex`` for ``root`` when ``data/mart`` is active."""
     resolved = root.resolve()
     mart_dir = resolved / "data/mart"
-    manifest = mart_dir / MART_MANIFEST
-    if not manifest.is_file():
-        if mart_dir.is_symlink():
-            raise DataLakeError("active data mart is incomplete")
+    if not resolved.is_dir():
         return None
-    try:
-        sig = _stat_signature(mart_dir)
-    except OSError as exc:
-        raise DataLakeError(f"active data mart is incomplete: {exc}") from exc
-    key = (str(resolved), sig)
-    with _MART_LOCK:
-        cached = _MART_CACHE.get(key)
-        if cached is not None:
+    with dataset_lock(resolved):
+        sig = mart_signature(mart_dir)
+        if sig is None:
+            return None
+        key = (str(resolved), sig)
+        with _MART_LOCK:
+            cached = _MART_CACHE.get(key)
+            if cached is not None:
+                _MART_CACHE.move_to_end(key)
+                return cached
+        reader = MartReader(resolved)
+        index = _build_index(reader)
+        with _MART_LOCK:
+            _MART_CACHE[key] = index
             _MART_CACHE.move_to_end(key)
-            return cached
-    reader = MartReader(resolved)
-    index = _build_index(reader)
-    with _MART_LOCK:
-        _MART_CACHE[key] = index
-        _MART_CACHE.move_to_end(key)
-        while len(_MART_CACHE) > 8:
-            _MART_CACHE.popitem(last=False)
-    return index
+            while len(_MART_CACHE) > 8:
+                _MART_CACHE.popitem(last=False)
+        return index
 
 
 def active_mart(root: Path) -> MartReader | None:

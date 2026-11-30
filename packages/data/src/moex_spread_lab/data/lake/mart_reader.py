@@ -170,5 +170,9 @@ class MartReader:
     def contracts(self) -> list[dict[str, Any]]:
         return [_restore_contract(row) for row in _rows(self._table("contracts.parquet"))]
 
+    def benchmark_rows(self) -> list[dict[str, Any]]:
+        """Return benchmark rows from the verified, pinned table."""
+        return _rows(self._table("benchmark.parquet"))
+
     def benchmark_marks(self) -> tuple[list[str], dict[str, float]]:
         return benchmark_marks(self._table("benchmark.parquet"))

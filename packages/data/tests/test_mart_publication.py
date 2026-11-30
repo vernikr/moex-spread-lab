@@ -127,3 +127,32 @@ def test_nested_dataset_reader_does_not_reacquire_and_upgrade_fails(tmp_path, mo
         ):
             pass
     assert calls == [io.fcntl.LOCK_SH, io.fcntl.LOCK_UN]
+
+
+def test_market_store_revalidates_table_changes_even_if_mtime_is_restored(tmp_path):
+    import os
+
+    from moex_spread_lab.data.lake.market_store import MarketDataStore
+
+    _fixture(tmp_path)
+    publish_mart(tmp_path)
+    source = tmp_path / "data/w1/candles/NEAR_1d.json"
+    store = MarketDataStore(tmp_path)
+    assert store.read(source).rows[0]["close"] == 10
+    table = tmp_path / "data/mart/candles.parquet"
+    stat = table.stat()
+    contents = bytearray(table.read_bytes())
+    contents[len(contents) // 2] ^= 1
+    table.write_bytes(contents)
+    os.utime(table, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    with pytest.raises(DataLakeError, match="invalid mart table hash"):
+        store.read(source)
+
+
+def test_market_store_rejects_incomplete_mart_instead_of_fallback(tmp_path):
+    from moex_spread_lab.data.lake.market_store import MarketDataStore
+
+    _fixture(tmp_path)
+    (tmp_path / "data/mart").mkdir()
+    with pytest.raises(DataLakeError, match="incomplete"):
+        MarketDataStore(tmp_path).read(tmp_path / "data/w1/candles/NEAR_1d.json")

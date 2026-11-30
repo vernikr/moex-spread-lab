@@ -80,3 +80,14 @@ def test_contract_table_preserves_late_nested_fields():
         },
     ]
     assert [_restore_contract(row) for row in _table(terms).to_pylist()] == terms
+
+
+def test_benchmark_rows_are_from_the_verified_snapshot(tmp_path):
+    _fixture(tmp_path)
+    build_mart(tmp_path, tmp_path / "data/mart")
+    reader = MartReader(tmp_path)
+    expected = reader.benchmark_rows()
+    (tmp_path / "data/mart/benchmark.parquet").write_bytes(b"corrupt")
+    assert reader.benchmark_rows() == expected
+    with pytest.raises(DataLakeError):
+        MartReader(tmp_path)

@@ -56,3 +56,32 @@ def test_bootstrap_requires_mart(tmp_path: Path) -> None:
             bootstrap_payload(store)
     finally:
         store.close()
+
+
+def test_bootstrap_rejects_a_tampered_cached_mart_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    for path in (_REPO / "packages/proof/tests", _REPO / "tests"):
+        if str(path) not in sys.path:
+            monkeypatch.syspath_prepend(str(path))
+    from moex_spread_lab.data.lake.bar_types import DataLakeError
+    from test_mart_proof_parity import _prepare_mart_eligible_workspace
+
+    monkeypatch.setenv("MOEX_OFFLINE_ONLY", "1")
+    _prepare_mart_eligible_workspace(tmp_path)
+    publish_mart(tmp_path)
+    store = ScreenerStore(ScreenerInputs(tmp_path))
+    try:
+        bootstrap_payload(store)
+        table = tmp_path / "data/mart/benchmark.parquet"
+        stat = table.stat()
+        content = bytearray(table.read_bytes())
+        content[len(content) // 2] ^= 1
+        table.write_bytes(content)
+        os.utime(table, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        with pytest.raises(DataLakeError, match="invalid mart table hash"):
+            bootstrap_payload(store)
+    finally:
+        store.close()

@@ -24,6 +24,25 @@ TABLE_FILES = (
 )
 
 
+type MartSignature = tuple[tuple[int, int, int, int, int], ...]
+
+
+def mart_signature(destination: Path) -> MartSignature | None:
+    """Detect generation or table changes without scanning source trees."""
+    if not (destination / MART_MANIFEST).is_file():
+        if destination.exists() or destination.is_symlink():
+            raise DataLakeError("active data mart is incomplete")
+        return None
+    try:
+        return tuple(
+            (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
+            for name in (MART_MANIFEST, *TABLE_FILES)
+            for stat in ((destination / name).stat(),)
+        )
+    except OSError as exc:
+        raise DataLakeError(f"active data mart is incomplete: {exc}") from exc
+
+
 def verify_mart(destination: Path) -> dict[str, Any]:
     """Verify the canonical manifest and all immutable table checksums."""
     try:

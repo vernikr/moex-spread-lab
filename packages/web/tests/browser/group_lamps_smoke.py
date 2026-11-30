@@ -138,8 +138,9 @@ def tuning_steps(page, profiles):
     ready(page, "training")
     expect(page.locator("#cohort-editor")).to_be_hidden()
     expect(page.locator("#centry + .plateau-dot")).to_be_visible()
-    assert page.evaluate("payload.selection.pair") == "SRH3/SRM3"
-    assert "plateau" in page.evaluate("payload")
+    page.wait_for_function(
+        "() => payload?.selection?.pair === 'SRH3/SRM3' && Boolean(payload.plateau)"
+    )
 
 
 def run(page):

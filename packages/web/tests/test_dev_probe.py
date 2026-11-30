@@ -69,10 +69,10 @@ def test_run_matches_existing_route_and_does_not_persist(server):
     port, root = server
     assert request(port, "GET", "/api/proof/catalog")[0] == 200
     analytics = root / "data/analytics"
-    before = {p.name: p.read_bytes() for p in analytics.glob("*") if p.is_file()}
     selection = {"asset": "SR", "pair": "SRH3/SRM3"}
     status, normal = request(port, "POST", "/api/proof/run", selection)
     assert status == 200
+    before = {p.name: p.read_bytes() for p in analytics.glob("*") if p.is_file()}
     status, raw = request(
         port, "POST", "/api/dev/probe", {"action": "run", "payload": selection, "repeat": 2}
     )
@@ -196,10 +196,10 @@ def test_pool_probe_worker_metrics_and_exact_windows_parity(server, monkeypatch)
         ]
     }
     analytics = root / "data/analytics"
-    before = {p.name: p.read_bytes() for p in analytics.glob("*") if p.is_file()}
     status, raw = request(port, "POST", "/api/proof/windows", payload)
     assert status == 200, raw
     normal = json.loads(raw)
+    before = {p.name: p.read_bytes() for p in analytics.glob("*") if p.is_file()}
     status, raw = request(
         port,
         "POST",

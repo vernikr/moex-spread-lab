@@ -6,6 +6,7 @@ import json
 import re
 import sqlite3
 import time
+from contextlib import closing
 from pathlib import Path
 from typing import Any, cast
 
@@ -21,7 +22,7 @@ class ProofResultCache:
         self.db_path = db_path
         self.max_entries = max(1, max_entries)
         db_path.parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(db_path) as conn:
+        with closing(sqlite3.connect(db_path)) as conn, conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("""CREATE TABLE IF NOT EXISTS cache (
                 mart_sha256 TEXT NOT NULL,
@@ -48,7 +49,7 @@ class ProofResultCache:
         self, mart_sha256: str, math_code_digest: str, request: dict[str, Any], endpoint: str
     ) -> dict[str, Any] | None:
         key = self._key(mart_sha256, math_code_digest, request)
-        with sqlite3.connect(self.db_path) as conn:
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
             row = conn.execute(
                 "SELECT payload, epoch, payload_sha256 FROM cache WHERE mart_sha256=? AND math_code_digest=? "
                 "AND request_hash=? AND endpoint=?",
@@ -74,7 +75,7 @@ class ProofResultCache:
     ) -> None:
         key = self._key(mart_sha256, math_code_digest, request)
         encoded = canonical_bytes(payload).decode("utf-8")
-        with sqlite3.connect(self.db_path) as conn:
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
             conn.execute(
                 "INSERT OR REPLACE INTO cache "
                 "(mart_sha256, math_code_digest, request_hash, endpoint, payload, epoch, "

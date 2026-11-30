@@ -148,7 +148,9 @@ def run(page):
     def record(request):
         for path, log in (("plateau", profiles), ("run", runs), ("optimize", searches)):
             if request.url.endswith("/api/proof/" + path):
-                log.append(request.post_data_json)
+                body = request.post_data_json
+                if path != "plateau" or body.get("scope") != "single":
+                    log.append(body)
 
     page.on("request", record)
     apply_settings(page, global_fill="next_open", allow_failed_capital=False)

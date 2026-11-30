@@ -262,6 +262,9 @@ class WebHttpRoutesTests(unittest.TestCase):
         cls._tmp = tempfile.TemporaryDirectory()
         cls.root = Path(cls._tmp.name)
         two_calendar_windows(cls.root)
+        from mart_http_fixtures import publish_fixture_mart
+
+        publish_fixture_mart(cls.root)
         cls.store = web_server.ScreenerStore(ScreenerInputs(cls.root))
         cls.server = ThreadingHTTPServer(("127.0.0.1", 0), web_server.make_handler(cls.store))
         cls.port = cls.server.server_port
@@ -388,7 +391,7 @@ class WebHttpRoutesTests(unittest.TestCase):
         printed: list[str] = []
 
         class StopServer(ThreadingHTTPServer):
-            def serve_forever(self) -> None:
+            def serve_forever(self, poll_interval: float = 0.5) -> None:
                 raise KeyboardInterrupt
 
         with (
@@ -408,7 +411,7 @@ class WebHttpRoutesTests(unittest.TestCase):
     def test_spoofed_loopback_host_from_a_remote_peer_is_rejected(self) -> None:
         """#350: the `Host` header alone must not admit a non-loopback peer."""
         handler_cls = web_server.make_handler(web_server.ScreenerStore(ScreenerInputs(Path.cwd())))
-        handler = object.__new__(handler_cls)
+        handler = cast(Any, object.__new__(handler_cls))
         handler.headers = {"Host": "127.0.0.1:8765"}
         handler.server = SimpleNamespace(server_port=8765)
         for peer, admitted in (

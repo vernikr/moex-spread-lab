@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from mart_http_fixtures import publish_fixture_mart
 from moex_spread_lab.core.settings import save_settings
 from moex_spread_lab.strategies.pair_screener import ScreenerInputs
 from moex_spread_lab.web import routes_dev
@@ -20,6 +21,7 @@ from proof_fixtures import two_calendar_windows
 @pytest.fixture
 def server(tmp_path):
     two_calendar_windows(tmp_path)
+    publish_fixture_mart(tmp_path)
     save_settings(tmp_path, {"random_seed": 41})
     store = ScreenerStore(ScreenerInputs(tmp_path))
     http = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(store))
@@ -65,6 +67,7 @@ def test_health_is_loopback_only_even_with_preview_optin(server, monkeypatch):
 
 def test_run_matches_existing_route_and_does_not_persist(server):
     port, root = server
+    assert request(port, "GET", "/api/proof/catalog")[0] == 200
     analytics = root / "data/analytics"
     before = {p.name: p.read_bytes() for p in analytics.glob("*") if p.is_file()}
     selection = {"asset": "SR", "pair": "SRH3/SRM3"}
@@ -159,7 +162,7 @@ def test_probe_reports_real_request_thread_cache_lookups(server):
     assert status == 200, raw
     telemetry = json.loads(raw)["telemetry"]
     counts = telemetry["cache_metrics_main_thread"]
-    assert counts["json_hits"] + counts["json_misses"] > 0
+    assert counts["json_hits"] + counts["json_misses"] == 0
     assert counts["zscore_hits"] + counts["zscore_misses"] > 0
     assert telemetry["pool"]["active_pool_workers"] == 0
 

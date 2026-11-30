@@ -30,6 +30,9 @@ class CatalogOfflineRouteTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 two_calendar_windows(root)
+                from mart_http_fixtures import publish_fixture_mart
+
+                publish_fixture_mart(root)
                 store = web_server.ScreenerStore(ScreenerInputs(root))
                 try:
                     server = ThreadingHTTPServer(("127.0.0.1", 0), web_server.make_handler(store))

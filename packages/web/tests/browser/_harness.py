@@ -144,6 +144,9 @@ def serve(root: Path) -> Iterator[str]:
 @contextmanager
 def serve_fixture(root: Path, builder: Callable[[Path], Any]) -> Iterator[str]:
     PHASES.extend(materialize(root, builder))
+    from mart_http_fixtures import publish_fixture_mart
+
+    publish_fixture_mart(root)
     with serve(root) as url:
         yield url
 

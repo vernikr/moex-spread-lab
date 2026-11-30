@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from funding_fixtures import change, fixture, request
+from mart_http_fixtures import publish_fixture_mart
 from moex_spread_lab.strategies.pair_screener import ScreenerInputs
 from moex_spread_lab.web.server import ScreenerStore, make_handler
 
@@ -98,6 +99,7 @@ def payloads() -> dict[str, dict]:
             "CNYRUBF",
             {days[16]: 0, days[17]: -0.04, days[18]: None, days[19]: None, days[20]: 0.04},
         )
+        publish_fixture_mart(root)
         store = ScreenerStore(ScreenerInputs(root))
         server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(store))
         thread = threading.Thread(target=server.serve_forever, daemon=True)

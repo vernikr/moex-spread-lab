@@ -32,7 +32,7 @@ from moex_spread_lab.proof.strategy_catalog import (
     get_proof_adapter_ids,
     get_strategy_registry,
 )
-from moex_spread_lab.strategies.mart_sources import active_mart
+from moex_spread_lab.strategies.mart_sources import active_mart, require_mart
 from moex_spread_lab.strategies.pair_screener import ScreenerError
 
 _REFRESH_LOCK = threading.Lock()
@@ -152,9 +152,7 @@ def strategy_registry_payload(*, timeframe: str = DEFAULT_TIMEFRAME) -> dict[str
 def bootstrap_payload(store: Any) -> dict[str, Any]:
     """Assemble one snapshot bound to a validated mart and research settings."""
     root = store.inputs.root
-    mart = active_mart(root)
-    if mart is None:
-        raise W0Error("Data Mart отсутствует: выполните build-mart или обновите данные.")
+    mart = require_mart(root)
     settings = read_settings(root)
     snapshot = ResearchSettings(**cast("dict[str, Any]", settings))
     catalog = store.proof.catalog(snapshot)
@@ -175,6 +173,7 @@ def handle_get_proof(path: str, store: Any) -> tuple[bool, Any]:
     if path == "/api/bootstrap":
         return True, bootstrap_payload(store)
     if path == "/api/proof/catalog":
+        require_mart(store.inputs.root)
         return True, store.proof.catalog()
     if path == "/api/proof/coverage":
         try:
@@ -182,7 +181,8 @@ def handle_get_proof(path: str, store: Any) -> tuple[bool, Any]:
             tf = timeframe if isinstance(timeframe, str) else DEFAULT_TIMEFRAME
         except (ValueError, OSError, KeyError):
             tf = DEFAULT_TIMEFRAME
-        return True, coverage_health(store.inputs.root, timeframe=tf)
+        mart = require_mart(store.inputs.root)
+        return True, coverage_health_from_mart(store.inputs.root, mart, timeframe=tf)
     if path == "/api/data/refresh/status":
         return True, {
             "offline_only": is_offline_only(),
@@ -247,7 +247,10 @@ def _search_run(
 def _check_epoch(path: str, selection: Any, store: Any, handler: Any) -> bool:
     if not isinstance(selection, dict):
         raise ScreenerError("выбор должен быть объектом")
-    if not path.startswith("/api/proof/") or "dataset_epoch" not in selection:
+    if not path.startswith("/api/proof/"):
+        return True
+    if "dataset_epoch" not in selection:
+        require_mart(store.inputs.root)
         return True
     claimed = selection.pop("dataset_epoch")
     mart = active_mart(store.inputs.root)

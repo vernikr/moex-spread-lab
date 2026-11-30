@@ -129,6 +129,9 @@ class LocklessStaticAndHealthDispatchTests(unittest.TestCase):
         cls._tmp = tempfile.TemporaryDirectory()
         cls.root = Path(cls._tmp.name)
         two_calendar_windows(cls.root)
+        from mart_http_fixtures import publish_fixture_mart
+
+        publish_fixture_mart(cls.root)
         cls.store = web_server.ScreenerStore(ScreenerInputs(cls.root))
         cls.server = web_server.LoopbackHTTPServer(
             ("127.0.0.1", 0), web_server.make_handler(cls.store)

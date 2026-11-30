@@ -159,3 +159,55 @@ def test_client_epoch_is_checked_against_the_verified_mart(
         server.server_close()
         thread.join(timeout=2)
         store.close()
+
+
+def test_proof_routes_reject_missing_mart_without_initializing_proof(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MOEX_OFFLINE_ONLY", "1")
+    store = ScreenerStore(ScreenerInputs(tmp_path))
+    server, thread = _start_server(store)
+    try:
+        for method, route in (
+            ("GET", "/api/bootstrap"),
+            ("GET", "/api/proof/catalog"),
+            ("GET", "/api/proof/coverage"),
+            ("POST", "/api/proof/run"),
+            ("POST", "/api/proof/optimize"),
+            ("POST", "/api/proof/windows"),
+            ("POST", "/api/proof/plateau"),
+        ):
+            conn = HTTPConnection("127.0.0.1", server.server_port, timeout=30)
+            try:
+                conn.request(
+                    method,
+                    route,
+                    body="{}" if method == "POST" else None,
+                    headers={"Content-Type": "application/json"} if method == "POST" else {},
+                )
+                response = conn.getresponse()
+                payload = json.loads(response.read())
+                assert response.status == 400, (route, payload)
+                assert "Data Mart" in payload["error"]
+                assert store._proof is None
+            finally:
+                conn.close()
+        conn = HTTPConnection("127.0.0.1", server.server_port, timeout=30)
+        try:
+            conn.request(
+                "POST",
+                "/api/dev/probe",
+                body=json.dumps({"action": "catalog"}),
+                headers={"Content-Type": "application/json"},
+            )
+            response = conn.getresponse()
+            assert response.status == 400
+            assert "Data Mart" in json.loads(response.read())["error"]
+            assert store._proof is None
+        finally:
+            conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+        store.close()

@@ -112,6 +112,14 @@ def active_mart(root: Path) -> MartReader | None:
     return index.reader if index is not None else None
 
 
+def require_mart(root: Path) -> MartReader:
+    """Reject proof requests when there is no verified mart generation."""
+    mart = active_mart(root)
+    if mart is None:
+        raise W0Error("Data Mart отсутствует: выполните build-mart или обновите данные.")
+    return mart
+
+
 def _root_for_data_file(path: Path, expected_parent: str) -> Path | None:
     resolved = path.resolve()
     if (

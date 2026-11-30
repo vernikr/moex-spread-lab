@@ -31,6 +31,7 @@ from moex_spread_lab.proof.proof_pool import configured_workers
 from moex_spread_lab.proof.proof_search import research_run
 from moex_spread_lab.proof.proof_windows import window_summaries
 from moex_spread_lab.proof.worker_metrics import collect_phase_metrics, collect_worker_metrics
+from moex_spread_lab.strategies.mart_sources import require_mart
 
 _STARTED = time.monotonic()
 _STARTED_AT = datetime.now(UTC).isoformat()
@@ -370,6 +371,7 @@ def p95(durations: list[float]) -> float:
 
 def probe(store: Any, request: Any, check: Any) -> dict[str, Any]:
     action, payload, override, repeat, warmup, profile, mode, sample_rss = _options(request)
+    require_mart(store.inputs.root)
     settings = settings_with_override(store.inputs.root, override)
     for _ in range(warmup):
         _execute(store, action, payload, settings, check)

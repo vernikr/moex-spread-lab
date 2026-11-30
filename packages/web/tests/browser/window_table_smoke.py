@@ -223,6 +223,9 @@ def run_funding(page, url, root):
             "не было отдельного клиринга"
         )
     change(root, "CNYRUBF", dict.fromkeys(days[17:21]))
+    from mart_http_fixtures import publish_fixture_mart
+
+    publish_fixture_mart(root)
     page.reload()
     ready(page)
     for key in ("pair_screen|CNYRUBF", "pair_screen|GAZPF"):

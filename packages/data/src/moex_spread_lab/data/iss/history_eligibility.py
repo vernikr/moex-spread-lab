@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterable
+import json
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
+from typing import Any, cast
 from urllib.parse import parse_qs, urlsplit
 
 from . import iss_http
 
 
-def history_page_is_eligible(path: Path, till_date: str | None = None) -> bool:
-    """Check the same eligibility as the history page reader, without network access."""
-    page = iss_http.read_history_cache_page(path)
-    if page is None:
-        return False
+def _page_is_eligible(
+    page: dict[str, Any], till_date: str | None = None, *, now: datetime | None = None
+) -> bool:
     if till_date is None:
         url = page.get("url")
         if not isinstance(url, str):
@@ -26,7 +28,39 @@ def history_page_is_eligible(path: Path, till_date: str | None = None) -> bool:
         if len(values) != 1:
             return False
         till_date = values[0]
-    return iss_http.cache_page_is_eligible(page, till_date)
+    return iss_http.cache_page_is_eligible(page, till_date, now=now)
+
+
+def history_page_is_eligible(path: Path, till_date: str | None = None) -> bool:
+    """Check the same eligibility as the history page reader, without network access."""
+    page = iss_http.read_history_cache_page(path)
+    return page is not None and _page_is_eligible(page, till_date)
+
+
+@dataclass(frozen=True)
+class HistoryPageSnapshot:
+    path: Path
+    sha256: str
+    page: dict[str, Any]
+    eligible: bool
+
+
+def iter_history_page_snapshots(directories: Iterable[Path]) -> Iterator[HistoryPageSnapshot]:
+    """Read each page once and evaluate it against one publication-time clock.
+
+    Invalid JSON and inaccessible files raise rather than publishing a partial snapshot.
+    """
+    now = datetime.fromisoformat(iss_http.cache_timestamp())
+    for directory in directories:
+        for path in sorted(directory.glob("*.json")):
+            raw = path.read_bytes()
+            value: object = json.loads(raw)
+            if not isinstance(value, dict):
+                raise ValueError(f"history cache page is not an object: {path}")
+            page = cast("dict[str, Any]", value)
+            yield HistoryPageSnapshot(
+                path, hashlib.sha256(raw).hexdigest(), page, _page_is_eligible(page, now=now)
+            )
 
 
 def history_eligibility_signature(directories: Iterable[Path]) -> str:

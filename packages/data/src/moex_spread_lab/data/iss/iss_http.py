@@ -106,13 +106,15 @@ def history_range_closed(till_date: str) -> bool:
         return False
 
 
-def cache_page_is_eligible(page: dict[str, Any], till_date: str) -> bool:
+def cache_page_is_eligible(
+    page: dict[str, Any], till_date: str, *, now: datetime | None = None
+) -> bool:
     try:
         end = date.fromisoformat(till_date)
         captured = datetime.fromisoformat(page["cached_at"])
         if captured.tzinfo is None:
             return False
-        now = _cache_now()
+        now = now if now is not None else _cache_now()
         moscow = ZoneInfo("Europe/Moscow")
         return (
             end < now.astimezone(moscow).date()

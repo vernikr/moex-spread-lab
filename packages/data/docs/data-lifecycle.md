@@ -157,3 +157,24 @@ an empty response for an expired instrument is not permission to borrow another
 contract's terms. Existing specifications retain current-intake precedence over
 historical fallback. Candle coverage and specification completeness are reported
 separately; neither is a guarantee of research or execution readiness.
+
+### Immutable columnar data mart
+
+`moex-spread-lab build-mart --root .` builds and verifies a local-only
+`msl.data-mart.v1` candidate. It requires a complete, correctly hashed inputs
+manifest, required contract terms, cache directories and LQDT lineage; missing
+or corrupt required inputs fail without switching the active generation. It
+makes no network requests. ISS history page eligibility is evaluated once at
+build time against a single Moscow-aware clock; page identity and eligibility
+are retained alongside typed history rows. Identical inputs and eligibility
+produce the same `mart_sha256`.
+
+The mart lives inside the immutable `data/w1/mart` generation; `data/mart` is the
+relative `w1/mart` link. Refresh and the offline command build and verify the
+candidate first, then exchange `data/w1` once under the dataset lock. Readers
+pin the generation under the shared lock and verify its manifest and Parquet
+checksums once. `MarketDataStore` uses the mart when present; absent marts keep
+the legacy store route, while a corrupt active mart fails closed. History,
+contract and LQDT accessors are available through `MartReader`; migration of
+higher-layer catalog assembly is separate work. The relative mart link is the
+only permitted symlink in private workstation benchmark data copies.

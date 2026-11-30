@@ -95,7 +95,7 @@ class MarketDataStore:
 
     def source_available(self, path: Path) -> bool:
         mart = self._mart_reader()
-        return mart.has_path(path) if mart is not None else path.is_file()
+        return mart.source_available(path) if mart is not None else path.is_file()
 
     def _cache_key(
         self,

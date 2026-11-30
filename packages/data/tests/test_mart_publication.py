@@ -57,6 +57,8 @@ def test_market_store_tracks_generation_without_legacy_hashes(tmp_path, monkeypa
     store = market_store.MarketDataStore(tmp_path)
     monkeypatch.setattr(market_store, "sha256_file", lambda *_: pytest.fail("legacy rehash"))
     assert store.source_available(path)
+    assert store.source_available(tmp_path / "data/benchmark/lqdt-lineage.json")
+    assert store.source_available(tmp_path / "data/w1/current-intake.json")
     assert store.read(path).rows[0]["close"] == 10
     updated = json.loads(path.read_text())
     updated["rows"][0]["close"] = 12

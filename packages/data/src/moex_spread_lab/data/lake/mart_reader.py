@@ -95,6 +95,14 @@ class MartReader:
     def has_path(self, path: Path) -> bool:
         return self._relative(path) in self.series
 
+    def source_available(self, path: Path) -> bool:
+        relative = self._relative(path)
+        return relative in self.series or relative in {
+            "data/benchmark/lqdt-lineage.json",
+            "data/w1/current-intake.json",
+            "data/w1/historical-contracts.json",
+        }
+
     def read(self, path: Path, *, columns: Iterable[str] | None = None) -> BarSeries:
         relative = self._relative(path)
         record = self.series.get(relative)

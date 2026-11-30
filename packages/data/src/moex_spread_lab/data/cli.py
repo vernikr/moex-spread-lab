@@ -11,6 +11,7 @@ from moex_spread_lab.data.benchmark.lineage import build_lineage, collect_benchm
 from moex_spread_lab.data.iss.catalog import fetch_candle_series, fetch_iss_catalog
 from moex_spread_lab.data.lake.data_refresh import RefreshTarget, refresh_candle_datasets
 from moex_spread_lab.data.lake.parquet_store import ParquetBarStore
+from moex_spread_lab.data.lake.refresh_publication import publish_mart
 from moex_spread_lab.data.retention.data_inventory import build_data_inventory
 from moex_spread_lab.data.retention.data_retention import (
     archive_rebuildable_caches,
@@ -260,7 +261,14 @@ def _run_lake_maintenance(args: Any) -> int:
     return 1 if args.command == "data-verify" and output["status"] != "verified" else 0
 
 
+def _run_build_mart(args: Any) -> int:
+    result = publish_mart(args.root.resolve())
+    _emit({"schema_version": result["schema_version"], "mart_sha256": result["mart_sha256"]})
+    return 0
+
+
 _DISPATCH: dict[str, Callable[[Any], int]] = {
+    "build-mart": _run_build_mart,
     "data-inventory": _run_data_inventory,
     "storage-budget": _run_storage_policy,
     "data-archive": _run_data_archive,

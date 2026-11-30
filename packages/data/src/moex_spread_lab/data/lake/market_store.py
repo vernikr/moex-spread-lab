@@ -12,6 +12,7 @@ from moex_spread_lab.core.w0 import sha256_file
 
 from .bar_types import BarSeries, DataLakeError, resolve_h1_source
 from .legacy_series import LegacyJsonBarStore
+from .mart_reader import MartReader
 from .parquet_store import ParquetBarStore
 
 
@@ -30,6 +31,24 @@ class MarketDataStore:
         self._cache: OrderedDict[tuple[Any, ...], BarSeries] = OrderedDict()
         self._cache_lock = Lock()
         self._sha_cache: dict[tuple[str, int, int], str] = {}
+        self._mart: MartReader | None = None
+        self._mart_signature: tuple[int, int, int, int] | None = None
+        self._mart_lock = Lock()
+
+    def _mart_reader(self) -> MartReader | None:
+        manifest = self.root / "data/mart/mart-manifest.json"
+        try:
+            stat = manifest.stat()
+        except FileNotFoundError:
+            if (self.root / "data/mart").is_symlink():
+                raise DataLakeError("active data mart is incomplete") from None
+            return None
+        sig = (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size)
+        with self._mart_lock:
+            if self._mart is None or sig != self._mart_signature:
+                self._mart = MartReader(self.root)
+                self._mart_signature = sig
+            return self._mart
 
     def _legacy_sha256(self, legacy_path: Path) -> str:
         resolved = legacy_path.resolve()
@@ -45,14 +64,38 @@ class MarketDataStore:
         return digest
 
     def resolve_h1(self, secid: str) -> tuple[Path | None, dict[str, Any]]:
-        return resolve_h1_source(self.root, secid)
+        mart = self._mart_reader()
+        if mart is None:
+            return resolve_h1_source(self.root, secid)
+        candidates = (
+            ("candles_screen", "data/w1/candles-screen"),
+            ("candles", "data/w1/candles"),
+            ("candles_1h", "data/w1/candles/1h"),
+        )
+        paths = [(name, f"{folder}/{secid}_1h.json") for name, folder in candidates]
+        expected = [path for _, path in paths]
+        for name, relative in paths:
+            if mart.has_path(Path(relative)):
+                return self.root / relative, {
+                    "source": name,
+                    "expected_paths": expected,
+                    "found_at": relative,
+                    "code": "ok",
+                }
+        return None, {
+            "source": None,
+            "expected_paths": expected,
+            "found_at": None,
+            "code": "no_local_file",
+        }
 
     def select_h1(self, secid: str) -> Path:
         path, _ = self.resolve_h1(secid)
         return path if path is not None else self.root / "data/w1/candles" / f"{secid}_1h.json"
 
     def source_available(self, path: Path) -> bool:
-        return path.is_file()
+        mart = self._mart_reader()
+        return mart.has_path(path) if mart is not None else path.is_file()
 
     def _cache_key(
         self,
@@ -117,6 +160,9 @@ class MarketDataStore:
 
     def read(self, legacy_path: Path, *, columns: Iterable[str] | None = None) -> BarSeries:
         requested_columns = tuple(columns) if columns is not None else None
+        mart = self._mart_reader()
+        if mart is not None:
+            return mart.read(legacy_path, columns=requested_columns)
         try:
             record = self.parquet.record_for_legacy_path(legacy_path)
         except DataLakeError:

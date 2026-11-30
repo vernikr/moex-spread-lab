@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from mart_test_fixtures import add_mart_support
 from moex_spread_lab.data import universe as _universe
 from moex_spread_lab.data.lake.inputs_manifest import read_inputs_manifest
 from moex_spread_lab.data.lake.refresh_orchestrator import (
@@ -98,6 +99,7 @@ def test_resumable_download_and_idempotent_sha256_apply(
 ) -> None:
     monkeypatch.delenv("MOEX_OFFLINE_ONLY", raising=False)
     p0, p1 = _universe.PAIRS[0], _universe.PAIRS[1]
+    add_mart_support(tmp_path, {p[leg] for p in (p0, p1) for leg in ("near", "far")})
     calls: list[str] = []
 
     def flaky_fetcher(seg: dict[str, object]) -> SegmentFetchResult:
@@ -154,6 +156,7 @@ def test_manual_retry_reuses_only_valid_staging_after_exhausted_attempts(
 ) -> None:
     monkeypatch.delenv("MOEX_OFFLINE_ONLY", raising=False)
     p0, p1 = _universe.PAIRS[:2]
+    add_mart_support(tmp_path, {p[leg] for p in (p0, p1) for leg in ("near", "far")})
     calls: list[str] = []
     delays: list[float] = []
     unavailable = True
@@ -190,8 +193,8 @@ def test_manual_retry_reuses_only_valid_staging_after_exhausted_attempts(
         staged_file.write_bytes(b"corrupt")
     elif invalidate == "baseline":
         marker = tmp_path / "data/w1/current-intake.json"
-        marker.parent.mkdir(parents=True)
-        marker.write_text('{"instruments": []}')
+        payload = json.loads(marker.read_text())
+        marker.write_text(json.dumps({**payload, "marker": "changed"}))
     unavailable = False
     calls.clear()
     report = run_refresh(tmp_path, fetcher, options=options)
@@ -215,6 +218,7 @@ def test_validation_is_deferred_and_unique_files_are_parsed_once(tmp_path, monke
 
     monkeypatch.delenv("MOEX_OFFLINE_ONLY", raising=False)
     p0, p1 = _universe.PAIRS[:2]
+    add_mart_support(tmp_path, {p[leg] for p in (p0, p1) for leg in ("near", "far")})
     fetched = []
     parsed = []
     original = refresh_staging.read_legacy_series

@@ -13,6 +13,7 @@ from moex_spread_lab.data import cli
 from moex_spread_lab.data.cli import run
 
 RETAINED = (
+    "build-mart",
     "data-inventory",
     "storage-budget",
     "data-archive",
@@ -36,7 +37,7 @@ RETIRED = (
     "data-gc",
 )
 
-_NO_ARG_COMMANDS = ("data-inventory", "storage-budget", "data-verify", "data-compact")
+_NO_ARG_COMMANDS = ("build-mart", "data-inventory", "storage-budget", "data-verify", "data-compact")
 
 
 def _build_parser() -> argparse.ArgumentParser:

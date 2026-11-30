@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from mart_test_fixtures import add_mart_support
 from moex_spread_lab.data import universe
 from moex_spread_lab.data.lake import refresh_publication
 from moex_spread_lab.data.lake.inputs_manifest import manifest_path, read_inputs_manifest
@@ -69,6 +70,7 @@ def options(monkeypatch, tmp_path):
             }
         )
     )
+    add_mart_support(tmp_path)
     monkeypatch.setitem(universe.HISTORY_WINDOWS, PAIR["pair_id"], ("2026-06-01", "2026-06-02"))
     return RefreshOptions(registry=(PAIR,), timeframes=("1h",), sleep_fn=lambda _: None)
 
@@ -285,7 +287,9 @@ def test_successful_exchange_replaces_both_legs_and_manifest(tmp_path, options):
     after = file_snapshot(tmp_path)
     assert set(after) == set(before)
     assert all(
-        after[rel] != raw for rel, raw in before.items() if not rel.endswith("current-intake.json")
+        after[rel] != raw
+        for rel, raw in before.items()
+        if rel.endswith(("_1h.json", "inputs-manifest.json"))
     )
     assert all(
         json.loads(raw)["rows"][0]["close"] == 101

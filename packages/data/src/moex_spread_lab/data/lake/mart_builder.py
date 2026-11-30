@@ -23,17 +23,9 @@ from .io import atomic_write_json
 from .mart_benchmark import benchmark_table
 from .mart_candles import candle_table
 from .mart_history import history_tables
+from .mart_manifest import MART_MANIFEST, MART_SCHEMA, verify_mart
 
-MART_SCHEMA = "msl.data-mart.v1"
-MART_MANIFEST = "mart-manifest.json"
 HISTORY_DIRS = ("spread-history-cache", "carry-history-cache", "carry-screen-history-cache")
-TABLE_FILES = (
-    "candles.parquet",
-    "history-pages.parquet",
-    "history.parquet",
-    "contracts.parquet",
-    "benchmark.parquet",
-)
 
 
 def _load_manifest(root: Path) -> dict[str, Any]:
@@ -64,15 +56,32 @@ def _contracts(root: Path, manifest: dict[str, Any]) -> tuple[list[dict[str, Any
         pairs = cast("dict[str, dict[str, dict[str, Any]]]", pairs)
         entries = [entry for timeframes in pairs.values() for entry in timeframes.values()]
         required = [entry for entry in entries if entry["status"] != "not_applicable"]
-        if not required or any(entry["status"] != "complete" for entry in required):
+        if any(entry["status"] != "complete" for entry in required):
             raise ValueError("incomplete pair coverage")
         secids = sorted({str(entry[leg]) for entry in required for leg in ("near", "far")})
         if manifest.get("contracts_sha256") != sha256_bytes(canonical_bytes(terms)):
             raise ValueError("contract input digest differs from manifest")
-        result = [validate_contract_terms(secid, terms.get(secid)) for secid in secids]
+        required_terms = {
+            secid: validate_contract_terms(secid, terms.get(secid)) for secid in secids
+        }
+        result = _all_valid_terms(terms, required_terms)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         raise DataLakeError(f"invalid required contract terms: {exc}") from exc
     return result, hashes
+
+
+def _all_valid_terms(
+    terms: dict[str, dict[str, Any]], required: dict[str, dict[str, Any]]
+) -> list[dict[str, Any]]:
+    result = dict(required)
+    for secid, record in terms.items():
+        if secid in result:
+            continue
+        try:
+            result[secid] = validate_contract_terms(secid, record)
+        except ValueError:
+            continue
+    return [result[secid] for secid in sorted(result)]
 
 
 def _candle_paths(root: Path) -> list[Path]:
@@ -80,8 +89,6 @@ def _candle_paths(root: Path) -> list[Path]:
     for folder in ("candles", "candles-screen", "candles/1h"):
         directory = root / "data/w1" / folder
         paths.extend(path for tf in ("1d", "1h") for path in directory.glob(f"*_{tf}.json"))
-    if not paths:
-        raise DataLakeError("no candle inputs")
     return sorted(paths)
 
 
@@ -110,6 +117,11 @@ def _verify_pair_sources(
 
 
 def _table(rows: list[dict[str, Any]]) -> pa.Table:
+    if not rows:
+        return cast(
+            "pa.Table",
+            cast(Any, pa.Table).from_pylist([], schema=pa.schema([pa.field("secid", pa.string())])),
+        )
     try:
         return cast("pa.Table", cast(Any, pa.Table).from_pylist(rows))
     except (pa.ArrowException, ValueError, TypeError, OverflowError) as exc:
@@ -157,31 +169,3 @@ def build_mart(root: Path, destination: Path, *, shared_root: Path | None = None
     atomic_write_json(destination / MART_MANIFEST, result)
     verify_mart(destination)
     return result
-
-
-def verify_mart(destination: Path) -> dict[str, Any]:
-    """Verify the canonical manifest and all immutable table checksums."""
-    try:
-        value: object = json.loads((destination / MART_MANIFEST).read_text(encoding="utf-8"))
-        if not isinstance(value, dict):
-            raise ValueError("manifest is not an object")
-        manifest = cast("dict[str, Any]", value)
-        digest = manifest.get("mart_sha256")
-        body = {key: val for key, val in manifest.items() if key != "mart_sha256"}
-        if manifest.get("schema_version") != MART_SCHEMA or digest != sha256_bytes(
-            canonical_bytes(body)
-        ):
-            raise ValueError("invalid mart manifest digest")
-        tables = manifest["tables"]
-        if not isinstance(tables, dict):
-            raise ValueError("invalid mart table list")
-        tables = cast("dict[str, Any]", tables)
-        if set(tables) != set(TABLE_FILES):
-            raise ValueError("invalid mart table list")
-        for name in TABLE_FILES:
-            if sha256_file(destination / name) != tables[name]:
-                raise ValueError(f"invalid mart table hash: {name}")
-            cast(Any, pq.ParquetFile)(destination / name)
-        return manifest
-    except (OSError, ValueError, KeyError, TypeError, pa.ArrowException) as exc:
-        raise DataLakeError(f"invalid data mart: {exc}") from exc

@@ -7,7 +7,8 @@ import pytest
 from moex_spread_lab.data.lake.bar_types import DataLakeError
 from moex_spread_lab.data.lake.inputs_manifest import build_inputs_manifest
 from moex_spread_lab.data.lake.io import atomic_write_json
-from moex_spread_lab.data.lake.mart_builder import build_mart, verify_mart
+from moex_spread_lab.data.lake.mart_builder import build_mart
+from moex_spread_lab.data.lake.mart_manifest import verify_mart
 
 
 def _fixture(root):

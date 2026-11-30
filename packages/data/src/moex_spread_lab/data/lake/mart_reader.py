@@ -12,10 +12,10 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from .bar_types import BarSeries, DataLakeError
+from .io import dataset_lock
 from .mart_benchmark import benchmark_marks
-from .mart_builder import TABLE_FILES, verify_mart
 from .mart_candles import candle_series
-from .refresh_publication import dataset_lock
+from .mart_manifest import TABLE_FILES, verify_mart
 
 
 def _rows(table: pa.Table) -> list[dict[str, Any]]:
@@ -74,13 +74,17 @@ class MartReader:
         while len(self._cache) > 128:
             self._cache.popitem(last=False)
 
-    def read(self, path: Path, *, columns: Iterable[str] | None = None) -> BarSeries:
+    def _relative(self, path: Path) -> str:
         try:
-            relative = (
-                path.relative_to(self.root).as_posix() if path.is_absolute() else path.as_posix()
-            )
+            return path.relative_to(self.root).as_posix() if path.is_absolute() else path.as_posix()
         except ValueError as exc:
             raise DataLakeError(f"candle path outside mart: {path}") from exc
+
+    def has_path(self, path: Path) -> bool:
+        return self._relative(path) in self.series
+
+    def read(self, path: Path, *, columns: Iterable[str] | None = None) -> BarSeries:
+        relative = self._relative(path)
         record = self.series.get(relative)
         if record is None:
             raise DataLakeError(f"candle series not registered in mart: {relative}")

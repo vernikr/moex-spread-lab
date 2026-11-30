@@ -71,6 +71,11 @@ def register_retention_parsers(subparsers: Any, handler: Handler) -> None:
 
 
 def register_lake_parsers(subparsers: Any, handler: Handler) -> None:
+    mart = _add_sub(
+        subparsers, "build-mart", "build and verify the local offline data mart", handler
+    )
+    _add_root(mart)
+
     imp = _add_sub(
         subparsers,
         "data-import-candles",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import gzip
 import json
+import re
 import signal
 import socket
 import sys
@@ -306,6 +307,16 @@ class LocklessStaticAndHealthDispatchTests(unittest.TestCase):
             self.assertEqual(lines[-1]["type"], "result")
         finally:
             conn.close()
+
+    def test_index_html_modulepreloads_every_static_js_module(self) -> None:
+        status, _, raw = self._get("/")
+        self.assertEqual(status, 200)
+        html = raw.decode("utf-8")
+        preloaded = set(
+            re.findall(r'<link\s+rel="modulepreload"\s+href="/static/js/([^"]+)"\s*>', html)
+        )
+        expected = {path.name for path in (http_handler.STATIC_DIR / "js").glob("*.js")}
+        self.assertEqual(preloaded, expected)
 
 
 if __name__ == "__main__":

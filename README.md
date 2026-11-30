@@ -5,10 +5,10 @@ Private, research-first MOEX futures-spread screener. Select a pair, strategy an
 ## Run locally
 
 ```sh
-uv run python -m moex_spread_lab.cli screener --port 8765
+uv run --no-sync python -m moex_spread_lab.cli screener --port 8765
 ```
 
-Open `http://127.0.0.1:8765/` (or `/proof`). The server keeps its loopback-only guard; a cloud-agent preview opts in with `MSL_ALLOWED_HOSTS=<preview host>` behind a reverse proxy. Select a window to inspect its chart and ledger; check windows to search one common strategy across them. See the [execution-proof guide](packages/proof/docs/execution-proof.md) for settings, scores and diagnostic limits.
+Open `http://127.0.0.1:8765/` (or `/proof`). Once `uv sync --frozen` has populated `.venv`, `--no-sync` (or `.venv/bin/python3 -m moex_spread_lab.cli screener --port 8765`, as used by the macOS launch agent) starts immediately without rebuilding package metadata. The server keeps its loopback-only guard; a cloud-agent preview opts in with `MSL_ALLOWED_HOSTS=<preview host>` behind a reverse proxy. Select a window to inspect its chart and ledger; check windows to search one common strategy across them. See the [execution-proof guide](packages/proof/docs/execution-proof.md) for settings, scores and diagnostic limits.
 
 Both universes use ignored local inputs; native-calendar cache preparation:
 

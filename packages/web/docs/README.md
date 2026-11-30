@@ -12,14 +12,15 @@ belong to downstream packages, not the UI.
 From the workspace root:
 
 ```sh
-MOEX_OFFLINE_ONLY=1 uv run python -m moex_spread_lab.cli screener --root . --port 8765
+MOEX_OFFLINE_ONLY=1 uv run --no-sync python -m moex_spread_lab.cli screener --root . --port 8765
 ```
 
 CLI discovery uses `moex_spread_lab.web.cli:register` for `screener` and
 `install-workstation-daemon`. Python exports from `moex_spread_lab.web` are
-`ScreenerStore`, `make_handler`, `serve`, `strategy_registry_payload`, `STATIC_DIR`
-and `VENDOR_DIR`. The selected root supplies local research inputs and preferences;
-successful searches are recorded in `proof-searches.jsonl`.
+`LoopbackHTTPServer`, `ScreenerStore`, `make_handler`, `serve`,
+`strategy_registry_payload`, `STATIC_DIR` and `VENDOR_DIR`. The selected root
+supplies local research inputs and preferences; successful searches are recorded
+in `proof-searches.jsonl`.
 
 | Method | Route | Contract |
 |---|---|---|
@@ -47,8 +48,11 @@ Disconnected clients cancel expensive work. Concurrent searches receive HTTP 409
   a preview host is admitted by its allowlist name alone because the request
   arrives through the proxy. Development routes additionally require
   a loopback peer, local Host and absent/local Origin, regardless of preview opt-ins.
-- Responses use `no-store`, `nosniff` and CSP. Scripts and connections are
-  same-origin; objects and framing are forbidden.
+- Transport uses persistent `HTTP/1.1` connections, `nosniff` and CSP. Static
+  assets emit `Cache-Control: no-cache` with content `ETag` (`304 Not Modified`)
+  and run without acquiring `dataset_lock`; API responses use `no-store` (with
+  `gzip` compression for larger JSON payloads) and NDJSON streams close cleanly.
+  Scripts and connections are same-origin; objects and framing are forbidden.
 - `static/index.html`, native acyclic `static/js/` modules and
   `static/css/layout.css` render the API data. Charting uses vendored
   [Lightweight Charts 5.3.0, Apache-2.0](../src/moex_spread_lab/web/vendor/README.md),

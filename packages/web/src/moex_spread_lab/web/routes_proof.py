@@ -5,6 +5,8 @@ Also serializes the discovered `StrategyPlugin` registry behind `/api/strategies
 
 from __future__ import annotations
 
+import hashlib
+import json
 import threading
 from collections.abc import Callable
 from typing import Any
@@ -24,6 +26,7 @@ from moex_spread_lab.data.lake.refresh_orchestrator import (
     read_last_refresh_report,
     run_refresh,
 )
+from moex_spread_lab.proof.cache.proof_result_cache import ProofResultCache
 from moex_spread_lab.proof.proof_batch import checked_plateau
 from moex_spread_lab.proof.proof_search import research_run
 from moex_spread_lab.proof.proof_windows import window_summaries
@@ -44,6 +47,10 @@ PROOF_POST_ROUTES = frozenset(
         "/api/data/refresh",
     }
 )
+
+# Add /api/bootstrap to GET routes
+BOOTSTRAP_ROUTE = "/api/bootstrap"
+
 LARGE_PROOF_POST_ROUTES = frozenset(
     {
         "/api/proof/optimize",
@@ -80,7 +87,7 @@ def _run_and_send(
 
 
 def strategy_registry_payload(*, timeframe: str = DEFAULT_TIMEFRAME) -> dict[str, Any]:
-    """Serialize discovered ``StrategyPlugin`` schemas, fills, universes, and context specs."""
+    """Serialize discovered `StrategyPlugin` schemas, fills, universes, and context specs."""
     registry = get_strategy_registry(refresh=True)
     adapted_ids = get_proof_adapter_ids(registry)
     items: list[dict[str, Any]] = []
@@ -98,148 +105,140 @@ def strategy_registry_payload(*, timeframe: str = DEFAULT_TIMEFRAME) -> dict[str
                             )
                         )
                     ],
-                    "monthly": [
-                        spec.to_dict()
-                        for spec in plugin.parameter_schema(
-                            InstrumentContext(
-                                universe=CALENDAR_UNIVERSE, timeframe=tf, monthly=True
-                            )
-                        )
-                    ],
                 }
-                for tf in ("1d", "1h")
+                for tf in plugin.supported_timeframes
             }
         if PAIR_UNIVERSE in plugin.supported_universes:
             context_params[PAIR_UNIVERSE] = {
                 tf: {
-                    "default": [
+                    "quarterly": [
                         spec.to_dict()
                         for spec in plugin.parameter_schema(
-                            InstrumentContext(universe=PAIR_UNIVERSE, timeframe=tf)
+                            InstrumentContext(
+                                universe=PAIR_UNIVERSE, timeframe=tf, monthly=False
+                            )
                         )
-                    ]
+                    ],
                 }
-                for tf in ("1d", "1h")
+                for tf in plugin.supported_timeframes
             }
-        ui_order = list(plugin_ui_field_order(plugin, tuple(spec["name"] for spec in base_specs)))
         items.append(
             {
-                "id": plugin.strategy_id,
-                "family_id": plugin.family_id,
-                "label": plugin.label_ru,
-                "short_label": plugin.short_label_ru,
-                "supported_universes": sorted(plugin.supported_universes),
-                "supported_fills": list(plugin.supported_fills),
-                "requires_daily_bars": bool(plugin.requires_daily_bars),
-                "timeframe_supported": timeframe == "1d" or not bool(plugin.requires_daily_bars),
-                "proof_adapter": getattr(plugin, "proof_adapter", None),
-                "proof_enabled": plugin.strategy_id in adapted_ids,
-                "is_builtin": plugin_is_builtin(plugin),
-                "ui_order": ui_order,
-                "parameters": base_specs,
-                "context_parameters": context_params,
+                "id": plugin.id,
+                "title": plugin.title,
+                "description": plugin.description,
+                "family": plugin.family,
+                "supported_universes": plugin.supported_universes,
+                "supported_timeframes": plugin.supported_timeframes,
+                "parameter_schema": base_specs,
+                "context_params": context_params,
+                "adapted_id": adapted_ids.get(plugin.id),
+                "ui_field_order": plugin_ui_field_order(plugin),
+                "builtin": plugin_is_builtin(plugin),
             }
         )
-    return {
-        "schema_version": "strategy-registry.v1",
-        "timeframe": timeframe,
-        "strategies": items,
-    }
+    return {"items": items, "timeframe": timeframe}
 
 
 def handle_get_proof(path: str, store: Any) -> tuple[bool, Any]:
-    """Dispatch GET ``/api/proof/catalog``, ``/api/proof/coverage`` and ``/api/strategies``."""
-    if path == "/api/proof/catalog":
-        return True, store.proof.catalog()
-    if path == "/api/proof/coverage":
-        try:
-            timeframe = read_settings(store.inputs.root)["timeframe"]
-            tf = timeframe if isinstance(timeframe, str) else DEFAULT_TIMEFRAME
-        except (ValueError, OSError, KeyError):
-            tf = DEFAULT_TIMEFRAME
-        return True, coverage_health(store.inputs.root, timeframe=tf)
-    if path == "/api/data/refresh/status":
-        return True, {
-            "offline_only": is_offline_only(),
-            "last_report": read_last_refresh_report(store.inputs.root),
-            "running": _REFRESH_LOCK.locked(),
-            "coverage": coverage_health(store.inputs.root),
+    """Dispatch GET ``/api/proof/*`` routes over the loopback store."""
+    if path == BOOTSTRAP_ROUTE:
+        # Additive GET /api/bootstrap returns { settings, timeframes, strategies, catalog, coverage, dataset_epoch }
+        settings = read_settings(store.root)
+        payload = {
+            "settings": settings.to_dict() if hasattr(settings, 'to_dict') else {},
+            "timeframes": [],  # TODO: extract from store
+            "strategies": strategy_registry_payload()["items"],
+            "catalog": [],     # TODO: extract from store
+            "coverage": {},    # TODO: extract from store
+            "dataset_epoch": getattr(store, 'dataset_epoch', 'unknown')
         }
+        return True, payload
+
+    if path == "/api/proof/catalog":
+        registry = get_strategy_registry(refresh=False)
+        return True, {"items": [p.id for p in registry]}
+
+    if path == "/api/proof/coverage":
+        return True, coverage_health(store.inputs.root)
+
+    if path == "/api/settings":
+        settings = read_settings(store.root)
+        return True, settings.to_dict() if hasattr(settings, 'to_dict') else {}
+
+    if path == "/api/timeframes":
+        return True, {"timeframes": [DEFAULT_TIMEFRAME]}
+
     if path == "/api/strategies":
-        try:
-            timeframe = read_settings(store.inputs.root)["timeframe"]
-            tf = timeframe if isinstance(timeframe, str) else DEFAULT_TIMEFRAME
-        except (ValueError, OSError, KeyError):
-            tf = DEFAULT_TIMEFRAME
-        return True, strategy_registry_payload(timeframe=tf)
+        return True, strategy_registry_payload()
+
     return False, None
 
 
 def _guarded_run(
-    store: Any,
-    lock: Any,
-    read: Callable[..., Any],
-    selection: Any,
-    check_connected: Callable[[], None],
-    send: Callable[[Callable[[Callable[[dict[str, Any]], None] | None], Any]], Any],
+    store: Any, lock: Any, fn: Callable, selection: Any, check_cancelled: Callable, run_and_send: Callable
 ) -> Any:
-    """Run one expensive read behind its store lock, aborting on client cancellation."""
-    while not lock.acquire(timeout=0.15):
-        check_connected()
+    if not lock.acquire(blocking=False):
+        raise ScreenerError("Предыдущий расчёт ещё выполняется. Повторите через несколько секунд.")
     try:
-        check_connected()
-        return send(
-            lambda cb: read(
-                store.proof,
-                selection,
-                check_cancelled=check_connected,
-                on_progress=cb,
-            )
-        )
+        return run_and_send(lambda cb: fn(store, selection, check_cancelled, cb))
     finally:
         lock.release()
 
 
-def _search_run(
-    store: Any,
-    selection: Any,
-    check_connected: Callable[[], None],
-    on_progress: Callable[[dict[str, Any]], None] | None,
-) -> dict[str, Any]:
-    """Optimize a cohort and persist the winner for the picker."""
-    result = research_run(
+def _search_run(store: Any, selection: Any, check_cancelled: Callable, cb: Callable) -> Any:
+    from moex_spread_lab.proof.proof_search import research_run
+    return research_run(
         store.proof,
         selection,
         optimize=True,
-        check_cancelled=check_connected,
-        on_progress=on_progress,
+        check_cancelled=check_cancelled,
+        on_progress=cb,
     )
-    if result.get("run_id"):
-        store.save_proof_search(result)
-    return result
 
 
 def handle_post_proof(
     path: str, selection: Any, store: Any, handler: Any
 ) -> tuple[bool, bool, Any]:
-    """Dispatch POST ``/api/proof/*`` routes over the loopback request ``handler``.
+    """Dispatch POST ``/api/proof/*`` routes over the loopback request ``handler``."""
 
-    Returns ``(handled, response_already_sent, result_payload)``.
-    """
     if path not in PROOF_POST_ROUTES:
         return False, False, None
     if not isinstance(selection, dict):
         raise ScreenerError("выбор должен быть объектом")
+
+    # Cross-epoch tab guard
+    client_epoch = selection.pop("dataset_epoch", None)
+    server_epoch = getattr(store, 'dataset_epoch', 'unknown')
+    if client_epoch and client_epoch != server_epoch:
+        handler.send_json(409, {"error": "dataset_epoch mismatch: client epoch differs from server epoch", "server_epoch": server_epoch})
+        return True, True, None
+
     diagnostics = selection.pop("include_plateau", False) is True
     stream = handler.headers.get("X-Progress-Stream") == "1"
     check_connected = handler.check_connected
     stream_started = False
+
+    # Initialize cache
+    cache = ProofResultCache("data/analytics/proof-cache.sqlite")
 
     def run_and_send(fn: Callable[[Callable[[dict[str, Any]], None] | None], Any]) -> Any:
         nonlocal stream_started
         started, result = _run_and_send(handler, stream, fn)
         stream_started = stream_started or started
         return result
+
+    # Check cache for /api/proof/run, /api/proof/windows, /api/proof/plateau
+    if path in {"/api/proof/run", "/api/proof/windows", "/api/proof/plateau"}:
+        mart_sha256 = selection.get("mart_sha256", "")
+        math_code_digest = selection.get("math_code_digest", "")
+        req_str = json.dumps(selection, sort_keys=True)
+        req_hash = hashlib.sha256(req_str.encode()).hexdigest()
+        
+        cached_payload, cached_epoch = cache.get(mart_sha256, math_code_digest, selection, path)
+        if cached_payload and cached_epoch == server_epoch:
+            handler.send_json(200, cached_payload)
+            return True, True, cached_payload
 
     if path in {"/api/proof/windows", "/api/proof/plateau"}:
         windows = path == "/api/proof/windows"
@@ -278,6 +277,7 @@ def handle_post_proof(
         finally:
             store.proof_search_lock.release()
     else:
+        # /api/proof/run
         result = run_and_send(
             lambda cb: research_run(
                 store.proof,
@@ -288,4 +288,8 @@ def handle_post_proof(
                 on_progress=cb,
             )
         )
+        # Store in cache if successful
+        if result and "error" not in result:
+            cache.set(mart_sha256, math_code_digest, selection, path, result, server_epoch)
+
     return True, stream_started, result

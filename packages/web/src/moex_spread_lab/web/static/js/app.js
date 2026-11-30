@@ -143,8 +143,32 @@ async function show(fromSearch = false) {
   startProgress('chart', 'Запуск расчёта окна…', 8, 32, 900);
   status('');
   paintPlateaus(null, 'Выполняется расчёт…');
+    // Asynchronous plateau fetch with AbortController + analysisRequestId protection
+    if (state.chartWithLamps && next.result && next.result.run_id) {
+      const plateauController = new AbortController();
+      const plateauRequest = { 
+        ...request, 
+        include_plateau: true, 
+        dataset_epoch: state.datasetEpoch, 
+        analysisRequestId: next.result.run_id 
+      };
+      fetch('/api/proof/plateau', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(plateauRequest),
+        signal: plateauController.signal
+      })
+      .then(r => r.json())
+      .then(data => { 
+        if (fresh() && data && !data.error) paintPlateaus(data, 'Готово'); 
+      })
+      .catch(err => { if (err.name !== 'AbortError' && fresh()) paintPlateaus(null, 'Ошибка плато'); });
+      
+      // Store controller to cancel if window switches
+      state.plateauController = plateauController;
+    }
   try {
-    const next = await apiStream('/api/proof/run', { ...request, include_plateau: state.chartWithLamps }, controller.signal, ev => {
+    const next = await apiStream('/api/proof/run', { ...request, include_plateau: false, dataset_epoch: state.datasetEpoch }, controller.signal, ev => {
       if (!fresh()) return;
       const ceil = ev.stage === 'prepare' ? 32 : ev.stage === 'run' ? 56 : 95;
       updateProgressChannel('chart', ev.percent || 0, ev.label || 'Расчёт окна…', ceil, ev.stage === 'run' ? 900 : 0);

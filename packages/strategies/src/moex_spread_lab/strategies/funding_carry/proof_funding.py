@@ -16,7 +16,12 @@ from moex_spread_lab.core.settings import EvaluationSplit
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.data import universe as _catalog
 
-from ..pair_data import daily_volumes, history_source, positive_leg_days
+from ..pair_data import (
+    daily_volumes,
+    history_source,
+    mart_file_available,
+    positive_leg_days,
+)
 from .funding_recheck import format_evidence_notes
 from .timeline import (
     DSVD_NOTICE,
@@ -37,6 +42,11 @@ from .timeline import (
 
 HISTORY_WINDOWS: dict[str, tuple[str, str]] = _catalog.HISTORY_WINDOWS
 PAIRS: tuple[dict[str, str], ...] = _catalog.PAIRS
+
+
+def _file_exists(root: Path, path: Path) -> bool:
+    avail = mart_file_available(root, path)
+    return avail if avail is not None else path.is_file()
 
 
 def _default_history_source(inputs: Any, pair_id: str, secid: str) -> dict[str, Any]:
@@ -132,7 +142,9 @@ class ProofFunding:
                 for secid in (p["near"], p["far"]):
                     directory = self.inputs.history_cache(pid)
                     key = (directory, secid, a, b)
-                    if key in seen or not (directory / f"{secid}-{a}-{b}-0.json").is_file():
+                    if key in seen or not _file_exists(
+                        self.inputs.root, directory / f"{secid}-{a}-{b}-0.json"
+                    ):
                         continue
                     seen.add(key)
                     dates |= self._settled_dates(key, pid, secid)
@@ -149,7 +161,7 @@ class ProofFunding:
     ) -> None:
         cutoff = through[:10] if through is not None else None
         try:
-            if not funding_files[0].is_file():
+            if not _file_exists(self.inputs.root, funding_files[0]):
                 raise W0Error("Нет локальных данных SWAPRATE.")
             if not positive_days:
                 raise W0Error("Нет общих дней с положительным объёмом обеих ног.")
@@ -189,7 +201,7 @@ class ProofFunding:
         for name, files in (("mean_reversion", price_files), ("funding_only", funding_files)):
             if name == "funding_only" and not is_perp:
                 reasons[name] = "Стратегия фондирования требует вечного фьючерса."
-            elif any(not p.is_file() for p in files):
+            elif any(not _file_exists(self.inputs.root, p) for p in files):
                 reasons[name] = "Нет локальных данных для выбранного интервала."
         if is_perp and len(reasons) < 2:
             self._verify_perpetual_funding(pair, positive_days, funding_files, reasons, through)

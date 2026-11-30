@@ -22,6 +22,7 @@ from moex_spread_lab.data.lake.inputs_manifest import read_inputs_manifest
 from moex_spread_lab.strategies.registry import builtin_pair_strategies
 
 from ..funding_carry.study import fetch_history
+from ..mart_sources import active_mart, mart_instruments
 from ..pair_data import daily_volumes, leg_volumes, positive_leg_days
 from .inputs import BarSeries, CandleSummary, ScreenerInputs, _candle_summary, _make_proof_funding
 
@@ -86,6 +87,9 @@ def _read_instruments(path: Path) -> Instruments:
 
 def _load_instruments(inputs: ScreenerInputs) -> Instruments:
     """Current intake first, then historical terms layered on top (unknown keys kept)."""
+    mart_inst = mart_instruments(inputs.root)
+    if mart_inst is not None:
+        return mart_inst
     instruments = _read_instruments(inputs.root / "data/w1/historical-contracts.json")
     instruments.update(_read_instruments(inputs.contracts))
     return instruments
@@ -107,7 +111,14 @@ def _leg_summary_through(series: BarSeries, through: str | None) -> CandleSummar
         if row.get("begin") and _bar_within_through(row["begin"], through)
     ]
     timestamps = {str(row["begin"]) for row in rows if row.get("close") is not None}
-    return CandleSummary(timestamps=frozenset(timestamps), volumes=daily_volumes(rows))
+    closes = {
+        str(row["begin"]).replace(" ", "T"): row.get("close")
+        for row in rows
+        if row.get("begin") and row.get("close") is not None
+    }
+    return CandleSummary(
+        timestamps=frozenset(timestamps), volumes=daily_volumes(rows), closes=closes
+    )
 
 
 def _pair_bar_stats(
@@ -224,14 +235,14 @@ def _window_margin(
     try:
         marks: list[dict[str, Any]] = []
         for secid in (pair["near"], pair["far"]):
-            rows = inputs.bars(pair["pair_id"], secid, timeframe, columns=("begin", "close")).rows
+            summary = _leg_summary_through(
+                inputs.bars(
+                    pair["pair_id"], secid, timeframe, columns=("begin", "close", "volume")
+                ),
+                through,
+            )
             marks.append(
-                {
-                    str(r["begin"]).replace(" ", "T"): r.get("close")
-                    for r in rows
-                    if start <= str(r["begin"])[:10] <= end
-                    and (through is None or _bar_within_through(r["begin"], through))
-                }
+                {ts: close for ts, close in summary["closes"].items() if start <= ts[:10] <= end}
             )
         common = marks[0].keys() & marks[1].keys()
         return maximum_contracts_margin(
@@ -505,12 +516,18 @@ def catalog(
             )
     for entry in pairs:
         _gate_contract_terms(entry, instruments)
+    mart = active_mart(inputs.root)
+    manifest_sha = (
+        manifest.get("manifest_sha256")
+        if manifest
+        else (mart.manifest.get("inputs_manifest_sha256") if mart is not None else None)
+    )
     return {
         "timeframe": timeframe,
         "pairs": pairs,
         "strategies": STRATEGIES,
         "execution_defaults": {"slippage_ticks": 1.0, "quantity": 1},
         "min_daily_volume": MIN_DAILY_VOLUME,
-        "manifest_sha256": manifest.get("manifest_sha256") if manifest else None,
+        "manifest_sha256": manifest_sha,
         "price_warning": "Исторические candle/расчётные значения — аналитические ценовые прокси, не исполнения.",
     }

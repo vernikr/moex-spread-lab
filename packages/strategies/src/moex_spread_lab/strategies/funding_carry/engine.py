@@ -15,6 +15,7 @@ from moex_spread_lab.accounting.account_risk import assess_vtb_pair
 from moex_spread_lab.core.derived_cache import HashedJSONCache
 from moex_spread_lab.core.w0 import W0Error, load_contracts, read_hashed_json
 
+from ..pair_data import mart_benchmark_rows_for, mart_pair_contracts
 from .report import (
     build_carry_report,
     build_cost_profile,
@@ -36,6 +37,9 @@ def _kv(keys: str, values: tuple[Any, ...]) -> dict[str, Any]:
 
 
 def _benchmark_rows(path: Path) -> tuple[dict[str, dict[str, Any]], str]:
+    mart_res = mart_benchmark_rows_for(path)
+    if mart_res is not None:
+        return mart_res
     resolved = path.resolve()
     try:
         stat = resolved.stat()
@@ -447,7 +451,9 @@ def build_carry_strategy(
     near, far = carry_result.get("near"), carry_result.get("far")
     if not isinstance(near, str) or not isinstance(far, str):
         raise CarryStrategyError("carry contract identities are required")
-    contracts, contracts_hash = load_contracts(contracts_path, near, far)
+    contracts, contracts_hash = mart_pair_contracts(
+        contracts_path, near, far, error=CarryStrategyError
+    ) or load_contracts(contracts_path, near, far)
     far_exp = contracts[far].get("expiry")
     cutoff, assign_start, assign_status = _expiry_windows(
         rows, far, far_exp, cfg.buf_days, cfg.assign_days
@@ -490,6 +496,7 @@ def build_carry_strategy(
         observed_daily_pnl=[float(r["daily_gross_carry_pnl"]) for r in rows[1:]],
         quantity=cfg.qty,
         reference_prices=(rows[0]["near_settle"], rows[0]["far_settle"]),
+        loaded_contracts=(contracts, contracts_hash),
     )
     return build_carry_report(
         sim,

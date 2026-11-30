@@ -14,6 +14,7 @@ from moex_spread_lab.data import DataLakeError, MarketDataStore
 from moex_spread_lab.data.lake import BarSeries
 
 from ..calendar_eval import row_dict
+from ..mart_sources import active_mart
 from .contracts import (
     MIN_H1_CALENDAR_OBSERVATIONS,
     MIN_H1_NATIVE_SESSION_VOLUME,
@@ -184,6 +185,35 @@ def _decode_bar_series(source: BarSeries, secid: str) -> tuple[dict[str, Any] | 
     return _h1_source(secid, source.source_path, source.source_sha256, rows)
 
 
+def _read_mart_h1_candles(
+    root: Path,
+    bar_store: MarketDataStore,
+    secid: str,
+    cache: dict[str, tuple[tuple[Any, ...], tuple[dict[str, Any] | None, str | None]]],
+    attempted: set[str],
+    *,
+    allow_fetch: bool,
+    offline: bool,
+) -> tuple[bool, tuple[dict[str, Any] | None, str | None]]:
+    mart = active_mart(root)
+    if mart is None:
+        return False, (None, None)
+    key = ("mart_h1", mart.digest, secid)
+    cached = cache.get(secid)
+    if cached and cached[0] == key:
+        return True, cached[1]
+    path, _ = bar_store.resolve_h1(secid)
+    if path is None:
+        if allow_fetch:
+            return True, fetch_h1_candles(root, secid, cache, attempted, offline=offline)
+        miss = (None, "no_local_file")
+        cache[secid] = key, miss
+        return True, miss
+    result = _decode_bar_series(mart.read(path), secid)
+    cache[secid] = key, result
+    return True, result
+
+
 def read_h1_candles(
     root: Path,
     bar_store: MarketDataStore,
@@ -195,6 +225,11 @@ def read_h1_candles(
     offline: bool = False,
 ) -> tuple[dict[str, Any] | None, str | None]:
     try:
+        handled, mart_result = _read_mart_h1_candles(
+            root, bar_store, secid, cache, attempted, allow_fetch=allow_fetch, offline=offline
+        )
+        if handled:
+            return mart_result
         path, _ = bar_store.resolve_h1(secid)
         if path is None:
             return (

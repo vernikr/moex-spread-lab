@@ -25,6 +25,7 @@ from moex_spread_lab.core.universe import PAIR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.strategies import PRICE_FILLS, pair_fill
 from moex_spread_lab.strategies.funding_carry.proof_funding import ProofFunding
+from moex_spread_lab.strategies.mart_sources import mart_input_hashes, mart_pair_contracts
 from moex_spread_lab.strategies.pair_mean_reversion.engine import AnalyticsError
 from moex_spread_lab.strategies.pair_screener import (
     _pair,
@@ -250,6 +251,19 @@ def _replay_once(spec: ReplaySpec, price_strategy: bool, metrics_only: bool) -> 
     return run_carry(spec, metrics_only=metrics_only)
 
 
+def _pair_source_hashes(inputs: Any) -> dict[str, Any]:
+    mart_hashes = mart_input_hashes(inputs.root)
+    if mart_hashes is not None:
+        return dict(mart_hashes)
+    return {
+        "benchmark_sha256": sha256_bytes(inputs.benchmark),
+        "contracts_sha256": sha256_bytes(inputs.contracts),
+        "historical_contracts_sha256": sha256_bytes(
+            inputs.contracts.parent / "historical-contracts.json"
+        ),
+    }
+
+
 def prepare_pair(
     service: Any,
     selection: dict[str, Any],
@@ -279,6 +293,7 @@ def prepare_pair(
             quantity=quantity,
             initial_capital=settings.initial_capital_rub,
             reference_prices=reference_prices,
+            loaded_contracts=mart_pair_contracts(inputs.contracts, near, far),
         )
         if not settings.allow_failed_capital and not risk["summary"]["all_scenarios_passed"]:
             raise W0Error("пара не проходит стресс-экран рабочего капитала")
@@ -303,13 +318,7 @@ def prepare_pair(
     )
     risk_for(execution_settings(selection)["quantity"])
     # Reuse immutable input hashes throughout this request's Optuna trials.
-    source_hashes = {
-        "benchmark_sha256": sha256_bytes(inputs.benchmark),
-        "contracts_sha256": sha256_bytes(inputs.contracts),
-        "historical_contracts_sha256": sha256_bytes(
-            inputs.contracts.parent / "historical-contracts.json"
-        ),
-    }
+    source_hashes = _pair_source_hashes(inputs)
     prepared = (*prepared, source_hashes)
     pair_cache: dict[str, Any] = {
         "through": {},

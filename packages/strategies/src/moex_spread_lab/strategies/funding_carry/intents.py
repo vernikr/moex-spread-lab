@@ -15,6 +15,7 @@ from moex_spread_lab.core.universe import PAIR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error, load_contracts
 
 from ..base import build_date_index, evaluate_plugin_intents, require_finite_number
+from ..pair_data import mart_file_available, mart_pair_contracts
 
 _NO_STUDY_ROWS = "Нет пригодного ряда расчётных цен carry."
 _BAD_STUDY = "Некорректные расчётные цены или порядок дат carry."
@@ -73,17 +74,22 @@ def _validate_study_rows(
 def _expiry_from_contracts_path(
     window: WindowSnapshot, study: Mapping[str, Any], near: str | None, far: str
 ) -> Any:
+    near_id = str(near or far)
     cpath = window.extra.get("contracts_path")
     if isinstance(cpath, Path):
-        contracts, _ = load_contracts(cpath, str(near or far), far)
+        contracts, _ = mart_pair_contracts(cpath, near_id, far) or load_contracts(
+            cpath, near_id, far
+        )
         return contracts[far].get("expiry")
     prov = study.get("provenance")
     if isinstance(prov, Mapping):
         prov_path: Any = cast(Mapping[str, Any], prov).get("contracts_path")
         if isinstance(prov_path, str):
             path = Path(prov_path)
-            if path.is_file():
-                contracts, _ = load_contracts(path, str(near or far), far)
+            if mart_file_available(path.parents[2], path):
+                contracts, _ = mart_pair_contracts(path, near_id, far) or load_contracts(
+                    path, near_id, far
+                )
                 return contracts[far].get("expiry")
     return _UNSET
 

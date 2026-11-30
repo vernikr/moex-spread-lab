@@ -16,6 +16,7 @@ from moex_spread_lab.data.lake import BarSeries
 
 from ..funding_carry.proof_funding import ProofFunding
 from ..funding_carry.study import fetch_history
+from ..mart_sources import active_mart
 from ..pair_data import (
     HISTORY_WINDOWS,
     PAIRS,
@@ -54,10 +55,11 @@ __all__ = [
 
 
 class CandleSummary(TypedDict):
-    """Timestamps and per-session volumes read once per leg series."""
+    """Timestamps, close map, and per-session volumes read once per leg series."""
 
     timestamps: frozenset[str]
     volumes: dict[str, float | None]
+    closes: dict[str, Any]
 
 
 class ScreenerError(W0Error):
@@ -87,8 +89,12 @@ class ScreenerInputs:
         spec = get_timeframe(timeframe)
         if spec.id == "1h":
             return self.bar_store.select_h1(secid)
-        screened = self.root / "data/w1/candles-screen" / f"{secid}_{spec.file_suffix}.json"
+        screened_rel = Path("data/w1/candles-screen") / f"{secid}_{spec.file_suffix}.json"
+        screened = self.root / screened_rel
         intake = self.root / "data/w1/candles" / f"{secid}_{spec.file_suffix}.json"
+        mart = active_mart(self.root)
+        if mart is not None:
+            return screened if mart.has_path(screened_rel) else intake
         return screened if screened.is_file() else intake
 
     def bars(
@@ -99,7 +105,11 @@ class ScreenerInputs:
         *,
         columns: tuple[str, ...] | None = None,
     ) -> BarSeries:
-        return self.bar_store.read(self.candles(pair_id, secid, timeframe), columns=columns)
+        target = self.candles(pair_id, secid, timeframe)
+        mart = active_mart(self.root)
+        if mart is not None:
+            return mart.read(target)
+        return self.bar_store.read(target, columns=columns)
 
     def history_cache(self, pair_id: str) -> Path:
         return history_cache_dir(self.root, pair_id)
@@ -116,16 +126,24 @@ _CANDLE_SUMMARY_CACHE: HashedJSONCache[tuple[Any, ...], CandleSummary] = HashedJ
 
 
 def _candle_summary(series: BarSeries) -> CandleSummary:
-    """Cached candle timestamps and per-session volumes for one leg."""
+    """Cached candle timestamps, closes, and per-session volumes for one leg."""
     cached = _CANDLE_SUMMARY_CACHE.get(series.cache_key)
     if cached is not None:
         return cached
-    timestamps = {
-        str(row["begin"])
-        for row in series.rows
-        if row.get("begin") and row.get("close") is not None
-    }
-    result = CandleSummary(timestamps=frozenset(timestamps), volumes=daily_volumes(series.rows))
+    timestamps: set[str] = set()
+    closes: dict[str, Any] = {}
+    for row in series.rows:
+        begin = row.get("begin")
+        close = row.get("close")
+        if begin and close is not None:
+            stamp = str(begin)
+            timestamps.add(stamp)
+            closes[stamp.replace(" ", "T")] = close
+    result = CandleSummary(
+        timestamps=frozenset(timestamps),
+        volumes=daily_volumes(series.rows),
+        closes=closes,
+    )
     _CANDLE_SUMMARY_CACHE.put(series.cache_key, result)
     return result
 

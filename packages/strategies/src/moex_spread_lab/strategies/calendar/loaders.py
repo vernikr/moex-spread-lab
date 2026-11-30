@@ -17,6 +17,7 @@ from typing import Any
 
 from moex_spread_lab.data.iss.catalog import IssHistoryError, fetch_history
 
+from ..mart_sources import active_mart_index, mart_cached_till_date, mart_fetch_history
 from .contracts import ASSETS, FX_SOURCE, HISTORY_FIELDS, HISTORY_FROM, contract_chain, spread_id
 
 
@@ -31,10 +32,16 @@ def cached_secids(
     handful of contracts are cached; this keeps a synthetic-fixture catalog call in the sub-second
     range instead of paying a rate-limit sleep or an HTTP round-trip per missing symbol.
     """
-    try:
-        names = {entry.name for entry in os.scandir(cache_dir) if entry.name.endswith(".json")}
-    except OSError:
-        return []
+    names: set[str] | None = None
+    if cache_dir.name == "spread-history-cache":
+        index = active_mart_index(cache_dir.parent.parent)
+        if index is not None:
+            names = set(index.pages_by_dir.get("data/spread-history-cache", {}))
+    if names is None:
+        try:
+            names = {entry.name for entry in os.scandir(cache_dir) if entry.name.endswith(".json")}
+        except OSError:
+            return []
     pattern = re.compile(rf"^(?P<secid>.+)-{HISTORY_FROM}-{re.escape(till_date)}-\d+\.json$")
     found = {m.group("secid") for name in names if (m := pattern.match(name))}
     return [secid for secid in secids if secid in found]
@@ -61,18 +68,33 @@ def fetch_inputs(
         secids += [*chain, *(spread_id(n, f) for n, f in itertools.pairwise(chain))]
     if opener is not None:
         secids = cached_secids(cache_dir, secids, till_date)
+    use_mart = opener is not None and cache_dir.name == "spread-history-cache"
+    mart_root = cache_dir.parent.parent if use_mart else None
 
     def load(secid: str) -> tuple[str, dict[str, dict[str, Any]] | None]:
         try:
-            source = fetch_history(
-                secid,
-                HISTORY_FROM,
-                till_date,
-                cache_dir=cache_dir,
-                delay_seconds=delay_seconds,
-                fields=HISTORY_FIELDS,
-                **extra,
+            source = (
+                mart_fetch_history(
+                    mart_root,
+                    cache_dir,
+                    secid,
+                    HISTORY_FROM,
+                    till_date,
+                    fields=HISTORY_FIELDS,
+                )
+                if mart_root is not None
+                else None
             )
+            if source is None:
+                source = fetch_history(
+                    secid,
+                    HISTORY_FROM,
+                    till_date,
+                    cache_dir=cache_dir,
+                    delay_seconds=delay_seconds,
+                    fields=HISTORY_FIELDS,
+                    **extra,
+                )
         except IssHistoryError:
             return secid, None
         return secid, {str(row["TRADEDATE"]): row for row in source["rows"]}
@@ -84,6 +106,10 @@ def fetch_inputs(
 
 
 def cached_till_date(cache_dir: Path) -> str | None:
+    if cache_dir.name == "spread-history-cache":
+        has_mart, mart_till = mart_cached_till_date(cache_dir.parent.parent, HISTORY_FROM)
+        if has_mart:
+            return mart_till
     found = {
         m.group(1)
         for path in cache_dir.glob("*.json")

@@ -15,6 +15,7 @@ from moex_spread_lab.core.w0 import W0Error, read_hashed_json
 from moex_spread_lab.data import DataLakeError, LegacyJsonBarStore
 from moex_spread_lab.data.lake import BarSeries
 
+from ..mart_sources import mart_benchmark_rows_for
 from ..pair_mean_reversion.engine import load_contracts
 
 # Preserve pre-leaf wildcard bindings as well as the declared screener hooks.
@@ -176,14 +177,21 @@ def _normalized_series(
     timeframe: str | None = options.get("timeframe")
     near_series = _bar_series(near_source)
     far_series = _bar_series(far_source)
-    benchmark_payload, benchmark_hash = _read_json(benchmark_path)
+    mart_bench = mart_benchmark_rows_for(benchmark_path)
+    if mart_bench is not None:
+        benchmark, benchmark_hash = mart_bench
+    else:
+        benchmark_payload, benchmark_hash = _read_json(benchmark_path)
+        if benchmark_payload.get("schema_version") != "lqdt-lineage.v1":
+            raise ScreenError("screen requires lqdt-lineage.v1 benchmark")
+        benchmark = {
+            row["date"]: row for row in benchmark_payload.get("rows", []) if row.get("date")
+        }
     if (
         near_series.schema_version != "iss-candles.v1"
         or far_series.schema_version != "iss-candles.v1"
     ):
         raise ScreenError("screen requires iss-candles.v1 pair inputs")
-    if benchmark_payload.get("schema_version") != "lqdt-lineage.v1":
-        raise ScreenError("screen requires lqdt-lineage.v1 benchmark")
     try:
         spec = (
             get_timeframe(timeframe)
@@ -199,7 +207,6 @@ def _normalized_series(
     near_mult = float(near_c["tick_value"]) / float(near_c["tick_size"])
     far_mult = float(far_c["tick_value"]) / float(far_c["tick_size"])
     common_tick_rub = max(float(near_c["tick_value"]), float(far_c["tick_value"]), 1.0)
-    benchmark = {row["date"]: row for row in benchmark_payload.get("rows", []) if row.get("date")}
     rows = _build_normalized_rows(
         _rows_by_ts(near_series),
         _rows_by_ts(far_series),

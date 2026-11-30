@@ -16,6 +16,8 @@ from moex_spread_lab.data.iss.catalog import (
 )
 from moex_spread_lab.data.iss.catalog import fetch_history as _iss_fetch_history
 
+from ..pair_data import mart_fetch_history, mart_pair_contracts
+
 CARRY_SCHEMA = "carry-study.v1"
 STRATEGY_SCHEMA = "carry-strategy.v1"
 FUNDING_REGIMES: tuple[dict[str, Any], ...] = (
@@ -62,6 +64,20 @@ def fetch_history(
     till_date: str,
     **options: Any,
 ) -> dict[str, Any]:
+    cache_dir = options.get("cache_dir")
+    if bool(options.get("cache_only", False)) and isinstance(cache_dir, Path):
+        mart_res = mart_fetch_history(
+            cache_dir.parent.parent,
+            cache_dir,
+            secid,
+            from_date,
+            till_date,
+            fields=options.get("fields", HISTORY_FIELDS),
+            allow_empty=bool(options.get("allow_empty", False)),
+            error=CarryError,
+        )
+        if mart_res is not None:
+            return mart_res
     return _iss_fetch_history(
         secid,
         from_date,
@@ -263,7 +279,9 @@ def build_carry_study(
     through: str | None = options.get("through")
     near_rows, near_provenance = _normalize_history(near_source, near)
     far_rows, far_provenance = _normalize_history(far_source, far)
-    contracts, contracts_hash = load_contracts(contracts_path, near, far)
+    contracts, contracts_hash = mart_pair_contracts(contracts_path, near, far) or load_contracts(
+        contracts_path, near, far
+    )
     near_contract, far_contract = contracts[near], contracts[far]
     common_dates = sorted((set(near_rows) & set(far_rows)) - set(no_clearing_dates))
     if through is not None:

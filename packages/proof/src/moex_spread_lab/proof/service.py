@@ -277,10 +277,17 @@ class ProofService:
         )
         result = self.prepare(selection, calendar=self.calendar_data, settings=strict)(selection)
         from moex_spread_lab.data.lake.inputs_manifest import read_inputs_manifest
+        from moex_spread_lab.strategies.mart_sources import active_mart
 
         manifest = read_inputs_manifest(self.root)
-        if manifest is not None and "manifest_sha256" not in result:
-            result = {**result, "manifest_sha256": manifest.get("manifest_sha256")}
+        mart = active_mart(self.root) if manifest is None else None
+        manifest_sha = (
+            manifest.get("manifest_sha256")
+            if manifest is not None
+            else (mart.manifest.get("inputs_manifest_sha256") if mart is not None else None)
+        )
+        if manifest_sha is not None and "manifest_sha256" not in result:
+            result = {**result, "manifest_sha256": manifest_sha}
         return result
 
     def prepare(

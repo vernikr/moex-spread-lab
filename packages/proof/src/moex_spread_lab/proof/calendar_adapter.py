@@ -9,6 +9,7 @@ from moex_spread_lab.accounting.costs import cost_totals as _cost_totals
 from moex_spread_lab.core.universe import CALENDAR_UNIVERSE
 from moex_spread_lab.core.w0 import run_id
 from moex_spread_lab.strategies import REFERENCE_WARNING, attach_entry_levels
+from moex_spread_lab.strategies.mart_sources import mart_history_file_digests, mart_input_hashes
 
 from .payload_tools import (
     FORCED_EXIT_REASONS,
@@ -120,16 +121,33 @@ def _history_digests(cache: Path, names: dict[str, str | None]) -> dict[str, str
     return provenance
 
 
+def _mart_calendar_provenance(root: Path, names: dict[str, str | None]) -> dict[str, str] | None:
+    mart_hist = mart_history_file_digests(root, "data/spread-history-cache", names)
+    mart_hashes = mart_input_hashes(root)
+    if mart_hist is None or mart_hashes is None:
+        return None
+    provenance = dict(mart_hist)
+    for label in ("contracts", "benchmark"):
+        val = mart_hashes.get(f"{label}_sha256")
+        if val:
+            provenance[f"{label}_sha256"] = val
+    ruonia_digest = sha256_bytes(root / "data/benchmark-cache/CBR_RUONIA.json")
+    if ruonia_digest:
+        provenance["ruonia_sha256"] = ruonia_digest
+    return provenance
+
+
 def calendar_provenance(root: Path, selection: dict[str, Any]) -> dict[str, str]:
     legs = str(selection.get("pair") or "").split("/")
-    provenance = _history_digests(
-        root / "data/spread-history-cache",
-        {
-            "near_history": legs[0] if legs and legs[0] else None,
-            "far_history": legs[1] if len(legs) > 1 and legs[1] else None,
-            "spread_history": selection.get("spread_instrument"),
-        },
-    )
+    names = {
+        "near_history": legs[0] if legs and legs[0] else None,
+        "far_history": legs[1] if len(legs) > 1 and legs[1] else None,
+        "spread_history": selection.get("spread_instrument"),
+    }
+    mart_prov = _mart_calendar_provenance(root, names)
+    if mart_prov is not None:
+        return mart_prov
+    provenance = _history_digests(root / "data/spread-history-cache", names)
     for label, relative in (
         ("contracts", "data/w1/current-intake.json"),
         ("benchmark", "data/benchmark/lqdt-lineage.json"),

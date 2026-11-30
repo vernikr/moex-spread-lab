@@ -15,6 +15,7 @@ from moex_spread_lab.data.iss.history_eligibility import history_page_is_eligibl
 from moex_spread_lab.data.iss.iss_http import HISTORY_PAGE_SIZE
 
 from ..base import calendar_proof_plugin_ids, discover_strategies
+from ..mart_sources import active_mart_index, mart_cached_till_date, mart_calendar_terms
 from .contracts import (
     ASSETS,
     FILL_LABELS,
@@ -71,9 +72,19 @@ def scan_cache_json_sigs(
     return files, dir_sig
 
 
+def ruonia_stat_sig(root: Path) -> tuple[int, int] | None:
+    try:
+        st = (root / "data/benchmark-cache/CBR_RUONIA.json").stat()
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
 def asset_eod_signature(
     cache_dir: Path, asset: str, till: str, extras_sig: tuple[Any, ...]
 ) -> tuple[Any, ...]:
+    if extras_sig[:1] == ("mart",):
+        return (extras_sig, till, asset)
     needed = {asset}
     fx = ASSETS.get(asset, {}).get("fx")
     if fx:
@@ -111,6 +122,9 @@ def asset_eod_signature(
 def asset_h1_signature(
     root: Path, bar_store: Any, asset: str, data: dict[str, Any], eod_sig: Any
 ) -> tuple[Any, ...]:
+    index = active_mart_index(root)
+    if index is not None:
+        return (eod_sig, "mart_h1", index.digest)
     secids: set[str] = set()
     for dw in data["windows"].get(asset, []):
         secids.update((dw["near"], dw["far"], spread_id(dw["near"], dw["far"])))
@@ -348,6 +362,22 @@ def build_loaded_dict(
 
 
 def load_shared_metadata(root: Path, cache: Path, read_benchmark_fn: Any) -> dict[str, Any]:
+    index = active_mart_index(root)
+    if index is not None:
+        _, till = mart_cached_till_date(root, HISTORY_FROM)
+        if till is None:
+            raise W0Error("calendar history is not cached; run calendar-study first")
+        contract_terms = mart_calendar_terms(root, tuple(ASSETS)) or {}
+        ruonia_rates = ruonia(root / "data/benchmark-cache/CBR_RUONIA.json")
+        b_dates, benchmark = index.benchmark
+        return {
+            "till": till,
+            "terms": contract_terms,
+            "ruonia": ruonia_rates,
+            "benchmark": dict(benchmark),
+            "benchmark_dates": list(b_dates),
+            "extras_sig": ("mart", index.digest, ruonia_stat_sig(root)),
+        }
     extras = stat_extras(root)
     till = cached_till_date(cache)
     if till is None:

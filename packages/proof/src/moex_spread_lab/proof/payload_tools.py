@@ -37,6 +37,10 @@ from moex_spread_lab.core.universe import (
 )
 from moex_spread_lab.core.w0 import W0Error, canonical_bytes, read_hashed_json
 from moex_spread_lab.data.iss.history_eligibility import history_eligibility_signature
+from moex_spread_lab.strategies.mart_sources import (
+    mart_benchmark_marks_for,
+    mart_instruments_for_path,
+)
 
 PROOF_SCHEMA = "execution-proof.v1"
 FORCED_EXIT_REASONS = frozenset(
@@ -89,6 +93,9 @@ def _benchmark_marks_from(payload: dict[str, Any]) -> tuple[list[str], dict[str,
 
 def benchmark_marks(path: Path) -> tuple[list[str], dict[str, float]]:
     """LQDT benchmark date axis and mark map, memoised on file identity."""
+    mart_res = mart_benchmark_marks_for(path)
+    if mart_res is not None:
+        return mart_res
     resolved = path.resolve()
     try:
         stat = resolved.stat()
@@ -148,6 +155,9 @@ def rel_pct(value: Any, base: Any) -> float | None:
 
 def load_instruments(contracts_path: Path) -> dict[str, dict[str, Any]]:
     """Current and historical contract terms keyed by secid, memoised on file identity."""
+    mart_res = mart_instruments_for_path(contracts_path)
+    if mart_res is not None:
+        return mart_res
     try:
         resolved = contracts_path.resolve()
         stat = resolved.stat()
@@ -199,6 +209,9 @@ def load_contracts_for_side_cost(
     or corrupt contracts file still raises — it must never degrade into an
     empty mapping, which would silently price side cost as zero.
     """
+    mart_res = mart_instruments_for_path(contracts_path)
+    if mart_res is not None:
+        return {secid: row for secid, row in mart_res.items() if secid in (near, far)}
     resolved = contracts_path.resolve()
     stat = resolved.stat()
     historical_path = resolved.parent / "historical-contracts.json"

@@ -12,7 +12,14 @@ from pathlib import Path
 from typing import Any
 
 from moex_spread_lab.data import universe as _catalog
-from moex_spread_lab.data.iss.catalog import fetch_history
+from moex_spread_lab.data.iss.catalog import IssHistoryError, fetch_history
+
+from .mart_sources import (
+    mart_benchmark_rows_for,
+    mart_fetch_history,
+    mart_file_available,
+    mart_pair_contracts,
+)
 
 HISTORY_WINDOWS: dict[str, tuple[str, str]] = _catalog.HISTORY_WINDOWS
 PAIRS: tuple[dict[str, str], ...] = _catalog.PAIRS
@@ -89,11 +96,16 @@ def history_source(
 ) -> dict[str, Any]:
     """Read one leg's ISS history pages from the pair's offline cache only."""
     start, end = HISTORY_WINDOWS[pair_id]
+    cache_dir = history_cache_dir(root, pair_id)
+    if fetch_fn is fetch_history:
+        mart_res = mart_fetch_history(root, cache_dir, secid, start, end, error=IssHistoryError)
+        if mart_res is not None:
+            return mart_res
     return fetch_fn(
         secid,
         start,
         end,
-        cache_dir=history_cache_dir(root, pair_id),
+        cache_dir=cache_dir,
         delay_seconds=0,
         cache_only=True,
         opener=_offline_only,
@@ -108,5 +120,9 @@ __all__ = [
     "history_cache_dir",
     "history_source",
     "leg_volumes",
+    "mart_benchmark_rows_for",
+    "mart_fetch_history",
+    "mart_file_available",
+    "mart_pair_contracts",
     "positive_leg_days",
 ]

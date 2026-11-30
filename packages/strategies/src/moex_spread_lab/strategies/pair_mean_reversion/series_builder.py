@@ -15,6 +15,8 @@ from moex_spread_lab.core.margin import contracts_margin
 from moex_spread_lab.core.w0 import W0Error, read_hashed_json
 from moex_spread_lab.core.w0 import load_contracts as _load_w0_contracts
 
+from ..pair_data import mart_pair_contracts
+
 ANALYTICS_SCHEMA = "analytical-baseline.v1"
 REQUIRED_COST_COMPONENTS = ("exchange", "clearing", "broker", "slippage", "funding", "exit")
 
@@ -204,6 +206,9 @@ def _date_key(value: Any, field: str) -> str:
 
 
 def load_contracts(path: Path, near: str, far: str) -> tuple[dict[str, Any], str]:
+    mart_res = mart_pair_contracts(path, near, far, error=AnalyticsError)
+    if mart_res is not None:
+        return mart_res
     return _load_w0_contracts(path, near, far, error=AnalyticsError)
 
 

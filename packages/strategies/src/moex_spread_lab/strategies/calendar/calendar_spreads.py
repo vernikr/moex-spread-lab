@@ -12,6 +12,7 @@ from moex_spread_lab.data.iss.history_eligibility import history_eligibility_sig
 from moex_spread_lab.data.iss.iss_http import history_range_closed
 
 from ..calendar_eval import FILLS, account_trades, evaluate_variants, read_benchmark
+from ..mart_sources import active_mart_index
 from .data_cache import (
     asset_eod_signature,
     asset_h1_signature,
@@ -20,6 +21,7 @@ from .data_cache import (
     load_shared_metadata,
     resolve_intraday_till,
     run_calendar_data_proof,
+    ruonia_stat_sig,
     scan_cache_json_sigs,
     slice_window_through,
     stat_extras,
@@ -120,12 +122,20 @@ class CalendarData:
         self._asset_fetched_once: set[str] = set()
 
     def _eod_signature(self) -> tuple[Any, ...]:
+        if self.offline and (index := active_mart_index(self.root)) is not None:
+            return ("mart", index.digest, ruonia_stat_sig(self.root))
         files, _ = scan_cache_json_sigs(self.cache)
         extras = stat_extras(self.root)
         freshness = history_eligibility_signature((self.cache,))
         return (tuple(files), tuple(extras), freshness)
 
     def _shared_metadata(self) -> dict[str, Any]:
+        if self.offline and (index := active_mart_index(self.root)) is not None:
+            sig: tuple[Any, ...] = ("mart", index.digest, ruonia_stat_sig(self.root))
+            if self._shared_meta is None or self._shared_meta_sig != sig:
+                self._shared_meta = load_shared_metadata(self.root, self.cache, read_benchmark)
+                self._shared_meta_sig = sig
+            return self._shared_meta
         dir_sig = None
         if self.cache.is_dir():
             try:
@@ -242,10 +252,14 @@ class CalendarData:
         )
 
     def _intraday_windows_for(
-        self, asset: str, *, allow_fetch: bool = True
+        self, asset: str, *, allow_fetch: bool = True, loaded_data: dict[str, Any] | None = None
     ) -> list[dict[str, Any]]:
         """All H1 windows of one asset, cached by the EOD + H1 signature."""
-        data = self._load_asset(asset) if asset in ASSETS else self._load()
+        data = (
+            loaded_data
+            if loaded_data is not None
+            else (self._load_asset(asset) if asset in ASSETS else self._load())
+        )
         eod_sig = self._loaded_assets_sig.get(asset) or self._loaded_sig
         sig = asset_h1_signature(self.root, self.bar_store, asset, data, eod_sig)
         fkey = f"_fetched_{asset}"
@@ -266,8 +280,10 @@ class CalendarData:
             else []
         )
         self._h1_windows[asset] = wins
-        self._h1_windows_sig[asset] = asset_h1_signature(
-            self.root, self.bar_store, asset, data, eod_sig
+        self._h1_windows_sig[asset] = (
+            asset_h1_signature(self.root, self.bar_store, asset, data, eod_sig)
+            if allow_fetch
+            else sig
         )
         if allow_fetch:
             self._h1_windows_sig[fkey] = (True,)
@@ -277,8 +293,11 @@ class CalendarData:
         self, *, initial_capital: float = INITIAL_CAPITAL, timeframe: str = "1d"
     ) -> dict[str, Any]:
         if timeframe == "1h":
-            self._load()
-            by_asset = {a: self._intraday_windows_for(a, allow_fetch=False) for a in ASSETS}
+            loaded = self._load()
+            by_asset = {
+                a: self._intraday_windows_for(a, allow_fetch=False, loaded_data=loaded)
+                for a in ASSETS
+            }
             all_wins = [w for wins in by_asset.values() for w in wins]
             return build_h1_catalog(
                 by_asset, resolve_intraday_till(self.root, all_wins), initial_capital

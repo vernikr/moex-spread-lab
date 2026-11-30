@@ -17,7 +17,7 @@ def margin_metadata() -> dict[str, str | float]:
 
 
 def _number(value: Any, label: str, *, positive: bool = False) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         raise W0Error(f"Missing or invalid margin input: {label}")
     result = float(value)
     if not math.isfinite(result) or (positive and result <= 0):
@@ -27,9 +27,15 @@ def _number(value: Any, label: str, *, positive: bool = False) -> float:
 
 def pair_margin(near_notional_rub: float, far_notional_rub: float) -> float:
     """Notionals already include each leg's quantity and RUB conversion."""
-    near = _number(near_notional_rub, "near RUB notional")
-    far = _number(far_notional_rub, "far RUB notional")
-    return MARGIN_RATE * max(abs(near), abs(far))
+    if type(near_notional_rub) not in (float, int) or not math.isfinite(
+        near := float(near_notional_rub)
+    ):
+        raise W0Error("Missing or invalid margin input: near RUB notional")
+    if type(far_notional_rub) not in (float, int) or not math.isfinite(
+        far := float(far_notional_rub)
+    ):
+        raise W0Error("Missing or invalid margin input: far RUB notional")
+    return MARGIN_RATE * (abs(near) if abs(near) >= abs(far) else abs(far))
 
 
 def leg_notional(contract: Mapping[str, Any], price: float, quantity: float = 1) -> float:
@@ -52,14 +58,35 @@ def contracts_margin(
     )
 
 
+def _finite_price(value: Any) -> float:
+    if type(value) not in (float, int) or not math.isfinite(price := float(value)):
+        raise W0Error("Missing or invalid margin input: leg price")
+    return abs(price)
+
+
 def maximum_contracts_margin(
     near: Mapping[str, Any],
     far: Mapping[str, Any],
     price_pairs: Iterable[tuple[float, float]],
 ) -> float:
     """Ex-post window diagnostic only; never an entry-sizing reference."""
-    margins = (contracts_margin(near, far, a, b) for a, b in price_pairs)
-    result = max(margins, default=None)
-    if result is None:
+    iterator = iter(price_pairs)
+    first = next(iterator, None)
+    if first is None:
         raise W0Error("No synchronized valuation marks for window margin")
-    return result
+    near_point = _number(near.get("tick_value"), "RUB tick value", positive=True) / _number(
+        near.get("tick_size"), "tick size", positive=True
+    )
+    far_point = _number(far.get("tick_value"), "RUB tick value", positive=True) / _number(
+        far.get("tick_size"), "tick size", positive=True
+    )
+    max_near = _finite_price(first[0])
+    max_far = _finite_price(first[1])
+    for near_px, far_px in iterator:
+        abs_near = _finite_price(near_px)
+        abs_far = _finite_price(far_px)
+        if abs_near > max_near:
+            max_near = abs_near
+        if abs_far > max_far:
+            max_far = abs_far
+    return MARGIN_RATE * max(max_near * near_point, max_far * far_point)

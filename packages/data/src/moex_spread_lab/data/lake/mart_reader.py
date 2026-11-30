@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any, cast
 
 import pyarrow as pa
-import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from .bar_types import BarSeries, DataLakeError
@@ -23,9 +22,20 @@ def _rows(table: pa.Table) -> list[dict[str, Any]]:
     return cast("list[dict[str, Any]]", cast(Any, table).to_pylist())
 
 
-def _select(table: pa.Table, field: str, key: str) -> list[dict[str, Any]]:
-    mask = cast(Any, pc.equal)(table.column(field), key)
-    return _rows(cast("pa.Table", cast(Any, table).filter(mask)))
+def _ranges(
+    records: Iterable[dict[str, Any]], name: str, table: pa.Table
+) -> dict[str, tuple[int, int]]:
+    result: dict[str, tuple[int, int]] = {}
+    offset = 0
+    for record in records:
+        key, count = record[name], record["row_count"]
+        if not isinstance(key, str) or key in result or not isinstance(count, int) or count < 0:
+            raise DataLakeError("invalid mart row index")
+        result[key] = (offset, count)
+        offset += count
+    if offset != table.num_rows:
+        raise DataLakeError("mart row index differs from table")
+    return result
 
 
 class MartReader:
@@ -48,7 +58,12 @@ class MartReader:
             r["path"]: r for r in self.manifest["candle_series"]
         }
         self._cache: OrderedDict[tuple[str, str], Any] = OrderedDict()
-        self._pages = {row["page"]: row for row in _rows(self._tables["history-pages.parquet"])}
+        page_rows = _rows(self._tables["history-pages.parquet"])
+        self._pages = {row["page"]: row for row in page_rows}
+        self._candle_ranges = _ranges(
+            self.manifest["candle_series"], "path", self._tables["candles.parquet"]
+        )
+        self._history_ranges = _ranges(page_rows, "page", self._tables["history.parquet"])
 
     def _table(self, name: str) -> pa.Table:
         return self._tables[name]
@@ -75,7 +90,14 @@ class MartReader:
             result = candle_series(
                 self.root,
                 record,
-                _select(self._table("candles.parquet"), "series", relative),
+                _rows(
+                    cast(
+                        "pa.Table",
+                        cast(Any, self._table("candles.parquet")).slice(
+                            *self._candle_ranges[relative]
+                        ),
+                    )
+                ),
                 self.digest,
             )
             self._remember(key, result)
@@ -104,7 +126,12 @@ class MartReader:
         record = self._pages.get(page)
         if record is None:
             raise DataLakeError(f"history page not registered in mart: {page}")
-        rows = _select(self._table("history.parquet"), "page", page)
+        rows = _rows(
+            cast(
+                "pa.Table",
+                cast(Any, self._table("history.parquet")).slice(*self._history_ranges[page]),
+            )
+        )
         result = [{name: row[name] for name in record["columns"]} for row in rows]
         self._remember(key, result)
         return result

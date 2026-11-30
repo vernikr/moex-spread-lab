@@ -81,7 +81,7 @@ def _run_and_send(
 
 def strategy_registry_payload(*, timeframe: str = DEFAULT_TIMEFRAME) -> dict[str, Any]:
     """Serialize discovered ``StrategyPlugin`` schemas, fills, universes, and context specs."""
-    registry = get_strategy_registry(refresh=True)
+    registry = get_strategy_registry()
     adapted_ids = get_proof_adapter_ids(registry)
     items: list[dict[str, Any]] = []
     for plugin in registry:

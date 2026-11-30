@@ -1,0 +1,103 @@
+"""Mart-backed proof requests must not rediscover source or data trees."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+from http.client import HTTPConnection
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from moex_spread_lab.accounting.position_sizing import AUTO_SIZING
+from moex_spread_lab.data.lake.refresh_publication import publish_mart
+from moex_spread_lab.strategies.pair_screener import ScreenerInputs
+from moex_spread_lab.web.server import LoopbackHTTPServer, ScreenerStore, make_handler
+
+_REPO = Path(__file__).resolve().parents[3]
+
+
+def test_mart_proof_http_requests_do_not_walk_trees(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for path in (_REPO / "packages/proof/tests", _REPO / "tests"):
+        if str(path) not in sys.path:
+            monkeypatch.syspath_prepend(str(path))
+    from perf_equivalence_fixtures import pair_screen_request
+    from test_mart_proof_parity import _prepare_mart_eligible_workspace
+
+    monkeypatch.setenv("MOEX_OFFLINE_ONLY", "1")
+    _prepare_mart_eligible_workspace(tmp_path)
+    publish_mart(tmp_path)
+    store = ScreenerStore(ScreenerInputs(tmp_path))
+    server = LoopbackHTTPServer(("127.0.0.1", 0), make_handler(store))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    prohibited = (tmp_path / "data", tmp_path / "data-lake", _REPO / "src", _REPO / "packages")
+    seen: list[tuple[str, str]] = []
+    real_walk, real_scandir, real_rglob = os.walk, os.scandir, Path.rglob
+
+    def record(kind: str, value: Any) -> None:
+        if isinstance(value, (str, bytes, os.PathLike)):
+            path = Path(os.fsdecode(value)).absolute()
+            if any(path == base or path.is_relative_to(base) for base in prohibited):
+                seen.append((kind, str(path)))
+
+    def walk(path: Any, *args: Any, **kwargs: Any) -> Any:
+        record("walk", path)
+        return real_walk(path, *args, **kwargs)
+
+    def scandir(path: Any = ".") -> Any:
+        record("scandir", path)
+        return real_scandir(path)
+
+    def rglob(path: Path, pattern: str, *args: Any, **kwargs: Any) -> Any:
+        record("rglob", path)
+        return real_rglob(path, pattern, *args, **kwargs)
+
+    pair = pair_screen_request()
+    plateau = {
+        "targets": [{"universe": "pair_screen", "pair": "CNYRUBF/CRZ6"}],
+        "strategy": "mean_reversion",
+        "fill": "next_open",
+        "parameters": {"lookback": 12, "entry_z": 1.5, "exit_z": 0.4},
+        "sizing": AUTO_SIZING,
+    }
+    requests = (
+        ("POST", "/api/proof/run", pair),
+        ("GET", "/api/proof/catalog", None),
+        ("POST", "/api/proof/windows", {"requests": [pair]}),
+        ("POST", "/api/proof/plateau", plateau),
+    )
+    try:
+        with monkeypatch.context() as guarded:
+            guarded.setattr(os, "walk", walk)
+            guarded.setattr(os, "scandir", scandir)
+            guarded.setattr(Path, "rglob", rglob)
+            for _ in range(2):
+                for method, route, body in requests:
+                    seen.clear()
+                    conn = HTTPConnection("127.0.0.1", server.server_port, timeout=30)
+                    try:
+                        conn.request(
+                            method,
+                            route,
+                            body=json.dumps(body) if body is not None else None,
+                            headers={"Content-Type": "application/json"}
+                            if body is not None
+                            else {},
+                        )
+                        response = conn.getresponse()
+                        payload = json.loads(response.read())
+                        assert response.status == 200, (route, payload)
+                        assert not seen, (route, seen)
+                    finally:
+                        conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+        store.close()

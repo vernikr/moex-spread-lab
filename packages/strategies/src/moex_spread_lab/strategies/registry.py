@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib
 import importlib.metadata
 import importlib.util
-import os
 import pkgutil
 from collections.abc import Iterator, Mapping
 from pathlib import Path
@@ -16,7 +15,7 @@ from moex_spread_lab.core.universe import CALENDAR_UNIVERSE, PAIR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error
 
 _STRATEGIES_DIR = Path(__file__).resolve().parent
-# Memo entry keyed by strategies-dir listing + current entry_points callable so
+# Memo entry keyed by strategies-dir identity + current entry_points callable so
 # patched discovery sources or added plugin folders never hit a stale cache.
 _DISCOVERY_CACHE: dict[str, object] = {}
 _PRICE_FILL_KEYS = frozenset({"next_open", "next_close", "reference_same_bar"})
@@ -189,10 +188,10 @@ def _load_subpackage_plugin(
     return plugin if isinstance(plugin, StrategyPlugin) else None
 
 
-def _strategies_dir_signature(strategies_dir: Path) -> tuple[str, ...] | None:
+def _strategies_dir_signature(strategies_dir: Path) -> tuple[int, int, int] | None:
     try:
-        with os.scandir(strategies_dir) as entries:
-            return tuple(sorted(entry.name for entry in entries))
+        stat = strategies_dir.stat()
+        return (stat.st_dev, stat.st_ino, stat.st_mtime_ns)
     except OSError:
         return None
 

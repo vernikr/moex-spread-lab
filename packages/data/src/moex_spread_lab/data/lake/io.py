@@ -9,6 +9,7 @@ import tempfile
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
+from threading import local
 from typing import Any
 
 
@@ -44,13 +45,28 @@ def writer_lock(path: Path) -> Generator[None]:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
+_dataset_locks = local()
+
+
 @contextmanager
 def dataset_lock(root: Path, *, exclusive: bool = False) -> Generator[None]:
-    """Coordinate readers and generation publication using the stable root inode."""
+    """Coordinate readers and publication, allowing same-thread nested reads."""
+    key = str(root.absolute())
+    held: dict[str, bool] = getattr(_dataset_locks, "held", {})
+    if key in held:
+        if exclusive and not held[key]:
+            raise RuntimeError("cannot upgrade a shared dataset lock")
+        yield
+        return
     descriptor = os.open(root, os.O_RDONLY)
     try:
         fcntl.flock(descriptor, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
-        yield
+        held[key] = exclusive
+        _dataset_locks.held = held
+        try:
+            yield
+        finally:
+            del held[key]
     finally:
         fcntl.flock(descriptor, fcntl.LOCK_UN)
         os.close(descriptor)

@@ -110,3 +110,20 @@ def test_refresh_rejects_corrupt_benchmark_without_mutating_active_inputs(tmp_pa
         publish_inputs(tmp_path, {rel: json.dumps(replacement).encode()}, options)
     assert path.read_bytes() == old_candle
     assert (tmp_path / "data/mart/mart-manifest.json").read_bytes() == old_mart
+
+
+def test_nested_dataset_reader_does_not_reacquire_and_upgrade_fails(tmp_path, monkeypatch):
+    from moex_spread_lab.data.lake import io
+
+    calls = []
+    real = io.fcntl.flock
+    monkeypatch.setattr(io.fcntl, "flock", lambda fd, mode: calls.append(mode) or real(fd, mode))
+    with io.dataset_lock(tmp_path):
+        with io.dataset_lock(tmp_path):
+            assert calls == [io.fcntl.LOCK_SH]
+        with (
+            pytest.raises(RuntimeError, match="upgrade"),
+            io.dataset_lock(tmp_path, exclusive=True),
+        ):
+            pass
+    assert calls == [io.fcntl.LOCK_SH, io.fcntl.LOCK_UN]

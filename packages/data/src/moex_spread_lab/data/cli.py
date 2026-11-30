@@ -9,6 +9,7 @@ from typing import Any
 from moex_spread_lab.core.w0 import W0Error, write_json
 from moex_spread_lab.data.benchmark.lineage import build_lineage, collect_benchmark_sources
 from moex_spread_lab.data.iss.catalog import fetch_candle_series, fetch_iss_catalog
+from moex_spread_lab.data.lake.bar_types import DataLakeError
 from moex_spread_lab.data.lake.data_refresh import RefreshTarget, refresh_candle_datasets
 from moex_spread_lab.data.lake.parquet_store import ParquetBarStore
 from moex_spread_lab.data.lake.refresh_publication import publish_mart
@@ -262,7 +263,10 @@ def _run_lake_maintenance(args: Any) -> int:
 
 
 def _run_build_mart(args: Any) -> int:
-    result = publish_mart(args.root.resolve())
+    try:
+        result = publish_mart(args.root.resolve())
+    except OSError as exc:
+        raise DataLakeError(f"cannot publish data mart: {exc}") from exc
     _emit({"schema_version": result["schema_version"], "mart_sha256": result["mart_sha256"]})
     return 0
 

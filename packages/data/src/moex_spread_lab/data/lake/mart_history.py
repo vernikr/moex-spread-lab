@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any, cast
 
 import pyarrow as pa
 
-from ..iss.history_eligibility import iter_history_page_snapshots
+from ..iss.history_eligibility import HistoryPageSnapshot, iter_history_page_snapshots
 from .bar_types import DataLakeError
 
 HISTORY_FIELDS: dict[str, pa.DataType] = {
@@ -92,11 +92,18 @@ def _validate_row(columns: list[str], row: list[Any], path: Path) -> None:
             raise DataLakeError(f"invalid ISS history {column}: {path}")
 
 
+def _snapshots(directories: Iterable[Path]) -> Iterator[HistoryPageSnapshot]:
+    try:
+        yield from iter_history_page_snapshots(directories)
+    except (OSError, ValueError) as exc:
+        raise DataLakeError(f"cannot read ISS history cache: {exc}") from exc
+
+
 def history_tables(root: Path, directories: Iterable[Path]) -> tuple[pa.Table, pa.Table]:
     """Read cache pages once, keeping eligibility and row order for replay."""
     pages: list[dict[str, Any]] = []
     rows: list[dict[str, Any]] = []
-    for snapshot in iter_history_page_snapshots(directories):
+    for snapshot in _snapshots(directories):
         columns, raw_rows = _history(snapshot.page, snapshot.path)
         for row in raw_rows:
             _validate_row(columns, row, snapshot.path)

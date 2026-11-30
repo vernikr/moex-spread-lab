@@ -116,14 +116,35 @@ def _verify_pair_sources(
                 _verify_pair_source(root, entry, by_path)
 
 
+def _field_paths(value: dict[str, Any], prefix: tuple[str, ...] = ()) -> list[list[str]]:
+    paths: list[list[str]] = []
+    for key, item in value.items():
+        path = (*prefix, key)
+        paths.append(list(path))
+        if isinstance(item, dict):
+            paths.extend(_field_paths(cast("dict[str, Any]", item), path))
+    return paths
+
+
 def _table(rows: list[dict[str, Any]]) -> pa.Table:
     if not rows:
         return cast(
             "pa.Table",
-            cast(Any, pa.Table).from_pylist([], schema=pa.schema([pa.field("secid", pa.string())])),
+            cast(Any, pa.Table).from_pylist(
+                [],
+                schema=pa.schema(
+                    [
+                        pa.field("secid", pa.string()),
+                        pa.field("present_fields", pa.list_(pa.list_(pa.string()))),
+                    ]
+                ),
+            ),
         )
+    fields = sorted({key for row in rows for key in row})
+    columns = {key: [row.get(key) for row in rows] for key in fields}
+    columns["present_fields"] = [_field_paths(row) for row in rows]
     try:
-        return cast("pa.Table", cast(Any, pa.Table).from_pylist(rows))
+        return cast("pa.Table", cast(Any, pa.Table).from_pydict(columns))
     except (pa.ArrowException, ValueError, TypeError, OverflowError) as exc:
         raise DataLakeError(f"cannot encode contract terms: {exc}") from exc
 

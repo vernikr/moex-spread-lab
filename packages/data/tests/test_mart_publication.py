@@ -69,3 +69,42 @@ def test_market_store_tracks_generation_without_legacy_hashes(tmp_path, monkeypa
         tmp_path, {"data/w1/candles/NEAR_1d.json": json.dumps(updated).encode()}, options
     )
     assert store.read(path).rows[0]["close"] == 12
+
+
+def test_build_mart_cli_is_offline(tmp_path, monkeypatch, capsys):
+    import argparse
+    import socket
+
+    from moex_spread_lab.data import cli
+
+    _fixture(tmp_path)
+    monkeypatch.setenv("MOEX_OFFLINE_ONLY", "1")
+    monkeypatch.setattr(socket, "socket", lambda *_args, **_kwargs: pytest.fail("network access"))
+    parser = argparse.ArgumentParser()
+    cli.register(parser.add_subparsers(dest="command", required=True))
+    assert cli.run(parser.parse_args(["build-mart", "--root", str(tmp_path)])) == 0
+    output = json.loads(capsys.readouterr().out)
+    assert output["schema_version"] == "msl.data-mart.v1"
+    assert len(output["mart_sha256"]) == 64
+    assert (tmp_path / "data/mart/mart-manifest.json").is_file()
+
+
+def test_refresh_rejects_corrupt_benchmark_without_mutating_active_inputs(tmp_path):
+    _fixture(tmp_path)
+    publish_mart(tmp_path)
+    rel = "data/w1/candles/NEAR_1d.json"
+    path = tmp_path / rel
+    old_candle = path.read_bytes()
+    old_mart = (tmp_path / "data/mart/mart-manifest.json").read_bytes()
+    replacement = json.loads(old_candle)
+    replacement["rows"][0]["close"] = 50
+    (tmp_path / "data/benchmark/lqdt-lineage.json").write_text("bad")
+    options = {
+        "registry": [{"pair_id": "NEAR/FAR", "near": "NEAR", "far": "FAR"}],
+        "timeframes": ["1d"],
+        "as_of": "2026-01-02",
+    }
+    with pytest.raises(DataLakeError):
+        publish_inputs(tmp_path, {rel: json.dumps(replacement).encode()}, options)
+    assert path.read_bytes() == old_candle
+    assert (tmp_path / "data/mart/mart-manifest.json").read_bytes() == old_mart

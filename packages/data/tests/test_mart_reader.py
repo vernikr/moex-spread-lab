@@ -59,3 +59,23 @@ def test_reader_rejects_corrupt_generation(tmp_path):
     (dest / "history.parquet").write_bytes(b"bad")
     with pytest.raises(DataLakeError):
         MartReader(tmp_path)
+
+
+def test_contract_table_preserves_late_nested_fields():
+    from moex_spread_lab.data.lake.mart_builder import _table
+    from moex_spread_lab.data.lake.mart_reader import _restore_contract
+
+    terms = [
+        {"secid": "A", "tick_size": 1.0},
+        {
+            "secid": "B",
+            "tick_size": 0.1,
+            "tick_size_source": {"basis": "fallback", "source": {"url": "x"}},
+        },
+        {
+            "secid": "C",
+            "tick_size": 0.1,
+            "tick_size_source": {"basis": "history", "source": {"sha": None}},
+        },
+    ]
+    assert [_restore_contract(row) for row in _table(terms).to_pylist()] == terms

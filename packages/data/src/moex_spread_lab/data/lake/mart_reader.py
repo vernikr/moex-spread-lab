@@ -38,6 +38,18 @@ def _ranges(
     return result
 
 
+def _restore_contract(row: dict[str, Any]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for path in row["present_fields"]:
+        original, target = row, result
+        for key in path[:-1]:
+            original = original[key]
+            target = target.setdefault(key, {})
+        value = original[path[-1]]
+        target[path[-1]] = {} if isinstance(value, dict) else value
+    return result
+
+
 class MartReader:
     """Pin and verify a single generation; its data and cache remain immutable."""
 
@@ -141,7 +153,7 @@ class MartReader:
         return result
 
     def contracts(self) -> list[dict[str, Any]]:
-        return _rows(self._table("contracts.parquet"))
+        return [_restore_contract(row) for row in _rows(self._table("contracts.parquet"))]
 
     def benchmark_marks(self) -> tuple[list[str], dict[str, float]]:
         return benchmark_marks(self._table("benchmark.parquet"))

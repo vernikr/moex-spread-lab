@@ -143,32 +143,45 @@ async function show(fromSearch = false) {
   startProgress('chart', 'Запуск расчёта окна…', 8, 32, 900);
   status('');
   paintPlateaus(null, 'Выполняется расчёт…');
+  let primaryShown = false;
+  const showPrimary = next => {
+    if (!fresh()) return false;
+    if (settingsKey(next.evaluation) !== settingsKey()) {
+      controller.abort();
+      void refreshGlobalSettings(true);
+      return false;
+    }
+    state.payload = next;
+    cacheWindowProof(request, next);
+    state.selectedTrade = null;
+    state.dayClick = { day: null, index: 0 };
+    switchTab('charts');
+    void render();
+    primaryShown = true;
+    status('');
+    return true;
+  };
   try {
     const next = await apiStream('/api/proof/run', { ...request, include_plateau: state.chartWithLamps }, controller.signal, ev => {
       if (!fresh()) return;
       const ceil = ev.stage === 'prepare' ? 32 : ev.stage === 'run' ? 56 : 95;
       updateProgressChannel('chart', ev.percent || 0, ev.label || 'Расчёт окна…', ceil, ev.stage === 'run' ? 900 : 0);
       paintPlateaus(null, `${ev.label || 'Выполняется расчёт…'} (${Math.round(ev.percent || 0)}%)`);
-    });
+    }, showPrimary);
     if (!fresh()) return;
+    if (!primaryShown && !showPrimary(next)) return;
     if (settingsKey(next.evaluation) !== settingsKey()) {
       void refreshGlobalSettings(true);
       return;
     }
-    updateProgressChannel('chart', 96, 'Отрисовка графиков и таблицы…', 99, 300);
     state.payload = next;
-    cacheWindowProof(request, next);
-    state.selectedTrade = null;
-    state.dayClick = { day: null, index: 0 };
     paintPlateaus(next.plateau);
-    switchTab('charts');
-    await render();
     if (fresh()) status('');
   } catch (e) {
     if (fresh()) {
       status(e.message);
       paintPlateaus(null, e.message);
-      emptyProof('Нет результата для текущих параметров.');
+      if (!primaryShown) emptyProof('Нет результата для текущих параметров.');
     }
   } finally {
     if (fresh()) {

@@ -211,3 +211,56 @@ def test_proof_routes_reject_missing_mart_without_initializing_proof(
         server.server_close()
         thread.join(timeout=2)
         store.close()
+
+
+def test_stream_publishes_primary_before_plateau_with_the_same_run_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from mart_http_fixtures import publish_fixture_mart
+    from moex_spread_lab.proof import proof_search
+    from proof_fixtures import PAIR, two_calendar_windows
+
+    monkeypatch.setenv("MOEX_OFFLINE_ONLY", "1")
+    two_calendar_windows(tmp_path)
+    publish_fixture_mart(tmp_path)
+    entered, release = threading.Event(), threading.Event()
+    original = proof_search._plateau
+
+    def hold(case: Any, progress: Any) -> Any:
+        entered.set()
+        assert release.wait(20)
+        return original(case, progress)
+
+    monkeypatch.setattr(proof_search, "_plateau", hold)
+    store = ScreenerStore(ScreenerInputs(tmp_path))
+    server, thread = _start_server(store)
+    conn = HTTPConnection("127.0.0.1", server.server_port, timeout=30)
+    try:
+        conn.request(
+            "POST",
+            "/api/proof/run",
+            body=json.dumps({**PAIR, "include_plateau": True}),
+            headers={"Content-Type": "application/json", "X-Progress-Stream": "1"},
+        )
+        response = conn.getresponse()
+        assert response.status == 200
+        frames = []
+        while not any(frame["type"] == "primary" for frame in frames):
+            frames.append(json.loads(response.readline()))
+        assert entered.wait(10)
+        primary = frames[-1]["data"]
+        assert "plateau" not in primary
+        release.set()
+        frames.extend(json.loads(line) for line in response.read().splitlines())
+        final = frames[-1]["data"]
+        assert frames[-1]["type"] == "result"
+        assert final["run_id"] == primary["run_id"]
+        assert {key: value for key, value in final.items() if key != "plateau"} == primary
+        assert "fields" in final["plateau"]
+    finally:
+        release.set()
+        conn.close()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+        store.close()

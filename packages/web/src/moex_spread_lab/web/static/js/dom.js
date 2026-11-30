@@ -222,7 +222,7 @@ export function api(path, body, signal) {
   return window.fetch(path, init).then(readJson);
 }
 
-export async function apiStream(path, body, signal, onProgress) {
+export async function apiStream(path, body, signal, onProgress, onPrimary) {
   const r = await window.fetch(path, {
     signal,
     method: 'POST',
@@ -246,6 +246,7 @@ export async function apiStream(path, body, signal, onProgress) {
       if (!line) continue;
       const msg = JSON.parse(line);
       if (msg.type === 'progress') onProgress?.(msg);
+      else if (msg.type === 'primary') onPrimary?.(msg.data);
       else if (msg.type === 'error') throw Error(msg.error || 'Request failed');
       else if (msg.type === 'result') result = msg.data;
     }

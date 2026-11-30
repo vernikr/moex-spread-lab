@@ -136,6 +136,9 @@ def research_run(
         "Симуляция счёта и расчёт доходности…",
     )
     report = case.report(case.seed)
+    if include_plateau and on_progress is not None:
+        on_progress({"type": "primary", "stage": "primary", "data": dict(report)})
+        check_cancelled()
     if include_plateau:
         report["plateau"] = _plateau(case, on_progress)
     return report

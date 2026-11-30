@@ -132,3 +132,35 @@ def test_published_ruonia_epoch_invalidates_real_http_run(
         server.server_close()
         thread.join(timeout=2)
         store.close()
+
+
+def test_single_plateau_cache_equals_legacy_full_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _prepare_http_store(tmp_path, monkeypatch)
+    from perf_equivalence_fixtures import pair_screen_request
+
+    request = pair_screen_request()
+    calls: list[int] = []
+    original = routes_proof.single_plateau
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(routes_proof, "single_plateau", counted)
+    server, thread = _start_server(store)
+    try:
+        full = _post(server.server_port, "/api/proof/run", {**request, "include_plateau": True})
+        single = _post(server.server_port, "/api/proof/plateau", {**request, "scope": "single"})
+        assert single["plateau"] == full["plateau"]
+        assert (
+            _post(server.server_port, "/api/proof/plateau", {**request, "scope": "single"})
+            == single
+        )
+        assert len(calls) == 1
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+        store.close()

@@ -244,6 +244,20 @@ def _search_run(
     return result
 
 
+def _check_epoch(path: str, selection: Any, store: Any, handler: Any) -> bool:
+    if not isinstance(selection, dict):
+        raise ScreenerError("выбор должен быть объектом")
+    if not path.startswith("/api/proof/") or "dataset_epoch" not in selection:
+        return True
+    claimed = selection.pop("dataset_epoch")
+    mart = active_mart(store.inputs.root)
+    epoch = mart.digest if mart is not None else None
+    if epoch is None or claimed != epoch:
+        handler.send_json(409, {"error": "dataset_epoch mismatch", "server_epoch": epoch})
+        return False
+    return True
+
+
 def handle_post_proof(
     path: str, selection: Any, store: Any, handler: Any
 ) -> tuple[bool, bool, Any]:
@@ -253,8 +267,8 @@ def handle_post_proof(
     """
     if path not in PROOF_POST_ROUTES:
         return False, False, None
-    if not isinstance(selection, dict):
-        raise ScreenerError("выбор должен быть объектом")
+    if not _check_epoch(path, selection, store, handler):
+        return True, True, None
     diagnostics = selection.pop("include_plateau", False) is True
     stream = handler.headers.get("X-Progress-Stream") == "1"
     check_connected = handler.check_connected

@@ -115,3 +115,47 @@ def test_mart_proof_http_requests_do_not_walk_trees(
         server.server_close()
         thread.join(timeout=2)
         store.close()
+
+
+def test_client_epoch_is_checked_against_the_verified_mart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for path in (_REPO / "packages/proof/tests", _REPO / "tests"):
+        if str(path) not in sys.path:
+            monkeypatch.syspath_prepend(str(path))
+    from perf_equivalence_fixtures import pair_screen_request
+    from test_mart_proof_parity import _prepare_mart_eligible_workspace
+
+    monkeypatch.setenv("MOEX_OFFLINE_ONLY", "1")
+    _prepare_mart_eligible_workspace(tmp_path)
+    mart = publish_mart(tmp_path)
+    store = ScreenerStore(ScreenerInputs(tmp_path))
+    server, thread = _start_server(store)
+    try:
+        for epoch, expected in ((mart["mart_sha256"], 200), ("0" * 64, 409), (None, 409)):
+            conn = HTTPConnection("127.0.0.1", server.server_port, timeout=30)
+            request = {**pair_screen_request(), "dataset_epoch": epoch}
+            try:
+                conn.request(
+                    "POST",
+                    "/api/proof/run",
+                    body=json.dumps(request),
+                    headers={"Content-Type": "application/json"},
+                )
+                response = conn.getresponse()
+                payload = json.loads(response.read())
+                assert response.status == expected, payload
+                if expected == 409:
+                    assert payload == {
+                        "error": "dataset_epoch mismatch",
+                        "server_epoch": mart["mart_sha256"],
+                    }
+                else:
+                    assert payload["run_id"]
+            finally:
+                conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+        store.close()

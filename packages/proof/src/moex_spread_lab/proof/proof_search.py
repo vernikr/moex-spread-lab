@@ -191,3 +191,30 @@ def _plateau_reporter(on_progress: _ProgressFn | None) -> _PlateauFn | None:
         )
 
     return report
+
+
+def single_plateau(
+    service: Any,
+    request: _Request,
+    *,
+    settings_override: ResearchSettings | None = None,
+    check_cancelled: _Check = _noop,
+    on_progress: _ProgressFn | None = None,
+) -> _Report:
+    """Probe the exact single-window landscape used by a full research report."""
+    _validate(request)
+    if request.get("optimize_strategy") or "targets" in request:
+        raise W0Error("Светофор относится к одному открытому окну.")
+    settings = settings_override or ResearchSettings.load(Path(service.root))
+    check_cancelled()
+    benchmark = _benchmark_marks(Path(service.root) / "data/benchmark/lqdt-lineage.json")
+    case = StudyWindow(service, cast(dict[str, Any], request), settings, benchmark)
+
+    def progress(event: _Progress) -> None:
+        check_cancelled()
+        if on_progress is not None:
+            on_progress(event)
+
+    plateau = _plateau(case, progress)
+    check_cancelled()
+    return {**settings.metadata(), "scope": "single", "plateau": plateau}

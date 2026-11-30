@@ -27,7 +27,7 @@ from moex_spread_lab.data.lake.refresh_orchestrator import (
 )
 from moex_spread_lab.proof.cache.execution import execute_cached
 from moex_spread_lab.proof.proof_batch import checked_plateau
-from moex_spread_lab.proof.proof_search import research_run
+from moex_spread_lab.proof.proof_search import research_run, single_plateau
 from moex_spread_lab.proof.proof_windows import window_summaries
 from moex_spread_lab.proof.strategy_catalog import (
     get_proof_adapter_ids,
@@ -270,6 +270,15 @@ def _check_epoch(path: str, selection: Any, store: Any, handler: Any) -> bool:
     return True
 
 
+def _profile_reader(path: str, selection: dict[str, Any]) -> tuple[bool, Callable[..., Any], str]:
+    if path == "/api/proof/windows":
+        return True, window_summaries, path
+    if selection.get("scope") == "single":
+        selection.pop("scope")
+        return False, single_plateau, path + "#single"
+    return False, checked_plateau, path
+
+
 def handle_post_proof(
     path: str, selection: Any, store: Any, handler: Any
 ) -> tuple[bool, bool, Any]:
@@ -293,12 +302,12 @@ def handle_post_proof(
         return result
 
     if path in {"/api/proof/windows", "/api/proof/plateau"}:
-        windows = path == "/api/proof/windows"
+        windows, reader, endpoint = _profile_reader(path, selection)
         result = _guarded_run(
             store,
             store.proof_windows_lock if windows else store.proof_profile_lock,
-            window_summaries if windows else checked_plateau,
-            path,
+            reader,
+            endpoint,
             selection,
             check_connected,
             run_and_send,

@@ -139,13 +139,14 @@ def asset_h1_signature(
 
 
 def resolve_intraday_till(root: Path, windows: list[dict[str, Any]]) -> str | None:
-    summary_path = root / "data/w1/candles/summary.json"
-    try:
-        summary = json.loads(summary_path.read_text(encoding="utf-8"))
-        if summary.get("interval") == 60 and isinstance(summary.get("till"), str):
-            return summary["till"]
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError, TypeError):
-        pass
+    if active_mart_index(root) is None:
+        summary_path = root / "data/w1/candles/summary.json"
+        try:
+            summary = json.loads(summary_path.read_text(encoding="utf-8"))
+            if summary.get("interval") == 60 and isinstance(summary.get("till"), str):
+                return summary["till"]
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, TypeError):
+            pass
     last = max((window["last_date"] for window in windows), default=None)
     return last[:10] if last else None
 

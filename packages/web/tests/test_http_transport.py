@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import gzip
 import json
 import signal
 import socket
@@ -21,6 +22,7 @@ for _extra in (_REPO_ROOT / "packages/proof/tests", _REPO_ROOT / "tests"):
     if str(_extra) not in sys.path:
         sys.path.insert(0, str(_extra))
 
+import moex_spread_lab.web.http_handler as http_handler  # noqa: E402
 import moex_spread_lab.web.server as web_server  # noqa: E402
 from moex_spread_lab.data.lake.refresh_publication import dataset_lock  # noqa: E402
 from moex_spread_lab.strategies.pair_screener import ScreenerInputs  # noqa: E402
@@ -194,6 +196,116 @@ class LocklessStaticAndHealthDispatchTests(unittest.TestCase):
             status, _, _ = self._get("/api/timeframes")
         self.assertEqual(status, 200)
         self.assertEqual(entered, 1)
+
+    def test_http11_keep_alive_reuses_single_tcp_connection_across_requests(self) -> None:
+        conn = HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            conn.request("GET", "/")
+            r1 = conn.getresponse()
+            self.assertEqual(r1.version, 11)
+            self.assertEqual(r1.status, 200)
+            etag = r1.getheader("ETag")
+            self.assertIsNotNone(etag)
+            self.assertEqual(r1.getheader("Cache-Control"), "no-cache")
+            r1.read()
+            assert conn.sock is not None
+            first_peer = conn.sock.getsockname()
+
+            conn.request("GET", "/", headers={"If-None-Match": str(etag)})
+            r2 = conn.getresponse()
+            self.assertEqual(r2.status, 304)
+            self.assertEqual(r2.read(), b"")
+            assert conn.sock is not None
+            self.assertEqual(conn.sock.getsockname(), first_peer)
+
+            conn.request("GET", "/api/strategies", headers={"Accept-Encoding": "gzip"})
+            r3 = conn.getresponse()
+            self.assertEqual(r3.status, 200)
+            self.assertEqual(r3.getheader("Content-Encoding"), "gzip")
+            self.assertEqual(r3.getheader("Cache-Control"), "no-store")
+            decompressed = gzip.decompress(r3.read())
+            self.assertEqual(json.loads(decompressed)["schema_version"], "strategy-registry.v1")
+            assert conn.sock is not None
+            self.assertEqual(conn.sock.getsockname(), first_peer)
+
+            conn.request("GET", "/api/timeframes", headers={"Accept-Encoding": "gzip"})
+            r4 = conn.getresponse()
+            self.assertEqual(r4.status, 200)
+            self.assertIsNone(r4.getheader("Content-Encoding"))
+            self.assertIsInstance(json.loads(r4.read()), list)
+            assert conn.sock is not None
+            self.assertEqual(conn.sock.getsockname(), first_peer)
+        finally:
+            conn.close()
+
+    def test_static_etag_conditional_matching_and_file_change_invalidation(self) -> None:
+        status, headers, raw = self._get("/static/css/layout.css")
+        self.assertEqual(status, 200)
+        etag = headers["etag"]
+        self.assertEqual(headers["cache-control"], "no-cache")
+        self.assertGreater(len(raw), 100)
+
+        for match_hdr in (etag, f"W/{etag}", f'"other", {etag}', "*"):
+            st, hdrs, body = self._get("/static/css/layout.css", {"If-None-Match": match_hdr})
+            self.assertEqual(st, 304, match_hdr)
+            self.assertEqual(hdrs["etag"], etag)
+            self.assertEqual(body, b"")
+
+        st_miss, _, body_miss = self._get("/static/css/layout.css", {"If-None-Match": '"stale"'})
+        self.assertEqual(st_miss, 200)
+        self.assertEqual(body_miss, raw)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            asset = Path(tmp) / "sample.js"
+            asset.write_text("export const v = 1;\n", encoding="utf-8")
+            b1, e1 = http_handler._load_static_entry(asset)
+            time.sleep(0.005)
+            asset.write_text("export const v = 22;\n", encoding="utf-8")
+            b2, e2 = http_handler._load_static_entry(asset)
+            self.assertNotEqual(b1, b2)
+            self.assertNotEqual(e1, e2)
+
+    def test_json_gzip_honors_qvalues_and_preserves_payload_parity(self) -> None:
+        st_plain, hdrs_plain, raw_plain = self._get("/api/proof/catalog")
+        self.assertEqual(st_plain, 200)
+        self.assertNotIn("content-encoding", hdrs_plain)
+
+        st_q0, hdrs_q0, raw_q0 = self._get(
+            "/api/proof/catalog", {"Accept-Encoding": "gzip;q=0, identity;q=1"}
+        )
+        self.assertEqual(st_q0, 200)
+        self.assertNotIn("content-encoding", hdrs_q0)
+        self.assertEqual(raw_q0, raw_plain)
+
+        st_gz, hdrs_gz, raw_gz = self._get(
+            "/api/proof/catalog", {"Accept-Encoding": "deflate, gzip;q=0.9"}
+        )
+        self.assertEqual(st_gz, 200)
+        self.assertEqual(hdrs_gz["content-encoding"], "gzip")
+        self.assertEqual(hdrs_gz["vary"], "Accept-Encoding")
+        self.assertLess(len(raw_gz), len(raw_plain))
+        self.assertEqual(gzip.decompress(raw_gz), raw_plain)
+
+    def test_http11_ndjson_stream_emits_connection_close(self) -> None:
+        conn = HTTPConnection("127.0.0.1", self.port, timeout=15)
+        try:
+            body = json.dumps(
+                {"universe": "pair_screen", "pair": "CNYRUBF/CRZ6", "strategy": "mean_reversion"}
+            ).encode("utf-8")
+            conn.request(
+                "POST",
+                "/api/proof/run",
+                body=body,
+                headers={"Content-Type": "application/json", "X-Progress-Stream": "1"},
+            )
+            resp = conn.getresponse()
+            self.assertEqual(resp.version, 11)
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.getheader("Connection"), "close")
+            lines = [json.loads(line) for line in resp.read().decode("utf-8").splitlines() if line]
+            self.assertEqual(lines[-1]["type"], "result")
+        finally:
+            conn.close()
 
 
 if __name__ == "__main__":

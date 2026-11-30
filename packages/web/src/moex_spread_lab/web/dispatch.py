@@ -128,6 +128,7 @@ def dispatch_post(handler: Any, store: Any, path: str) -> None:
         handler.send_json(415, {"error": "JSON body required"})
         return
     except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+        handler.close_connection = True
         return
     except (ValueError, OSError) as exc:
         handler.send_json(400, {"error": str(exc)})

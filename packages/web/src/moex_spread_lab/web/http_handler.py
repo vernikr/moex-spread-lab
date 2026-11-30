@@ -1,17 +1,20 @@
 """Base HTTP handler shared by every route module.
 
-Owns response framing (headers, `no-store`, CSP), NDJSON progress streaming, the
-loopback-only host/origin guard, static asset resolution, and client-cancellation
-detection; route modules decide *what* to answer.
+Owns HTTP/1.1 response framing (CSP, static ETag/`no-cache`, API `no-store` + gzip),
+NDJSON progress streaming, the loopback-only host/origin guard, static asset
+resolution, and client-cancellation detection; route modules decide *what* to answer.
 """
 
 from __future__ import annotations
 
+import gzip
+import hashlib
 import ipaddress
 import json
 import os
 import select
 import socket
+import threading
 from contextlib import suppress
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -41,6 +44,10 @@ STATIC_MIME_TYPES: dict[str, str] = {
 
 INDEX_PAGES = frozenset({"/", "/proof"})
 VENDOR_URL_PATH = "/vendor/lightweight-charts.standalone.production.js"
+GZIP_MIN_BYTES = 1024
+_STATIC_MEMO_CAP = 64
+_STATIC_MEMO: dict[tuple[str, int, int], tuple[bytes, str]] = {}
+_STATIC_LOCK = threading.Lock()
 
 
 def _header_token(value: str | None) -> str:
@@ -79,20 +86,88 @@ def vendor_asset() -> Path:
     return VENDOR_DIR / "lightweight-charts.standalone.production.js"
 
 
-class LoopbackHandler(BaseHTTPRequestHandler):
-    """One request-scoped handler: framing helpers plus loopback-only guards."""
+def _gzip_qvalue(params: list[str]) -> float:
+    for param in params:
+        key, sep, val = param.strip().partition("=")
+        if sep and key.strip().lower() == "q":
+            try:
+                return float(val.strip())
+            except ValueError:
+                return 0.0
+    return 1.0
 
-    def send_asset(self, status: int, body: bytes, content_type: str) -> None:
+
+def _accepts_gzip(headers: Any) -> bool:
+    raw = headers.get("Accept-Encoding", "") if hasattr(headers, "get") else ""
+    for item in str(raw).split(","):
+        parts = item.strip().split(";")
+        coding = parts[0].strip().lower()
+        if coding == "gzip":
+            return _gzip_qvalue(parts[1:]) > 0.0
+    return False
+
+
+def _load_static_entry(target: Path) -> tuple[bytes, str]:
+    st = target.stat()
+    key = (str(target), st.st_mtime_ns, st.st_size)
+    with _STATIC_LOCK:
+        cached = _STATIC_MEMO.get(key)
+    if cached is not None:
+        return cached
+    body = target.read_bytes()
+    etag = f'"{hashlib.sha256(body).hexdigest()[:32]}"'
+    entry = (body, etag)
+    with _STATIC_LOCK:
+        if len(_STATIC_MEMO) >= _STATIC_MEMO_CAP:
+            _STATIC_MEMO.clear()
+        _STATIC_MEMO[key] = entry
+    return entry
+
+
+def _etag_matches(if_none_match: str | None, etag: str) -> bool:
+    if not if_none_match:
+        return False
+    for raw_tag in if_none_match.split(","):
+        candidate = raw_tag.strip()
+        if candidate == "*":
+            return True
+        if candidate.removeprefix("W/") == etag:
+            return True
+    return False
+
+
+class LoopbackHandler(BaseHTTPRequestHandler):
+    """One request-scoped handler: HTTP/1.1 framing helpers plus loopback-only guards."""
+
+    protocol_version = "HTTP/1.1"
+    timeout = 5.0
+
+    def _send_bytes(
+        self,
+        status: int,
+        body: bytes,
+        content_type: str,
+        *,
+        cache_control: str = "no-store",
+        extra_headers: tuple[tuple[str, str], ...] = (),
+    ) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache_control)
+        for name, value in extra_headers:
+            self.send_header(name, value)
+        if getattr(self, "close_connection", False):
+            self.send_header("Connection", "close")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", CSP_HEADER)
         self.end_headers()
         # The browser may supersede this run with a newer selection mid-write.
         with suppress(BrokenPipeError, ConnectionResetError):
             self.wfile.write(body)
+
+    def send_asset(self, status: int, body: bytes, content_type: str) -> None:
+        self._send_bytes(status, body, content_type)
 
     def drain_body(self, size: int) -> None:
         """Consume an unread request body so loopback clients see the status, not a reset.
@@ -107,12 +182,27 @@ class LoopbackHandler(BaseHTTPRequestHandler):
             remaining -= len(chunk)
 
     def send_json(self, status: int, value: Any) -> None:
-        self.send_asset(status, _json_bytes(value), "application/json; charset=utf-8")
+        raw = _json_bytes(value)
+        if len(raw) >= GZIP_MIN_BYTES and _accepts_gzip(getattr(self, "headers", None)):
+            compressed = gzip.compress(raw, compresslevel=6)
+            if len(compressed) < len(raw):
+                self._send_bytes(
+                    status,
+                    compressed,
+                    "application/json; charset=utf-8",
+                    extra_headers=(
+                        ("Content-Encoding", "gzip"),
+                        ("Vary", "Accept-Encoding"),
+                    ),
+                )
+                return
+        self.send_asset(status, raw, "application/json; charset=utf-8")
 
     def start_ndjson(self) -> None:
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", CSP_HEADER)
         self.close_connection = True
@@ -215,9 +305,27 @@ class LoopbackHandler(BaseHTTPRequestHandler):
         else:
             return False
         try:
-            self.send_asset(200, target.read_bytes(), mime)
+            body, etag = _load_static_entry(target)
         except OSError:
             self.send_json(404, {"error": "not found"})
+            return True
+        if _etag_matches(self.headers.get("If-None-Match"), etag):
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "no-cache")
+            if getattr(self, "close_connection", False):
+                self.send_header("Connection", "close")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", CSP_HEADER)
+            self.end_headers()
+            return True
+        self._send_bytes(
+            200,
+            body,
+            mime,
+            cache_control="no-cache",
+            extra_headers=(("ETag", etag),),
+        )
         return True
 
     def log_message(self, format: str, *args: Any) -> None:

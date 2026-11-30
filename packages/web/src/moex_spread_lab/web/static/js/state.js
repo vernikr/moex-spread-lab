@@ -11,6 +11,7 @@ const PARAM_RU = {
 
 export const state = {
   catalog: null,
+  datasetEpoch: null,
   strategies: new Map(),
   payload: null,
   selectedTrade: null,

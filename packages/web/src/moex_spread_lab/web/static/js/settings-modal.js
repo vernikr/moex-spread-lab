@@ -123,6 +123,7 @@ async function refreshCatalog() {
   ]);
   if (nextStrategies) installStrategyRegistry(nextStrategies);
   state.catalog = nextCatalog;
+  state.datasetEpoch = nextCatalog.dataset_epoch;
   buildPicker();
   if (!supportsCalendar(state.preferences.timeframe) && target?.universe === 'calendar_native') {
     const candidate = fallbackPair();

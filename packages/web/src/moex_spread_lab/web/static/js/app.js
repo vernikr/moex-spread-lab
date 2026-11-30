@@ -229,40 +229,26 @@ initColumnResizers();
 bindSettings(show);
 
 (async () => {
-  const pending = new Set(['каталог', 'настройки', 'стратегии', 'интервалы']);
-  const load = async (path, label, optional = false) => {
-    const start = performance.now();
-    try { return await api(path); }
-    catch (error) { if (!optional) throw error; return null; }
-    finally {
-      performance.measure(`boot:${path}`, { start, end: performance.now() });
-      pending.delete(label);
-      if (pending.size) startWaiting('boot', `Ожидание: ${[...pending].join(', ')}…`);
-    }
-  };
   startWaiting('boot', 'Загрузка каталога и настроек…');
   try {
-    const [settings, c, strategiesRegistry, timeframes] = await Promise.all([
-      load('/api/settings', 'настройки', true),
-      load('/api/proof/catalog', 'каталог'),
-      load('/api/strategies', 'стратегии', true),
-      load('/api/timeframes', 'интервалы', true),
-    ]);
+    const start = performance.now();
+    let boot;
+    try { boot = await api('/api/bootstrap'); }
+    finally { performance.measure('boot:/api/bootstrap', { start, end: performance.now() }); }
+    const { settings, catalog: c, strategies: strategiesRegistry, timeframes, coverage, dataset_epoch: epoch } = boot;
     updateProgressChannel('boot', 74, 'Построение списка инструментов…', 78, 200);
     if (strategiesRegistry) installStrategyRegistry(strategiesRegistry);
     installTimeframeOptions(timeframes || c.timeframes || []);
     if (settings) setPreferences(settings);
     $('open-settings').disabled = false;
     state.catalog = c;
+    state.datasetEpoch = epoch;
     if (c.error) {
       status(`Кэш календарей недоступен: ${c.error}. Пары работают как обычно.`);
+    } else if (typeof coverage?.pairs_total === 'number') {
+      status(`Дневные свечи: ${coverage.pairs_ready} из ${coverage.pairs_total} пар · часовые до ${coverage.h1_till || '—'}${coverage.contracts_missing?.length ? ` · неполные спецификации: ${coverage.contracts_missing.length}` : ''}`, true);
     } else {
       status(`${(c.assets || []).length} календарных активов · ${(c.pair_screen?.pairs || []).length} пар в реестре · кэш до ${c.till || '—'}`, true);
-      void api('/api/proof/coverage').then(coverage => {
-        if (state.catalog === c && typeof coverage?.pairs_total === 'number') {
-          status(`Дневные свечи: ${coverage.pairs_ready} из ${coverage.pairs_total} пар · часовые до ${coverage.h1_till || '—'}${coverage.contracts_missing?.length ? ` · неполные спецификации: ${coverage.contracts_missing.length}` : ''}`, true);
-        }
-      }).catch(() => {});
     }
     buildPicker();
     bindStrategyGlobalListeners();

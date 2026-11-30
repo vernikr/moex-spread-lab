@@ -7,8 +7,13 @@ through the `/api/dev/health` endpoint.
 
 from __future__ import annotations
 
+import errno
 import json
+import signal
 import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -21,7 +26,55 @@ from moex_spread_lab.proof.service import ProofService
 from moex_spread_lab.strategies import pair_screener as _pair_screener
 
 from .dispatch import dispatch_get, dispatch_post, split_path
-from .http_handler import LoopbackHandler
+from .http_handler import INDEX_PAGES, VENDOR_URL_PATH, LoopbackHandler
+
+_STDLIB_HTTP_SERVER = ThreadingHTTPServer
+
+
+class LoopbackHTTPServer(ThreadingHTTPServer):
+    """Loopback server with daemon request threads and bounded restart bind retry."""
+
+    allow_reuse_address = True
+    daemon_threads = True
+    bind_retry_attempts = 20
+    bind_retry_delay_s = 0.05
+
+    def server_bind(self) -> None:
+        port = self.server_address[1] if len(self.server_address) > 1 else 0
+        attempts = self.bind_retry_attempts if port != 0 else 1
+        for attempt in range(attempts):
+            try:
+                super().server_bind()
+                return
+            except OSError as exc:
+                if exc.errno != errno.EADDRINUSE or attempt + 1 >= attempts:
+                    raise
+                time.sleep(self.bind_retry_delay_s)
+
+
+def _is_lockless_get(path: str) -> bool:
+    return (
+        path == "/api/dev/health"
+        or path in INDEX_PAGES
+        or path in {"/favicon.ico", VENDOR_URL_PATH}
+        or path.startswith("/static/")
+    )
+
+
+@contextmanager
+def _sigterm_interrupt() -> Iterator[None]:
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+
+    def _terminate(_signum: int, _frame: Any) -> None:
+        raise KeyboardInterrupt
+
+    previous = signal.signal(signal.SIGTERM, _terminate)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 class ScreenerStore:
@@ -116,6 +169,9 @@ def make_handler(store: ScreenerStore) -> type[BaseHTTPRequestHandler]:
             ):
                 self.send_json(403, {"error": "local host only"})
                 return
+            if _is_lockless_get(path):
+                dispatch_get(self, store, path)
+                return
             with dataset_lock(store.inputs.root):
                 dispatch_get(self, store, path)
 
@@ -126,6 +182,7 @@ def make_handler(store: ScreenerStore) -> type[BaseHTTPRequestHandler]:
                 or not self.local_request()
                 or not self.local_origin()
             ):
+                self.close_connection = True
                 self.send_json(403, {"error": "local origin only"})
                 return
             if path == "/api/data/refresh":
@@ -143,12 +200,18 @@ def serve(inputs: _pair_screener.ScreenerInputs, port: int = 8765, host: str = "
     if host not in {"127.0.0.1", "0.0.0.0"}:
         raise _pair_screener.ScreenerError("host должен быть 127.0.0.1 или 0.0.0.0")
     store = ScreenerStore(inputs)
-    server = ThreadingHTTPServer((host, port), make_handler(store))
+    server_cls = (
+        LoopbackHTTPServer if ThreadingHTTPServer is _STDLIB_HTTP_SERVER else ThreadingHTTPServer
+    )
+    server = server_cls((host, port), make_handler(store))
     try:
-        shown = "127.0.0.1" if host == "0.0.0.0" else host
-        scope = " (listening on all interfaces)" if host == "0.0.0.0" else ""
-        print(f"Local research screener: http://{shown}:{server.server_port}{scope}", flush=True)
-        server.serve_forever()
+        with _sigterm_interrupt():
+            shown = "127.0.0.1" if host == "0.0.0.0" else host
+            scope = " (listening on all interfaces)" if host == "0.0.0.0" else ""
+            print(
+                f"Local research screener: http://{shown}:{server.server_port}{scope}", flush=True
+            )
+            server.serve_forever()
     finally:
         server.server_close()
         store.close()

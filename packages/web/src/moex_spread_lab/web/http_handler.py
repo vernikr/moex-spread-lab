@@ -40,6 +40,7 @@ STATIC_MIME_TYPES: dict[str, str] = {
 }
 
 INDEX_PAGES = frozenset({"/", "/proof"})
+VENDOR_URL_PATH = "/vendor/lightweight-charts.standalone.production.js"
 
 
 def _header_token(value: str | None) -> str:
@@ -193,9 +194,17 @@ class LoopbackHandler(BaseHTTPRequestHandler):
 
     def serve_static(self, path: str) -> bool:
         """Answer index/vendor/`/static/` GETs; `False` means "not a static path"."""
+        if path == "/favicon.ico":
+            self.send_response(204)
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", CSP_HEADER)
+            self.end_headers()
+            return True
         if path in INDEX_PAGES:
             target, mime = STATIC_DIR / "index.html", "text/html; charset=utf-8"
-        elif path == "/vendor/lightweight-charts.standalone.production.js":
+        elif path == VENDOR_URL_PATH:
             target, mime = vendor_asset(), "application/javascript; charset=utf-8"
         elif path.startswith("/static/"):
             resolved = resolve_static_asset(path)

@@ -15,7 +15,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from importlib import import_module
 from pathlib import Path
 from typing import Any
@@ -122,12 +122,12 @@ def serve(root: Path) -> Iterator[str]:
     import optuna.logging
 
     from moex_spread_lab.strategies.pair_screener import ScreenerInputs
-    from moex_spread_lab.web.server import ScreenerStore, make_handler
+    from moex_spread_lab.web.server import LoopbackHTTPServer, ScreenerStore, make_handler
 
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     with phase("server_startup"):
         store = ScreenerStore(ScreenerInputs(root))
-        server = ThreadingHTTPServer(("127.0.0.1", 0), _timed_handler(make_handler(store)))
+        server = LoopbackHTTPServer(("127.0.0.1", 0), _timed_handler(make_handler(store)))
         thread = threading.Thread(
             target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
         )

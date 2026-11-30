@@ -12,7 +12,6 @@ from typing import Any
 from moex_spread_lab.core.derived_cache import HashedJSONCache
 from moex_spread_lab.core.timeframes import get_timeframe, timeframe_for_interval
 from moex_spread_lab.core.w0 import W0Error, read_hashed_json
-from moex_spread_lab.data import DataLakeError, LegacyJsonBarStore
 from moex_spread_lab.data.lake import BarSeries
 
 from ..mart_sources import mart_benchmark_rows_for
@@ -21,11 +20,8 @@ from ..pair_mean_reversion.engine import load_contracts
 # Preserve pre-leaf wildcard bindings as well as the declared screener hooks.
 __all__ = [
     "BarSeries",
-    "DataLakeError",
-    "LegacyJsonBarStore",
     "ScreenError",
     "W0Error",
-    "_bar_series",
     "_normalized_series",
     "_read_json",
     "_round",
@@ -52,21 +48,10 @@ def _round(value: float) -> float:
 _read_json = partial(read_hashed_json, error=ScreenError, label="screen input")
 
 
-def _path_source(value: object) -> Path | None:
-    """Return ``value`` when it is a filesystem path; callers may pass other payloads."""
-    return value if isinstance(value, Path) else None
-
-
-def _bar_series(source: BarSeries | Path) -> BarSeries:
-    if isinstance(source, BarSeries):
-        return source
-    path = _path_source(source)
-    if path is None:
-        raise ScreenError("screen candle source must be a BarSeries or Path")
-    try:
-        return LegacyJsonBarStore().read(path)
-    except DataLakeError as exc:
-        raise ScreenError(str(exc)) from exc
+def _validated_series(source: object) -> BarSeries:
+    if not isinstance(source, BarSeries):
+        raise ScreenError("screen candle sources must be validated BarSeries")
+    return source
 
 
 def _canonical_timestamp(row: dict[str, Any]) -> str | None:
@@ -161,8 +146,8 @@ def _build_normalized_rows(
 
 
 def _normalized_series(
-    near_source: BarSeries | Path,
-    far_source: BarSeries | Path,
+    near_source: BarSeries,
+    far_source: BarSeries,
     benchmark_path: Path,
     contracts_path: Path,
     *,
@@ -175,8 +160,8 @@ def _normalized_series(
         raise TypeError(f"unexpected keyword argument(s): {sorted(unknown)}")
     prior_dates: Collection[str] = options.get("prior_benchmark_dates", ())
     timeframe: str | None = options.get("timeframe")
-    near_series = _bar_series(near_source)
-    far_series = _bar_series(far_source)
+    near_series = _validated_series(near_source)
+    far_series = _validated_series(far_source)
     mart_bench = mart_benchmark_rows_for(benchmark_path)
     if mart_bench is not None:
         benchmark, benchmark_hash = mart_bench

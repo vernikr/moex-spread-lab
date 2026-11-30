@@ -415,8 +415,8 @@ def test_mean_reversion_screener_skips_zero_volume_and_missing_open_bars(
     )
     inputs = ScreenerInputs(tmp_path)
     norm = normalization_module._normalized_series(
-        tmp_path / f"data/w1/candles/{pair['near']}_1h.json",
-        tmp_path / f"data/w1/candles/{pair['far']}_1h.json",
+        inputs.bar_store.read(tmp_path / f"data/w1/candles/{pair['near']}_1h.json"),
+        inputs.bar_store.read(tmp_path / f"data/w1/candles/{pair['far']}_1h.json"),
         tmp_path / "data/benchmark/lqdt-lineage.json",
         tmp_path / "data/w1/current-intake.json",
         near=pair["near"],
@@ -603,3 +603,8 @@ def test_catalog_margin_uses_synchronized_window_marks_not_settlement(tmp_path, 
     terms["instruments"][0]["tick_value"] = None
     inputs.contracts.write_text(json.dumps(terms))
     assert catalog(inputs, registry=(pair,))["pairs"][0]["max_pair_margin_rub"] is None
+
+
+def test_normalizer_rejects_implicit_json_path(tmp_path: Path) -> None:
+    with pytest.raises(normalization_module.ScreenError, match="validated BarSeries"):
+        normalization_module._validated_series(tmp_path / "candles.json")

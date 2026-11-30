@@ -7,17 +7,18 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 from moex_spread_lab.core.contracts import (
     InstrumentContext,
     plugin_is_builtin,
     plugin_ui_field_order,
 )
-from moex_spread_lab.core.settings import read_settings
-from moex_spread_lab.core.timeframes import DEFAULT_TIMEFRAME
+from moex_spread_lab.core.settings import ResearchSettings, read_settings
+from moex_spread_lab.core.timeframes import DEFAULT_TIMEFRAME, timeframe_options
 from moex_spread_lab.core.universe import CALENDAR_UNIVERSE, PAIR_UNIVERSE
-from moex_spread_lab.data.lake.inputs_manifest import coverage_health
+from moex_spread_lab.core.w0 import W0Error
+from moex_spread_lab.data.lake.inputs_manifest import coverage_health, coverage_health_from_mart
 from moex_spread_lab.data.lake.iss_refresh import make_iss_fetcher
 from moex_spread_lab.data.lake.refresh_orchestrator import (
     is_offline_only,
@@ -31,6 +32,7 @@ from moex_spread_lab.proof.strategy_catalog import (
     get_proof_adapter_ids,
     get_strategy_registry,
 )
+from moex_spread_lab.strategies.mart_sources import active_mart
 from moex_spread_lab.strategies.pair_screener import ScreenerError
 
 _REFRESH_LOCK = threading.Lock()
@@ -147,8 +149,31 @@ def strategy_registry_payload(*, timeframe: str = DEFAULT_TIMEFRAME) -> dict[str
     }
 
 
+def bootstrap_payload(store: Any) -> dict[str, Any]:
+    """Assemble one snapshot bound to a validated mart and research settings."""
+    root = store.inputs.root
+    mart = active_mart(root)
+    if mart is None:
+        raise W0Error("Data Mart отсутствует: выполните build-mart или обновите данные.")
+    settings = read_settings(root)
+    snapshot = ResearchSettings(**cast("dict[str, Any]", settings))
+    catalog = store.proof.catalog(snapshot)
+    if catalog.get("dataset_epoch") != mart.digest:
+        raise W0Error("Поколение каталога не совпадает с Data Mart.")
+    return {
+        "settings": settings,
+        "timeframes": timeframe_options(),
+        "strategies": strategy_registry_payload(timeframe=snapshot.timeframe),
+        "catalog": catalog,
+        "coverage": coverage_health_from_mart(root, mart, timeframe=snapshot.timeframe),
+        "dataset_epoch": mart.digest,
+    }
+
+
 def handle_get_proof(path: str, store: Any) -> tuple[bool, Any]:
     """Dispatch GET ``/api/proof/catalog``, ``/api/proof/coverage`` and ``/api/strategies``."""
+    if path == "/api/bootstrap":
+        return True, bootstrap_payload(store)
     if path == "/api/proof/catalog":
         return True, store.proof.catalog()
     if path == "/api/proof/coverage":

@@ -20,6 +20,20 @@ from moex_spread_lab.web.server import LoopbackHTTPServer, ScreenerStore, make_h
 _REPO = Path(__file__).resolve().parents[3]
 
 
+def _start_server(store: ScreenerStore) -> tuple[LoopbackHTTPServer, threading.Thread]:
+    server = LoopbackHTTPServer(("127.0.0.1", 0), make_handler(store))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, thread
+
+
+def _assert_payload(route: str, payload: dict[str, Any]) -> None:
+    if route == "/api/bootstrap":
+        assert payload["dataset_epoch"] == payload["catalog"]["dataset_epoch"]
+        assert payload["strategies"]["strategies"]
+        assert payload["coverage"]["pairs_total"] > 0
+
+
 def test_mart_proof_http_requests_do_not_walk_trees(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -33,9 +47,7 @@ def test_mart_proof_http_requests_do_not_walk_trees(
     _prepare_mart_eligible_workspace(tmp_path)
     publish_mart(tmp_path)
     store = ScreenerStore(ScreenerInputs(tmp_path))
-    server = LoopbackHTTPServer(("127.0.0.1", 0), make_handler(store))
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
+    server, thread = _start_server(store)
     prohibited = (tmp_path / "data", tmp_path / "data-lake", _REPO / "src", _REPO / "packages")
     seen: list[tuple[str, str]] = []
     real_walk, real_scandir, real_rglob = os.walk, os.scandir, Path.rglob
@@ -67,6 +79,7 @@ def test_mart_proof_http_requests_do_not_walk_trees(
         "sizing": AUTO_SIZING,
     }
     requests = (
+        ("GET", "/api/bootstrap", None),
         ("POST", "/api/proof/run", pair),
         ("GET", "/api/proof/catalog", None),
         ("POST", "/api/proof/windows", {"requests": [pair]}),
@@ -93,6 +106,7 @@ def test_mart_proof_http_requests_do_not_walk_trees(
                         response = conn.getresponse()
                         payload = json.loads(response.read())
                         assert response.status == 200, (route, payload)
+                        _assert_payload(route, payload)
                         assert not seen, (route, seen)
                     finally:
                         conn.close()

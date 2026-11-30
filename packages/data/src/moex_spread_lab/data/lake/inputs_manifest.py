@@ -6,7 +6,7 @@ import json
 from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from moex_spread_lab.core.w0 import (
     canonical_bytes,
@@ -19,6 +19,9 @@ from moex_spread_lab.data import universe as _universe
 from .bar_types import DataLakeError, resolve_h1_source
 from .contract_refresh import read_terms
 from .io import atomic_write_json
+
+if TYPE_CHECKING:
+    from .mart_reader import MartReader
 
 INPUTS_MANIFEST_SCHEMA = "msl.inputs-manifest.v1"
 MANIFEST_RELATIVE_PATH = "data/inputs-manifest.json"
@@ -288,11 +291,7 @@ def read_inputs_manifest(root: Path) -> dict[str, Any] | None:
     return data
 
 
-def _missing_terms(root: Path, manifest: dict[str, Any]) -> list[str]:
-    try:
-        terms = read_terms(root)
-    except (OSError, ValueError, KeyError, TypeError):
-        terms = {}
+def _missing_terms_for(manifest: dict[str, Any], terms: dict[str, dict[str, Any]]) -> list[str]:
     secids = {
         entry[leg]
         for tfs in manifest.get("pairs", {}).values()
@@ -307,6 +306,35 @@ def _missing_terms(root: Path, manifest: dict[str, Any]) -> list[str]:
         except ValueError:
             missing.append(secid)
     return missing
+
+
+def _missing_terms(root: Path, manifest: dict[str, Any]) -> list[str]:
+    try:
+        terms = read_terms(root)
+    except (OSError, ValueError, KeyError, TypeError):
+        terms = {}
+    return _missing_terms_for(manifest, terms)
+
+
+def coverage_health_from_mart(
+    root: Path, mart: MartReader, *, timeframe: str = "1d"
+) -> dict[str, Any]:
+    """Summarize only the manifest bound to the active verified mart generation."""
+    manifest = read_inputs_manifest(root)
+    if manifest is None:
+        raise DataLakeError("active mart inputs manifest is missing")
+    digest = manifest.get("manifest_sha256")
+    body = {key: value for key, value in manifest.items() if key != "manifest_sha256"}
+    if digest != mart.manifest.get("inputs_manifest_sha256") or digest != sha256_bytes(
+        canonical_bytes(body)
+    ):
+        raise DataLakeError("active mart inputs manifest does not match the verified generation")
+    terms = {row["secid"]: row for row in mart.contracts()}
+    return {
+        **_summarize_manifest(manifest.get("pairs", {}), timeframe=timeframe),
+        "manifest_sha256": digest,
+        "contracts_missing": _missing_terms_for(manifest, terms),
+    }
 
 
 def coverage_health(root: Path, *, timeframe: str = "1d") -> dict[str, Any]:

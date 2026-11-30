@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from moex_spread_lab.core import code_digest, derived_cache
+from moex_spread_lab.core import code_digest
 from moex_spread_lab.core.settings import ResearchSettings
 from moex_spread_lab.core.w0 import canonical_bytes
 from moex_spread_lab.data.iss import history_eligibility
@@ -121,7 +121,6 @@ def test_catalog_hit_performs_zero_walks_or_legacy_reads(
         pytest.fail("forbidden filesystem walk or legacy eligibility scan on catalog hit")
 
     monkeypatch.setattr(os, "walk", forbidden)
-    monkeypatch.setattr(derived_cache, "contributing_files", forbidden)
     monkeypatch.setattr(history_eligibility, "history_eligibility_signature", forbidden)
 
     second = ProofService(tmp_path)

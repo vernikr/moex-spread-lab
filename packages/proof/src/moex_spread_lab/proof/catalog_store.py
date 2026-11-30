@@ -16,12 +16,6 @@ from threading import Lock
 from typing import Any, Protocol, cast
 
 from moex_spread_lab.core import code_digest as _code_digest
-from moex_spread_lab.core.derived_cache import (
-    derived_cache_enabled,
-    fingerprint,
-    load_bytes,
-    store_bytes,
-)
 from moex_spread_lab.core.settings import (
     INITIAL_CAPITAL,
     MIN_DAILY_VOLUME,
@@ -31,12 +25,10 @@ from moex_spread_lab.core.timeframes import get_timeframe, timeframe_options
 from moex_spread_lab.core.universe import CALENDAR_UNIVERSE, PAIR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error, canonical_bytes
 from moex_spread_lab.core.w0 import sha256_bytes as sha256_raw_bytes
-from moex_spread_lab.data.iss.history_eligibility import history_eligibility_signature
 from moex_spread_lab.data.lake.io import atomic_write_json, writer_lock
 from moex_spread_lab.strategies.calendar.contracts import stress_ok
 from moex_spread_lab.strategies.mart_sources import active_mart
 
-CATALOG_CACHE_NAMESPACE = "proof-catalog"
 WINDOWS_CATALOG_SCHEMA = "msl.windows-catalog.v1"
 WINDOWS_CATALOG_REL = Path("data/analytics/windows-catalog.json")
 WINDOWS_CATALOG_LOCK_REL = Path("data/analytics/.windows-catalog.lock")
@@ -343,8 +335,8 @@ def _mart_catalog_payload(
     mart_sha256: str,
     build_fn: BuildCatalogFn,
 ) -> dict[str, Any]:
-    if settings.timeframe not in MATERIALIZED_TIMEFRAMES or not (
-        derived_cache_enabled() and getattr(service.calendar_data, "offline", True)
+    if settings.timeframe not in MATERIALIZED_TIMEFRAMES or not getattr(
+        service.calendar_data, "offline", True
     ):
         built = build_fn(service, settings)
         built["dataset_epoch"] = mart_sha256
@@ -363,46 +355,11 @@ def _mart_catalog_payload(
     return project_base_catalog(base_doc, settings, mart_sha256)
 
 
-def _legacy_catalog_payload(
-    service: CatalogService, settings: ResearchSettings, build_fn: BuildCatalogFn
-) -> dict[str, Any]:
-    key = None
-    cache_dirs = tuple(
-        service.root / "data" / name
-        for name in (
-            "spread-history-cache",
-            "carry-history-cache",
-            "carry-screen-history-cache",
-        )
-    )
-    freshness = ""
-    if derived_cache_enabled() and getattr(service.calendar_data, "offline", True):
-        freshness = history_eligibility_signature(cache_dirs)
-        parts = (settings.timeframe, str(settings.initial_capital_rub), freshness)
-        key = fingerprint(service.root, CATALOG_CACHE_NAMESPACE, parts)
-        cached = load_bytes(service.root, key)
-        if cached is not None:
-            try:
-                hit = json.loads(cached)
-            except ValueError:
-                hit = None
-            if isinstance(hit, dict) and freshness == history_eligibility_signature(cache_dirs):
-                return cast("dict[str, Any]", hit)
-            key = None
-    payload = build_fn(service, settings)
-    raw = canonical_bytes(payload)
-    normalized = cast("dict[str, Any]", json.loads(raw))
-    if key is not None:
-        with suppress(OSError):
-            store_bytes(service.root, key, raw)
-    return normalized
-
-
 def resolve_catalog_payload(
     service: CatalogService, settings: ResearchSettings, *, build_fn: BuildCatalogFn
 ) -> dict[str, Any]:
-    """Return proof catalog via materialized mart artifact or legacy derived cache."""
+    """Return a materialized mart catalog, or build an uncached legacy fixture catalog."""
     mart = active_mart(service.root)
     if mart is not None:
         return _mart_catalog_payload(service, settings, mart.digest, build_fn)
-    return _legacy_catalog_payload(service, settings, build_fn)
+    return cast("dict[str, Any]", json.loads(canonical_bytes(build_fn(service, settings))))

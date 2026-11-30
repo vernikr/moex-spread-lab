@@ -1,7 +1,7 @@
 """Pure helpers shared by the proof engines, the service adapters and the facade.
 
 Everything here is stateless: row lookups, benchmark marks, contract terms and
-fill/trade/ledger row construction, plus the derived-cached ``/api/proof/catalog``
+fill/trade/ledger row construction, plus the materialized ``/api/proof/catalog``
 assembly the service facade delegates to. Keeping these free of `ProofService`
 state lets the engines and adapters stay small enough to read in one go.
 """
@@ -29,9 +29,6 @@ from moex_spread_lab.strategies.mart_sources import (
     mart_instruments_for_path,
 )
 
-from .catalog_store import (
-    CATALOG_CACHE_NAMESPACE as CATALOG_CACHE_NAMESPACE,
-)
 from .catalog_store import (
     CatalogService,
     build_catalog,

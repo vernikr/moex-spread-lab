@@ -314,3 +314,21 @@ def test_every_suite_builds_seeded_jobs():
     windows = bench._suite("window_table_batch", {}, 1, 0)[0]["payload"]["requests"]
     assert len(windows) == len({r["pair"] for r in windows}) == 10
     assert bench._suite("ab_fastcore", {}, 1, 0)[0]["settings_override"]["random_seed"] == 41
+
+
+def test_copy_mode_preserves_only_the_internal_mart_generation_link(tmp_path):
+    root, candidate = checkout(tmp_path)
+    mart = root / "data/w1/mart"
+    mart.mkdir(parents=True)
+    (mart / "mart-manifest.json").write_text("private")
+    (root / "data/mart").symlink_to("w1/mart")
+    candidate_data.copy_data(root, candidate)
+    copied = candidate / "data/mart"
+    assert copied.is_symlink() and copied.readlink() == Path("w1/mart")
+    assert (copied / "mart-manifest.json").read_text() == "private"
+    (copied / "mart-manifest.json").write_text("changed")
+    assert (mart / "mart-manifest.json").read_text() == "private"
+    (root / "data/mart").unlink()
+    (root / "data/mart").symlink_to("/tmp")
+    with pytest.raises(RuntimeError, match="symlinks"):
+        candidate_data.copy_data(root, tmp_path / "unsafe")

@@ -18,7 +18,20 @@ _DATA_NAMES = ("data", "data-lake")
 
 
 def _has_symlinks(src: Path) -> bool:
-    return src.is_symlink() or any(path.is_symlink() for path in src.rglob("*"))
+    if src.is_symlink():
+        return True
+    for path in src.rglob("*"):
+        if not path.is_symlink():
+            continue
+        if (
+            src.name == "data"
+            and path == src / "mart"
+            and path.readlink() == Path("w1/mart")
+            and path.is_dir()
+        ):
+            continue
+        return True
+    return False
 
 
 def _check_source(root: Path) -> None:
@@ -43,7 +56,7 @@ def copy_data(root: Path, candidate: Path) -> None:
         if not src.exists():
             continue
         ignored = shutil.ignore_patterns("analytics") if name == "data" else None
-        shutil.copytree(src, candidate / name, ignore=ignored)
+        shutil.copytree(src, candidate / name, ignore=ignored, symlinks=True)
     _private_analytics(root, candidate)
 
 

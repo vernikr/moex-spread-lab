@@ -94,3 +94,19 @@ def test_mart_builder_rejects_changed_source(tmp_path):
     with pytest.raises(DataLakeError, match="digest differs"):
         build_mart(tmp_path, tmp_path / "mart")
     assert not (tmp_path / "mart").exists()
+
+
+def test_mart_builder_rejects_missing_history_directory(tmp_path):
+    _fixture(tmp_path)
+    (tmp_path / "data/carry-history-cache").rmdir()
+    with pytest.raises(DataLakeError, match="missing history"):
+        build_mart(tmp_path, tmp_path / "mart")
+    assert not (tmp_path / "mart").exists()
+
+
+def test_mart_builder_rejects_corrupt_history_page(tmp_path):
+    _fixture(tmp_path)
+    (tmp_path / "data/spread-history-cache/bad.json").write_text("broken")
+    with pytest.raises(ValueError):
+        build_mart(tmp_path, tmp_path / "mart")
+    assert not (tmp_path / "mart").exists()

@@ -33,6 +33,9 @@ class ProofResultCache:
                 created_at REAL NOT NULL,
                 PRIMARY KEY (mart_sha256, math_code_digest, request_hash, endpoint)
             )""")
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(cache)")}
+            if "payload_sha256" not in columns:
+                conn.execute("ALTER TABLE cache ADD COLUMN payload_sha256 TEXT")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_created ON cache(created_at)")
 
     @staticmethod
@@ -47,11 +50,13 @@ class ProofResultCache:
         key = self._key(mart_sha256, math_code_digest, request)
         with sqlite3.connect(self.db_path) as conn:
             row = conn.execute(
-                "SELECT payload, epoch FROM cache WHERE mart_sha256=? AND math_code_digest=? "
+                "SELECT payload, epoch, payload_sha256 FROM cache WHERE mart_sha256=? AND math_code_digest=? "
                 "AND request_hash=? AND endpoint=?",
                 (mart_sha256, math_code_digest, key, endpoint),
             ).fetchone()
-        if row is None or row[1] != mart_sha256:
+        if row is None or row[1] != mart_sha256 or not isinstance(row[0], str):
+            return None
+        if sha256_bytes(row[0].encode("utf-8")) != row[2]:
             return None
         try:
             payload = json.loads(row[0])
@@ -71,8 +76,19 @@ class ProofResultCache:
         encoded = canonical_bytes(payload).decode("utf-8")
         with sqlite3.connect(self.db_path) as conn:
             conn.execute(
-                "INSERT OR REPLACE INTO cache VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (mart_sha256, math_code_digest, key, endpoint, encoded, mart_sha256, time.time()),
+                "INSERT OR REPLACE INTO cache "
+                "(mart_sha256, math_code_digest, request_hash, endpoint, payload, epoch, "
+                "created_at, payload_sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    mart_sha256,
+                    math_code_digest,
+                    key,
+                    endpoint,
+                    encoded,
+                    mart_sha256,
+                    time.time(),
+                    sha256_bytes(encoded.encode("utf-8")),
+                ),
             )
             conn.execute(
                 "DELETE FROM cache WHERE rowid IN (SELECT rowid FROM cache "

@@ -44,3 +44,31 @@ def test_corruption_is_a_miss_and_retention_is_bounded(tmp_path: Path) -> None:
     with sqlite3.connect(path) as conn:
         conn.execute("UPDATE cache SET payload='not json'")
     assert cache.get(DATA, MATH, {"n": 2}, "/api/proof/run") is None
+
+
+def test_valid_json_tampering_is_a_miss(tmp_path: Path) -> None:
+    path = tmp_path / "cache.sqlite"
+    cache = ProofResultCache(path)
+    cache.set(DATA, MATH, {}, "/api/proof/run", {"run_id": "original"})
+    with sqlite3.connect(path) as conn:
+        conn.execute("UPDATE cache SET payload=?", ('{"run_id":"tampered"}',))
+    assert cache.get(DATA, MATH, {}, "/api/proof/run") is None
+
+
+def test_existing_unhashed_rows_are_never_trusted(tmp_path: Path) -> None:
+    path = tmp_path / "cache.sqlite"
+    with sqlite3.connect(path) as conn:
+        conn.execute(
+            "CREATE TABLE cache (mart_sha256 TEXT, math_code_digest TEXT, "
+            "request_hash TEXT, endpoint TEXT, payload TEXT, epoch TEXT, created_at REAL, "
+            "PRIMARY KEY (mart_sha256, math_code_digest, request_hash, endpoint))"
+        )
+        key = ProofResultCache._key(DATA, MATH, {})
+        conn.execute(
+            "INSERT INTO cache VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (DATA, MATH, key, "/api/proof/run", '{"run_id":"old"}', DATA, 1.0),
+        )
+    cache = ProofResultCache(path)
+    assert cache.get(DATA, MATH, {}, "/api/proof/run") is None
+    cache.set(DATA, MATH, {}, "/api/proof/run", {"run_id": "new"})
+    assert cache.get(DATA, MATH, {}, "/api/proof/run") == {"run_id": "new"}

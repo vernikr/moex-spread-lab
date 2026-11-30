@@ -6,6 +6,7 @@ from collections import OrderedDict
 from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import Path
+from threading import Lock
 from typing import Any, cast
 
 import pyarrow as pa
@@ -70,6 +71,7 @@ class MartReader:
             r["path"]: r for r in self.manifest["candle_series"]
         }
         self._cache: OrderedDict[tuple[str, str], Any] = OrderedDict()
+        self._cache_lock = Lock()
         page_rows = _rows(self._tables["history-pages.parquet"])
         self._pages = {row["page"]: row for row in page_rows}
         self._candle_ranges = _ranges(
@@ -80,11 +82,19 @@ class MartReader:
     def _table(self, name: str) -> pa.Table:
         return self._tables[name]
 
+    def _cached(self, key: tuple[str, str]) -> Any:
+        with self._cache_lock:
+            value = self._cache.get(key)
+            if value is not None:
+                self._cache.move_to_end(key)
+            return value
+
     def _remember(self, key: tuple[str, str], value: Any) -> None:
-        self._cache[key] = value
-        self._cache.move_to_end(key)
-        while len(self._cache) > 128:
-            self._cache.popitem(last=False)
+        with self._cache_lock:
+            self._cache[key] = value
+            self._cache.move_to_end(key)
+            while len(self._cache) > 128:
+                self._cache.popitem(last=False)
 
     def _relative(self, path: Path) -> str:
         try:
@@ -109,7 +119,7 @@ class MartReader:
         if record is None:
             raise DataLakeError(f"candle series not registered in mart: {relative}")
         key = ("candles", relative)
-        result: BarSeries | None = self._cache.get(key)
+        result: BarSeries | None = self._cached(key)
         if result is None:
             result = candle_series(
                 self.root,
@@ -125,8 +135,6 @@ class MartReader:
                 self.digest,
             )
             self._remember(key, result)
-        else:
-            self._cache.move_to_end(key)
         if columns is None:
             return result
         requested = tuple(columns)
@@ -136,16 +144,15 @@ class MartReader:
             if "price_proxy_kind" in row:
                 selected["price_proxy_kind"] = row["price_proxy_kind"]
             rows.append(selected)
-        return replace(result, rows=tuple(rows))
+        return replace(result, rows=tuple(rows), cache_key=(*result.cache_key, requested))
 
     def history_pages(self) -> list[dict[str, Any]]:
         return list(self._pages.values())
 
     def history_rows(self, page: str) -> list[dict[str, Any]]:
         key = ("history", page)
-        cached: list[dict[str, Any]] | None = self._cache.get(key)
+        cached: list[dict[str, Any]] | None = self._cached(key)
         if cached is not None:
-            self._cache.move_to_end(key)
             return cached
         record = self._pages.get(page)
         if record is None:

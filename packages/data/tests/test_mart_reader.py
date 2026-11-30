@@ -40,6 +40,7 @@ def test_reader_parity_and_no_source_reads_after_open(tmp_path, monkeypatch):
     source.unlink()
     page.unlink()
     assert reader.read(source).rows == expected.rows
+    assert reader.read(source).cache_key != reader.read(source, columns=["begin"]).cache_key
     assert reader.read(source, columns=["begin", "close"]).rows == tuple(
         {k: row[k] for k in ("begin", "close")} for row in expected.rows
     )

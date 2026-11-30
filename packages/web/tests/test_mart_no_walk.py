@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from moex_spread_lab.accounting.position_sizing import AUTO_SIZING
+from moex_spread_lab.data.lake.legacy_series import LegacyJsonBarStore
 from moex_spread_lab.data.lake.refresh_publication import publish_mart
 from moex_spread_lab.strategies.pair_screener import ScreenerInputs
 from moex_spread_lab.web.server import LoopbackHTTPServer, ScreenerStore, make_handler
@@ -34,19 +35,25 @@ def _assert_payload(route: str, payload: dict[str, Any]) -> None:
         assert payload["coverage"]["pairs_total"] > 0
 
 
-def test_mart_proof_http_requests_do_not_walk_trees(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _prepare_http_store(root: Path, monkeypatch: pytest.MonkeyPatch) -> ScreenerStore:
     for path in (_REPO / "packages/proof/tests", _REPO / "tests"):
         if str(path) not in sys.path:
             monkeypatch.syspath_prepend(str(path))
-    from perf_equivalence_fixtures import pair_screen_request
-    from test_mart_proof_parity import _prepare_mart_eligible_workspace
+    from test_mart_proof_parity import _prepare_mart_eligible_workspace, _unlink_legacy_sources
 
     monkeypatch.setenv("MOEX_OFFLINE_ONLY", "1")
-    _prepare_mart_eligible_workspace(tmp_path)
-    publish_mart(tmp_path)
-    store = ScreenerStore(ScreenerInputs(tmp_path))
+    _prepare_mart_eligible_workspace(root)
+    publish_mart(root)
+    _unlink_legacy_sources(root)
+    return ScreenerStore(ScreenerInputs(root))
+
+
+def test_mart_proof_http_requests_do_not_walk_trees(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _prepare_http_store(tmp_path, monkeypatch)
+    from perf_equivalence_fixtures import pair_screen_request
+
     server, thread = _start_server(store)
     prohibited = (tmp_path / "data", tmp_path / "data-lake", _REPO / "src", _REPO / "packages")
     seen: list[tuple[str, str]] = []
@@ -90,6 +97,11 @@ def test_mart_proof_http_requests_do_not_walk_trees(
             guarded.setattr(os, "walk", walk)
             guarded.setattr(os, "scandir", scandir)
             guarded.setattr(Path, "rglob", rglob)
+            guarded.setattr(
+                LegacyJsonBarStore,
+                "read",
+                lambda *_args, **_kwargs: pytest.fail("legacy JSON read"),
+            )
             for _ in range(2):
                 for method, route, body in requests:
                     seen.clear()

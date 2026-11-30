@@ -150,6 +150,7 @@ def _unlink_legacy_sources(root: Path) -> None:
         "data/w1/current-intake.json",
         "data/w1/historical-contracts.json",
         "data/benchmark/lqdt-lineage.json",
+        "data/benchmark-cache/CBR_RUONIA.json",
     ):
         (root / rel).unlink(missing_ok=True)
 

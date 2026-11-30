@@ -21,7 +21,6 @@ from .data_cache import (
     load_shared_metadata,
     resolve_intraday_till,
     run_calendar_data_proof,
-    ruonia_content_digest,
     scan_cache_json_sigs,
     slice_window_through,
     stat_extras,
@@ -123,7 +122,7 @@ class CalendarData:
 
     def _eod_signature(self) -> tuple[Any, ...]:
         if self.offline and (index := active_mart_index(self.root)) is not None:
-            return ("mart", index.digest, ruonia_content_digest(self.root))
+            return ("mart", index.digest)
         files, _ = scan_cache_json_sigs(self.cache)
         extras = stat_extras(self.root)
         freshness = history_eligibility_signature((self.cache,))
@@ -131,9 +130,12 @@ class CalendarData:
 
     def _shared_metadata(self) -> dict[str, Any]:
         if self.offline and (index := active_mart_index(self.root)) is not None:
-            sig: tuple[Any, ...] = ("mart", index.digest, ruonia_content_digest(self.root))
+            sig: tuple[Any, ...] = ("mart", index.digest)
             if self._shared_meta is None or self._shared_meta_sig != sig:
-                self._shared_meta = load_shared_metadata(self.root, self.cache, read_benchmark)
+                meta = load_shared_metadata(self.root, self.cache, read_benchmark)
+                if meta["extras_sig"] != sig:
+                    raise W0Error("Data Mart changed during calendar metadata loading")
+                self._shared_meta = meta
                 self._shared_meta_sig = sig
             return self._shared_meta
         dir_sig = None
@@ -148,6 +150,13 @@ class CalendarData:
             self._shared_meta = load_shared_metadata(self.root, self.cache, read_benchmark)
             self._shared_meta_sig = sig
         return self._shared_meta
+
+    def _ensure_mart_generation(self, meta: dict[str, Any]) -> None:
+        sig = meta["extras_sig"]
+        if sig[:1] == ("mart",):
+            index = active_mart_index(self.root)
+            if index is None or ("mart", index.digest) != sig:
+                raise W0Error("Data Mart changed during calendar data loading")
 
     def _load_asset(self, asset: str) -> dict[str, Any]:
         if asset not in ASSETS:
@@ -179,6 +188,7 @@ class CalendarData:
         self._asset_fetched_once.add(asset)
         sig = asset_eod_signature(self.cache, asset, meta["till"], meta["extras_sig"])
         data = build_loaded_dict(meta, histories, (asset,), fx_factors, build_windows)
+        self._ensure_mart_generation(meta)
         self._loaded_assets[asset] = data
         self._loaded_assets_sig[asset] = sig
         self._h1_windows.pop(asset, None)
@@ -203,10 +213,14 @@ class CalendarData:
             opener=offline_loader if offline else None,
         )
         self._eod_fetched_once = True
-        self._loaded = build_loaded_dict(
-            self._shared_metadata(), histories, tuple(ASSETS), fx_factors, build_windows
+        data = build_loaded_dict(meta, histories, tuple(ASSETS), fx_factors, build_windows)
+        self._ensure_mart_generation(meta)
+        self._loaded = data
+        self._loaded_sig = (
+            meta["extras_sig"]
+            if self.offline and meta["extras_sig"][:1] == ("mart",)
+            else self._eod_signature()
         )
-        self._loaded_sig = self._eod_signature()
         self._loaded_assets.clear()
         self._loaded_assets_sig.clear()
         self._h1_windows.clear()

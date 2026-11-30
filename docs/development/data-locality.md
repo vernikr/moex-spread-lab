@@ -67,7 +67,7 @@ forever), committing `*.sqlite`, "temporary" workflows that dump data/secrets in
   worker pools construct offline views.
 - **Fail closed, log loudly.** An offline miss returns "no local data for `secid`" instead of a
   silent HTTP attempt, so a cloud session reports the real problem ("cache absent") in seconds.
-- **Verified generation.** The active inputs manifest (`data/w1/inputs-manifest.json`, with a legacy path for pre-publication inputs) records coverage; HTTP proof and catalog requests require a verified `data/mart`. A missing or incomplete mart requires offline `build-mart` or a successful refresh, not a JSON fallback. RUONIA remains a separately read, content-hashed input rather than part of the mart epoch.
+- **Verified generation.** The active inputs manifest (`data/w1/inputs-manifest.json`, with a legacy path for pre-publication inputs) records coverage; HTTP proof and catalog requests require a verified `data/mart`. A missing or incomplete mart requires offline `build-mart` or a successful refresh, not a JSON fallback. The RUONIA source is snapshotted in the mart, with its content hash included in the epoch. Changing the JSON has no effect until the mart is republished. Old marts without the snapshot, and marts published without RUONIA, fail closed for calendar use; restore the source and rebuild the mart.
 - **`MOEX_OFFLINE_ONLY=1` remains the belt-and-braces flag** for harnesses and for anyone who wants a
   hard guarantee; it is now an override, not the primary mechanism.
 

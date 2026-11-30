@@ -171,12 +171,16 @@ class MartReader:
     def contracts(self) -> list[dict[str, Any]]:
         return [_restore_contract(row) for row in _rows(self._table("contracts.parquet"))]
 
-    def ruonia_rates(self) -> tuple[list[str], dict[str, float]]:
-        """Read rates only from the validated generation, never a mutable source file."""
+    def require_ruonia(self) -> None:
+        """Fail closed for old generations and explicitly absent source data."""
         if RUONIA_TABLE not in self._tables:
             raise DataLakeError("mart lacks RUONIA snapshot; run build-mart")
         if self.manifest["ruonia_input_sha256"] is None:
             raise DataLakeError("RUONIA is absent from the data mart")
+
+    def ruonia_rates(self) -> tuple[list[str], dict[str, float]]:
+        """Read rates only from the validated generation, never a mutable source file."""
+        self.require_ruonia()
         rates = {
             str(row["date"]): float(row["rate"]) / 100 for row in _rows(self._table(RUONIA_TABLE))
         }

@@ -9,8 +9,11 @@ from moex_spread_lab.accounting.costs import cost_totals as _cost_totals
 from moex_spread_lab.core.universe import CALENDAR_UNIVERSE
 from moex_spread_lab.core.w0 import run_id
 from moex_spread_lab.strategies import REFERENCE_WARNING, attach_entry_levels
-from moex_spread_lab.strategies.calendar.data_cache import ruonia_content_digest
-from moex_spread_lab.strategies.mart_sources import mart_history_file_digests, mart_input_hashes
+from moex_spread_lab.strategies.mart_sources import (
+    active_mart,
+    mart_history_file_digests,
+    mart_input_hashes,
+)
 
 from .payload_tools import (
     FORCED_EXIT_REASONS,
@@ -132,9 +135,9 @@ def _mart_calendar_provenance(root: Path, names: dict[str, str | None]) -> dict[
         val = mart_hashes.get(f"{label}_sha256")
         if val:
             provenance[f"{label}_sha256"] = val
-    ruonia_digest = ruonia_content_digest(root)
-    if ruonia_digest:
-        provenance["ruonia_sha256"] = ruonia_digest
+    mart = active_mart(root)
+    if mart is not None and (digest := mart.manifest.get("ruonia_input_sha256")):
+        provenance["ruonia_sha256"] = digest
     return provenance
 
 

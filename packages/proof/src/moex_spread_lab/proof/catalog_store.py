@@ -27,7 +27,6 @@ from moex_spread_lab.core.w0 import W0Error, canonical_bytes
 from moex_spread_lab.core.w0 import sha256_bytes as sha256_raw_bytes
 from moex_spread_lab.data.lake.io import atomic_write_json, writer_lock
 from moex_spread_lab.strategies.calendar.contracts import stress_ok
-from moex_spread_lab.strategies.calendar.data_cache import ruonia_content_digest
 from moex_spread_lab.strategies.mart_sources import active_mart
 
 WINDOWS_CATALOG_SCHEMA = "msl.windows-catalog.v1"
@@ -349,8 +348,12 @@ def _mart_catalog_payload(
         built = build_fn(service, settings)
         built["dataset_epoch"] = mart_sha256
         return cast("dict[str, Any]", json.loads(canonical_bytes(built)))
+    mart = active_mart(service.root)
+    if mart is None or mart.digest != mart_sha256:
+        raise W0Error("Data Mart changed during catalog materialization")
+    mart.require_ruonia()
     code_digest = _code_digest.math_code_digest()
-    ruonia_digest = ruonia_content_digest(service.root)
+    ruonia_digest = mart.manifest.get("ruonia_input_sha256")
     hit = _read_valid_base_catalog(service.root, mart_sha256, code_digest, ruonia_digest)
     if hit is not None:
         return project_base_catalog(hit, settings, mart_sha256)
@@ -361,8 +364,9 @@ def _mart_catalog_payload(
         base_doc = _materialize_base_catalog(
             service, mart_sha256, code_digest, ruonia_digest, build_fn
         )
-        if ruonia_content_digest(service.root) != ruonia_digest:
-            raise W0Error("RUONIA changed during catalog materialization")
+        current = active_mart(service.root)
+        if current is None or current.digest != mart_sha256:
+            raise W0Error("Data Mart changed during catalog materialization")
         with suppress(OSError):
             atomic_write_json(service.root / WINDOWS_CATALOG_REL, base_doc)
     return project_base_catalog(base_doc, settings, mart_sha256)

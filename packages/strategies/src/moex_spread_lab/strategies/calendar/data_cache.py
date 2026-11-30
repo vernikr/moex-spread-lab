@@ -10,7 +10,7 @@ from typing import Any
 
 from moex_spread_lab.core.contracts import plugin_proof_adapter
 from moex_spread_lab.core.settings import MIN_DAILY_VOLUME, EvaluationSplit
-from moex_spread_lab.core.w0 import W0Error, sha256_file
+from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.data.iss.history_eligibility import history_page_is_eligible
 from moex_spread_lab.data.iss.iss_http import HISTORY_PAGE_SIZE
 
@@ -70,13 +70,6 @@ def scan_cache_json_sigs(
                 pass
     files.sort()
     return files, dir_sig
-
-
-def ruonia_content_digest(root: Path) -> str | None:
-    try:
-        return sha256_file(root / "data/benchmark-cache/CBR_RUONIA.json")
-    except FileNotFoundError:
-        return None
 
 
 def asset_eod_signature(
@@ -368,15 +361,18 @@ def load_shared_metadata(root: Path, cache: Path, read_benchmark_fn: Any) -> dic
         if till is None:
             raise W0Error("calendar history is not cached; run calendar-study first")
         contract_terms = mart_calendar_terms(root, tuple(ASSETS)) or {}
-        ruonia_rates = ruonia(root / "data/benchmark-cache/CBR_RUONIA.json")
+        ruonia_rates = index.reader.ruonia_rates()
         b_dates, benchmark = index.benchmark
+        current = active_mart_index(root)
+        if current is None or current.digest != index.digest:
+            raise W0Error("Data Mart changed during calendar metadata loading")
         return {
             "till": till,
             "terms": contract_terms,
             "ruonia": ruonia_rates,
             "benchmark": dict(benchmark),
             "benchmark_dates": list(b_dates),
-            "extras_sig": ("mart", index.digest, ruonia_content_digest(root)),
+            "extras_sig": ("mart", index.digest),
         }
     extras = stat_extras(root)
     till = cached_till_date(cache)

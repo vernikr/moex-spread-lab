@@ -71,3 +71,24 @@ def test_corrupt_ruonia_table_invalidates_verified_mart(tmp_path: Path) -> None:
     (tmp_path / "data/mart/ruonia.parquet").write_bytes(b"bad")
     with pytest.raises(DataLakeError, match="table hash"):
         MartReader(tmp_path)
+
+
+def test_duplicate_dates_and_numeric_strings_keep_legacy_last_row_semantics(tmp_path: Path) -> None:
+    _fixture(tmp_path)
+    source = _write_rates(tmp_path)
+    source.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {"date": "2026-01-02", "rate": "12.5"},
+                    {"date": "2026-01-01", "rate": 0},
+                    {"date": "2026-01-02", "rate": 13},
+                ]
+            }
+        )
+    )
+    publish_mart(tmp_path)
+    assert MartReader(tmp_path).ruonia_rates() == (
+        ["2026-01-01", "2026-01-02"],
+        {"2026-01-01": 0.0, "2026-01-02": 0.13},
+    )

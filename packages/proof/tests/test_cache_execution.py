@@ -89,3 +89,37 @@ def test_changed_snapshot_cannot_be_published(
     assert execution.execute_cached(
         tmp_path, "run", {}, lambda _: {"run_id": "fresh"}, lambda: None
     ) == {"run_id": "fresh"}
+
+
+def test_cancellation_on_cache_hit_is_not_swallowed(
+    tmp_path: Path, snapshots: dict[str, Any]
+) -> None:
+    def run(_: ResearchSettings) -> dict[str, Any]:
+        return {"run_id": "cached"}
+
+    execution.execute_cached(tmp_path, "run", {}, run, lambda: None)
+    calls: list[int] = []
+
+    def cancel() -> None:
+        calls.append(1)
+        raise ConnectionAbortedError("cancelled")
+
+    with pytest.raises(ConnectionAbortedError, match="cancelled"):
+        execution.execute_cached(tmp_path, "run", {}, run, cancel)
+    assert len(calls) == 1
+
+
+def test_environment_change_during_calculation_is_not_cached(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, snapshots: dict[str, Any]
+) -> None:
+    def run(_: ResearchSettings) -> dict[str, Any]:
+        monkeypatch.setenv("MOEX_PROOF_REFERENCE_EVAL", "1")
+        return {"run_id": "mixed"}
+
+    monkeypatch.delenv("MOEX_PROOF_REFERENCE_EVAL", raising=False)
+    with pytest.raises(W0Error, match="environment changed"):
+        execution.execute_cached(tmp_path, "run", {}, run, lambda: None)
+    monkeypatch.delenv("MOEX_PROOF_REFERENCE_EVAL", raising=False)
+    assert execution.execute_cached(
+        tmp_path, "run", {}, lambda _: {"run_id": "fresh"}, lambda: None
+    ) == {"run_id": "fresh"}

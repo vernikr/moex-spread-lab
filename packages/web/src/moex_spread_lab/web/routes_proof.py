@@ -25,6 +25,7 @@ from moex_spread_lab.data.lake.refresh_orchestrator import (
     read_last_refresh_report,
     run_refresh,
 )
+from moex_spread_lab.proof.cache.execution import execute_cached
 from moex_spread_lab.proof.proof_batch import checked_plateau
 from moex_spread_lab.proof.proof_search import research_run
 from moex_spread_lab.proof.proof_windows import window_summaries
@@ -204,6 +205,7 @@ def _guarded_run(
     store: Any,
     lock: Any,
     read: Callable[..., Any],
+    endpoint: str,
     selection: Any,
     check_connected: Callable[[], None],
     send: Callable[[Callable[[Callable[[dict[str, Any]], None] | None], Any]], Any],
@@ -214,11 +216,18 @@ def _guarded_run(
     try:
         check_connected()
         return send(
-            lambda cb: read(
-                store.proof,
+            lambda cb: execute_cached(
+                store.inputs.root,
+                endpoint,
                 selection,
-                check_cancelled=check_connected,
-                on_progress=cb,
+                lambda settings: read(
+                    store.proof,
+                    selection,
+                    settings_override=settings,
+                    check_cancelled=check_connected,
+                    on_progress=cb,
+                ),
+                check_connected,
             )
         )
     finally:
@@ -289,6 +298,7 @@ def handle_post_proof(
             store,
             store.proof_windows_lock if windows else store.proof_profile_lock,
             window_summaries if windows else checked_plateau,
+            path,
             selection,
             check_connected,
             run_and_send,
@@ -321,13 +331,21 @@ def handle_post_proof(
             store.proof_search_lock.release()
     else:
         result = run_and_send(
-            lambda cb: research_run(
-                store.proof,
+            lambda cb: execute_cached(
+                store.inputs.root,
+                path,
                 selection,
-                optimize=False,
-                include_plateau=diagnostics,
-                check_cancelled=check_connected,
-                on_progress=cb,
+                lambda settings: research_run(
+                    store.proof,
+                    selection,
+                    optimize=False,
+                    settings_override=settings,
+                    include_plateau=diagnostics,
+                    check_cancelled=check_connected,
+                    on_progress=cb,
+                ),
+                check_connected,
+                cache_enabled=not diagnostics,
             )
         )
     return True, stream_started, result

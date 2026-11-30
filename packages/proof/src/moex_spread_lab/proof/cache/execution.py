@@ -75,6 +75,8 @@ def execute_cached(
     selection: dict[str, Any],
     calculate: Callable[[ResearchSettings], dict[str, Any]],
     check_cancelled: Callable[[], None],
+    *,
+    cache_enabled: bool = True,
 ) -> dict[str, Any]:
     """Compute or reuse a result; uncertain plugins and unavailable rows are never cached."""
     epoch = require_mart(root).digest
@@ -86,26 +88,36 @@ def execute_cached(
         "runtime": runtime_signature(),
         "environment": {name: os.environ.get(name) for name in _ENV_KEYS},
     }
-    eligible = os.environ.get("MOEX_DERIVED_CACHE") != "0" and all(
-        plugin_is_builtin(plugin) for plugin in registry
+    eligible = (
+        cache_enabled
+        and os.environ.get("MOEX_DERIVED_CACHE") != "0"
+        and all(plugin_is_builtin(plugin) for plugin in registry)
     )
     code = math_code_digest()
     cache: ProofResultCache | None = None
+    hit: dict[str, Any] | None = None
     if eligible:
         try:
             cache = _cache(root / "data/analytics/proof-cache.sqlite")
             hit = cache.get(epoch, code, key, endpoint)
-            if hit is not None:
-                check_cancelled()
-                _verify_snapshot(root, epoch, registry)
-                return hit
         except (OSError, sqlite3.Error, ValueError, TypeError):
             cache = None
     check_cancelled()
+    if hit is not None:
+        _verify_snapshot(root, epoch, registry)
+        if key["environment"] != {name: os.environ.get(name) for name in _ENV_KEYS}:
+            raise W0Error("Calculation environment changed during proof calculation")
+        return hit
     result = calculate(settings)
     check_cancelled()
     _verify_snapshot(root, epoch, registry)
-    if cache is not None and not _has_unavailable(result):
+    if key["environment"] != {name: os.environ.get(name) for name in _ENV_KEYS}:
+        raise W0Error("Calculation environment changed during proof calculation")
+    if (
+        cache is not None
+        and os.environ.get("MOEX_DERIVED_CACHE") != "0"
+        and not _has_unavailable(result)
+    ):
         with suppress(OSError, sqlite3.Error, ValueError, TypeError):
             cache.set(epoch, code, key, endpoint, result)
     return result

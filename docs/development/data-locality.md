@@ -74,3 +74,9 @@ forever), committing `*.sqlite`, "temporary" workflows that dump data/secrets in
 ## 5. Work tracking and durable recommendation
 
 The durable recommendation remains: keep compute on the workstation by default, do not commit or upload private market data without an explicit decision, and require a manifest/hash check before any future data-sharing path. The workstation CLI/benchmark implementation and remaining acceptance scope are tracked in [GitHub Epic #30](https://github.com/vernikr/moex-spread-lab/issues/30) and [Issue #51](https://github.com/vernikr/moex-spread-lab/issues/51). Any future input-manifest or artifact-store work must first resolve the owner decision in [`docs/blockers/b02-research-and-workflow.md`](../blockers/b02-research-and-workflow.md). Current execution plans, progress and dated measurements belong only in those Issues, not in this guidance document.
+
+The SQLite proof-result cache is keyed by the verified mart, calculation-code epoch, effective
+settings, request, runtime dependencies and calculation environment. It bypasses third-party
+plugins until their executable dependencies can be identified safely; `MOEX_DERIVED_CACHE=0`
+forces fresh computation. Incomplete/unavailable results are not persisted. Cache failures are
+misses, never permission to read a legacy input.

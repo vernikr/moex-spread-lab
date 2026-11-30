@@ -22,6 +22,7 @@ from typing import Any
 from moex_spread_lab.core._fastcore_loader import clean_obj
 from moex_spread_lab.core.code_digest import math_code_digest
 from moex_spread_lab.data.lake.refresh_publication import dataset_lock
+from moex_spread_lab.proof.cache.execution import runtime_signature
 from moex_spread_lab.proof.catalog_store import discover_proof_plugins
 from moex_spread_lab.proof.proof_pool import get_worker_pool
 from moex_spread_lab.proof.service import ProofService
@@ -82,6 +83,7 @@ def _sigterm_interrupt() -> Iterator[None]:
 class ScreenerStore:
     def __init__(self, inputs: _pair_screener.ScreenerInputs):
         math_code_digest()
+        runtime_signature()
         for timeframe in ("1d", "1h"):
             discover_proof_plugins(timeframe)
         self.inputs = inputs

@@ -27,11 +27,13 @@ Ignored, restart-safe, read-mostly (see `.gitignore` and `packages/data/docs/dat
 | `data/spread-history-cache/*.json` | EOD ISS history per leg/spread secid | tens–hundreds of MB | yes (`calendar-study`) |
 | `data/w1/`, `data/w1/candles/1h/` | hourly candle inputs | tens of MB | yes (ISS intake) |
 | `data/benchmark*/`, `data/w1/current-intake.json` | RUONIA, LQDT lineage, contract terms | < 5 MB | yes (`fetch_iss_catalog`) |
+| `data/mart` → `data/w1/mart` | verified columnar runtime generation | workload-dependent | derived via `build-mart` |
 | `data-lake/` | DuckDB/Parquet lake | hundreds of MB | derived |
 | `data/analytics/*.jsonl`, `data/analytics/research-settings.json` | user state, not market data | small | **must not be shared** |
 
-Only the first three matter to a cloud agent that re-runs the screener; `data-lake/` is derived and
-`data/analytics/` is user state that agents must not touch.
+A cloud agent needs either a verified mart plus the matching inputs manifest and RUONIA file,
+or the source inputs needed to build that mart offline. `data-lake/` is derived and
+`data/analytics/` contains user state that agents must not touch.
 
 ## 3. How teams usually move private market data to remote compute
 
@@ -65,7 +67,7 @@ forever), committing `*.sqlite`, "temporary" workflows that dump data/secrets in
   worker pools construct offline views.
 - **Fail closed, log loudly.** An offline miss returns "no local data for `secid`" instead of a
   silent HTTP attempt, so a cloud session reports the real problem ("cache absent") in seconds.
-- **Manifest, not payload.** `data/inputs-manifest.json` (`msl.inputs-manifest.v1`) records offline per-pair/timeframe coverage (`from`, `till`, `rows`, `sha256`, `status`, `expiry`, `manifest_sha256`) so catalog availability and parity between workstation and cloud inputs are verifiable before a run is trusted.
+- **Verified generation.** The active inputs manifest (`data/w1/inputs-manifest.json`, with a legacy path for pre-publication inputs) records coverage; HTTP proof and catalog requests require a verified `data/mart`. A missing or incomplete mart requires offline `build-mart` or a successful refresh, not a JSON fallback. RUONIA remains a separately read, content-hashed input rather than part of the mart epoch.
 - **`MOEX_OFFLINE_ONLY=1` remains the belt-and-braces flag** for harnesses and for anyone who wants a
   hard guarantee; it is now an override, not the primary mechanism.
 

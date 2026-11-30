@@ -10,9 +10,10 @@ committed and is never redistributed. Paths below are relative to a run `--root`
 
 | Path | Content | Posture |
 |---|---|---|
-| `data/w1/candles/`, `data/w1/candles-screen/` | normalized `iss-candles.v1` candle JSON; screened copies are the preferred runtime inputs | `active_input` |
+| `data/w1/candles/`, `data/w1/candles-screen/` | normalized `iss-candles.v1` source JSON used for intake and mart construction | `active_input` |
 | `data/w1/current-intake.json`, `data/w1/historical-contracts.json` | current contract snapshot and fallback terms; hashed into proof provenance | `active_input` |
-| `data/w1/*-cache/`, `data/benchmark-cache/` | resumable intake caches; never runtime inputs | `rebuildable_cache` |
+| `data/w1/*-cache/`, `data/benchmark-cache/` | resumable intake caches; RUONIA is also a separately read runtime input | `rebuildable_cache` |
+| `data/mart` → `data/w1/mart` | verified columnar runtime generation | derived runtime |
 | `data/analytics/` | runtime settings, screen/run histories and user state (not market data) | `derived_runtime` |
 | `data-lake/` | verified Parquet mirror of the JSON series with its authoritative `manifest.json` (`market-data-lake.v1`) | derived mirror |
 | `data-lake/raw/` | retained raw ISS response bodies as exact `.json.zst` files | TTL retention |
@@ -25,8 +26,9 @@ identity, row range, source-page provenance and the exact legacy path plus
 ## Bar read contract
 
 Offline readers consume `BarSeries` — normalized candle rows detached from
-storage — through the `BarStore` protocol. `MarketDataStore` routes each legacy
-JSON path:
+storage — through the `BarStore` protocol. HTTP proof and catalog requests require
+a verified mart; they never select this legacy route. Non-HTTP compatibility and
+intake readers still use `MarketDataStore` to route a legacy JSON path:
 
 1. a registered Parquet dataset whose record names this exact file and whose
    recorded `legacy_sha256` still matches the current file reads as `parquet`;
@@ -173,8 +175,11 @@ The mart lives inside the immutable `data/w1/mart` generation; `data/mart` is th
 relative `w1/mart` link. Refresh and the offline command build and verify the
 candidate first, then exchange `data/w1` once under the dataset lock. Readers
 pin the generation under the shared lock and verify its manifest and Parquet
-checksums once. `MarketDataStore` uses the mart when present; absent marts keep
-the legacy store route, while a corrupt active mart fails closed. History,
-contract and LQDT accessors are available through `MartReader`; migration of
-higher-layer catalog assembly is separate work. The relative mart link is the
-only permitted symlink in private workstation benchmark data copies.
+checksums. Cached readers revalidate generation and table file signatures before
+reuse; incomplete or corrupt active marts fail closed. HTTP proof, catalog,
+coverage and diagnostic probes require the mart. History, candle, contract and
+LQDT reads use `MartReader`; an unindexed hourly candle is not fetched or parsed
+as a fallback. Direct non-HTTP legacy compatibility remains in `MarketDataStore`.
+RUONIA is currently external to the mart and is content-hashed for catalog and
+calendar invalidation. The relative mart link is the only permitted symlink in
+private workstation benchmark data copies.

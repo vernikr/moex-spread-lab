@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any, cast
 
@@ -12,6 +13,7 @@ import pyarrow.parquet as pq
 from moex_spread_lab.core.w0 import canonical_bytes, sha256_bytes, sha256_file
 
 from .bar_types import DataLakeError
+from .mart_ruonia import RUONIA_TABLE
 
 MART_SCHEMA = "msl.data-mart.v1"
 MART_MANIFEST = "mart-manifest.json"
@@ -34,13 +36,35 @@ def mart_signature(destination: Path) -> MartSignature | None:
             raise DataLakeError("active data mart is incomplete")
         return None
     try:
+        stats = [(destination / name).stat() for name in (MART_MANIFEST, *TABLE_FILES)]
+        optional = destination / RUONIA_TABLE
+        if optional.is_file():
+            stats.append(optional.stat())
         return tuple(
             (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
-            for name in (MART_MANIFEST, *TABLE_FILES)
-            for stat in ((destination / name).stat(),)
+            for stat in stats
         )
     except OSError as exc:
         raise DataLakeError(f"active data mart is incomplete: {exc}") from exc
+
+
+def _verified_table_list(manifest: dict[str, Any]) -> dict[str, Any]:
+    tables: object = manifest["tables"]
+    if not isinstance(tables, dict):
+        raise ValueError("invalid mart table list")
+    typed = cast("dict[str, Any]", tables)
+    if set(typed) not in (set(TABLE_FILES), set(TABLE_FILES) | {RUONIA_TABLE}):
+        raise ValueError("invalid mart table list")
+    if RUONIA_TABLE in typed:
+        digest = manifest.get("ruonia_input_sha256")
+        if "ruonia_input_sha256" not in manifest or (
+            digest is not None
+            and (not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest))
+        ):
+            raise ValueError("invalid RUONIA provenance")
+    elif "ruonia_input_sha256" in manifest:
+        raise ValueError("RUONIA table missing from manifest")
+    return typed
 
 
 def verify_mart(destination: Path) -> dict[str, Any]:
@@ -56,13 +80,8 @@ def verify_mart(destination: Path) -> dict[str, Any]:
             canonical_bytes(body)
         ):
             raise ValueError("invalid mart manifest digest")
-        tables = manifest["tables"]
-        if not isinstance(tables, dict):
-            raise ValueError("invalid mart table list")
-        tables = cast("dict[str, Any]", tables)
-        if set(tables) != set(TABLE_FILES):
-            raise ValueError("invalid mart table list")
-        for name in TABLE_FILES:
+        tables = _verified_table_list(manifest)
+        for name in tables:
             if sha256_file(destination / name) != tables[name]:
                 raise ValueError(f"invalid mart table hash: {name}")
             cast(Any, pq.ParquetFile)(destination / name)

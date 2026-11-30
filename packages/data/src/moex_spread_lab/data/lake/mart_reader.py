@@ -16,7 +16,8 @@ from .bar_types import BarSeries, DataLakeError
 from .io import dataset_lock
 from .mart_benchmark import benchmark_marks
 from .mart_candles import candle_series
-from .mart_manifest import TABLE_FILES, verify_mart
+from .mart_manifest import verify_mart
+from .mart_ruonia import RUONIA_TABLE
 
 
 def _rows(table: pa.Table) -> list[dict[str, Any]]:
@@ -62,7 +63,7 @@ class MartReader:
             try:
                 self._tables = {
                     name: cast("pa.Table", cast(Any, pq.ParquetFile)(self.path / name).read())
-                    for name in TABLE_FILES
+                    for name in self.manifest["tables"]
                 }
             except (OSError, pa.ArrowException) as exc:
                 raise DataLakeError(f"cannot read mart table: {exc}") from exc
@@ -169,6 +170,17 @@ class MartReader:
 
     def contracts(self) -> list[dict[str, Any]]:
         return [_restore_contract(row) for row in _rows(self._table("contracts.parquet"))]
+
+    def ruonia_rates(self) -> tuple[list[str], dict[str, float]]:
+        """Read rates only from the validated generation, never a mutable source file."""
+        if RUONIA_TABLE not in self._tables:
+            raise DataLakeError("mart lacks RUONIA snapshot; run build-mart")
+        if self.manifest["ruonia_input_sha256"] is None:
+            raise DataLakeError("RUONIA is absent from the data mart")
+        rates = {
+            str(row["date"]): float(row["rate"]) / 100 for row in _rows(self._table(RUONIA_TABLE))
+        }
+        return sorted(rates), rates
 
     def benchmark_rows(self) -> list[dict[str, Any]]:
         """Return benchmark rows from the verified, pinned table."""

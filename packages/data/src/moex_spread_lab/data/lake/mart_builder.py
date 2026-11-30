@@ -24,6 +24,7 @@ from .mart_benchmark import benchmark_table
 from .mart_candles import candle_table
 from .mart_history import history_tables
 from .mart_manifest import MART_MANIFEST, MART_SCHEMA, verify_mart
+from .mart_ruonia import RUONIA_TABLE, ruonia_table
 
 HISTORY_DIRS = ("spread-history-cache", "carry-history-cache", "carry-screen-history-cache")
 
@@ -170,6 +171,7 @@ def build_mart(root: Path, destination: Path, *, shared_root: Path | None = None
     _verify_pair_sources(root, manifest, series)
     pages, history = history_tables(shared, directories)
     benchmark_hash, benchmark = benchmark_table(shared / "data/benchmark/lqdt-lineage.json")
+    ruonia_hash, ruonia = ruonia_table(shared / "data/benchmark-cache/CBR_RUONIA.json")
     destination.mkdir(parents=True, exist_ok=False)
     tables = {
         "candles.parquet": candles,
@@ -177,12 +179,14 @@ def build_mart(root: Path, destination: Path, *, shared_root: Path | None = None
         "history.parquet": history,
         "contracts.parquet": _table(contracts),
         "benchmark.parquet": benchmark,
+        RUONIA_TABLE: ruonia,
     }
     body = {
         "schema_version": MART_SCHEMA,
         "inputs_manifest_sha256": manifest["manifest_sha256"],
         "contract_input_sha256": contract_hashes,
         "benchmark_input_sha256": benchmark_hash,
+        "ruonia_input_sha256": ruonia_hash,
         "candle_series": series,
         "tables": _write_tables(destination, tables),
     }

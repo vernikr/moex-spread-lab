@@ -91,6 +91,7 @@ def test_mart_proof_http_requests_do_not_walk_trees(
         ("GET", "/api/proof/catalog", None),
         ("POST", "/api/proof/windows", {"requests": [pair]}),
         ("POST", "/api/proof/plateau", plateau),
+        ("POST", "/api/proof/plateau", {**pair, "scope": "single"}),
     )
     try:
         with monkeypatch.context() as guarded:

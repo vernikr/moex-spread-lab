@@ -122,7 +122,8 @@ async function show(fromSearch = false) {
   const id = state.analysisRequestId;
   const plan = chartPlan();
   const request = plan.req;
-  const fresh = () => id === state.analysisRequestId;
+  const epoch = state.datasetEpoch;
+  const fresh = () => id === state.analysisRequestId && epoch === state.datasetEpoch;
   state.chartKey = plan.key;
   state.chartWithLamps = !state.checked.size;
   const message = plan.common
@@ -162,20 +163,29 @@ async function show(fromSearch = false) {
     return true;
   };
   try {
-    const next = await apiStream('/api/proof/run', { ...request, include_plateau: state.chartWithLamps, dataset_epoch: state.datasetEpoch }, controller.signal, ev => {
+    const next = await apiStream('/api/proof/run', { ...request, include_plateau: false, dataset_epoch: epoch }, controller.signal, ev => {
       if (!fresh()) return;
-      const ceil = ev.stage === 'prepare' ? 32 : ev.stage === 'run' ? 56 : 95;
+      const ceil = ev.stage === 'prepare' ? 32 : 56;
       updateProgressChannel('chart', ev.percent || 0, ev.label || 'Расчёт окна…', ceil, ev.stage === 'run' ? 900 : 0);
-      paintPlateaus(null, `${ev.label || 'Выполняется расчёт…'} (${Math.round(ev.percent || 0)}%)`);
-    }, showPrimary);
-    if (!fresh()) return;
-    if (!primaryShown && !showPrimary(next)) return;
-    if (settingsKey(next.evaluation) !== settingsKey()) {
-      void refreshGlobalSettings(true);
-      return;
+    });
+    if (!fresh() || !showPrimary(next)) return;
+    if (state.chartWithLamps) {
+      paintPlateaus(null, 'Оценка устойчивости…');
+      const profile = await apiStream('/api/proof/plateau', { ...request, scope: 'single', dataset_epoch: epoch }, controller.signal, ev => {
+        if (!fresh()) return;
+        updateProgressChannel('chart', ev.percent || 0, ev.label || 'Оценка устойчивости…', 98, 0);
+        paintPlateaus(null, `${ev.label || 'Оценка устойчивости…'} (${Math.round(ev.percent || 0)}%)`);
+      });
+      if (!fresh() || state.payload?.run_id !== next.run_id) return;
+      if (settingsKey(profile) !== settingsKey()) {
+        void refreshGlobalSettings(true);
+        return;
+      }
+      state.payload = { ...state.payload, plateau: profile.plateau };
+      paintPlateaus(profile.plateau);
+    } else {
+      paintPlateaus();
     }
-    state.payload = next;
-    paintPlateaus(next.plateau);
     if (fresh()) status('');
   } catch (e) {
     if (fresh()) {

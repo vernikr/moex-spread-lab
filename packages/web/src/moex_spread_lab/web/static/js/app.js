@@ -196,6 +196,13 @@ async function show(fromSearch = false) {
 document.addEventListener('moex:schedule', e => scheduleShow(e.detail));
 document.addEventListener('moex:invalidate', () => invalidateProof());
 document.addEventListener('moex:stale-settings', () => void refreshGlobalSettings(true));
+let recoveringEpoch = false;
+document.addEventListener('moex:stale-epoch', async () => {
+  if (recoveringEpoch) return;
+  recoveringEpoch = true;
+  try { await refreshGlobalSettings(true); }
+  finally { recoveringEpoch = false; }
+});
 document.addEventListener('moex:unavailable', e => showShortfallState(e.detail?.pair || null));
 document.addEventListener('moex:how-to-load', e => {
   const dlg = $('how-to-load-dialog');

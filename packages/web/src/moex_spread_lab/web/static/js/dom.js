@@ -214,7 +214,8 @@ async function readJson(r) {
   const d = await r.json();
   if (!r.ok) {
     if (r.status === 409 && d.error === 'dataset_epoch mismatch') {
-      throw Error('Данные обновились. Обновите страницу, чтобы продолжить расчёт.');
+      emit('moex:stale-epoch');
+      throw Error('Данные обновились. Обновляем каталог…');
     }
     throw Error(d.error || `Request failed (${r.status})`);
   }

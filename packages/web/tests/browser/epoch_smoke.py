@@ -2,7 +2,7 @@
 
 import json
 
-from _harness import PAIR_URL, expect, ready, serve_fixture, temporary_root
+from _harness import PAIR_URL, ready, serve_fixture, temporary_root
 
 from mart_http_fixtures import publish_fixture_mart
 from proof_fixtures import two_calendar_windows
@@ -18,7 +18,12 @@ def scenario(browser):
         context = browser.new_context()
         page = context.new_page()
         errors = []
+        conflicts = []
         page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on(
+            "response",
+            lambda response: conflicts.append(response.url) if response.status == 409 else None,
+        )
         page.goto(base + PAIR_URL)
         ready(page)
         old = page.evaluate("import('/static/js/state.js').then(m => m.state.datasetEpoch)")
@@ -29,11 +34,14 @@ def scenario(browser):
         source.write_text(json.dumps(doc))
         publish_fixture_mart(root)
         page.evaluate("document.dispatchEvent(new CustomEvent('moex:schedule', {detail: 0}))")
-        expect(page.locator("#status")).to_contain_text("Данные обновились", timeout=10000)
-        assert page.evaluate("payload === null")
-        page.reload()
+        page.wait_for_function(
+            "old => import('/static/js/state.js').then(m => m.state.datasetEpoch !== old)",
+            arg=old,
+            timeout=10000,
+        )
         ready(page)
         new = page.evaluate("import('/static/js/state.js').then(m => m.state.datasetEpoch)")
         assert len(new) == 64 and new != old
+        assert conflicts
         assert not errors
         context.close()

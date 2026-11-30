@@ -11,7 +11,7 @@ Live status lives in GitHub Issues and Project #2, not here.
 | `timeframes.py` | `TIMEFRAMES`: `1h` (ISS interval 60, intraday, no funding strategy) and `1d` (ISS interval 24, default). Adding one is a registry entry plus data for that exact interval. |
 | `universe.py` | Universe IDs `pair_screen` / `calendar_native`, built-in `STRATEGIES` defaults and the capital, volume and quantity limits; catalog names (`PAIRS`, ...) resolve lazily to `moex_spread_lab.data.universe`. IDs are protocol, tickers are data, neither grants trading authority. |
 | `contracts.py` | `ParameterSpec`, `InstrumentContext`, `WindowSnapshot`, `StrategyIntentRun`, `EntryBandPoint`, `CompatibilityVerdict`, the `StrategyPlugin` protocol and the `plugin_*` accessors. The protocol is the only strategy contract: plugins are discovered from their folder in `msl-strategies`. |
-| `derived_cache.py` | JSON cache under `data/analytics/derived-cache/` keyed by a fingerprint (`msl.derived-cache/2`) of `data/` (minus `data/analytics`), `data-lake/`, `packages/*/src/` and `src/`. The key is the freshness proof; a corrupt entry is a miss. Also the canonical home of the shared hashing primitives (`canonical_bytes`, `sha256_bytes`, `sha256_file`), the thread-safe `HashedJSONCache` LRU and the opt-in `collect_cache_metrics` / `record_cache_lookup` telemetry. |
+| `derived_cache.py` | Canonical content-hash primitives (`canonical_bytes`, `sha256_bytes`, `sha256_file`), thread-safe `HashedJSONCache` LRU, and request-local `collect_cache_metrics` / `record_cache_lookup` telemetry. |
 | `hashed_json_cache.py`, `cache_metrics.py`, `json_types.py` | One-line re-export stubs for Post-Wave 1 merge safety; canonical implementations live in `derived_cache.py` / `w0.py` (stubs retired by #246). |
 | `_fastcore.c`, `_fastcore_loader.py` | Optional C99 accelerator built on first import; the pure-Python path stays authoritative and `packages/proof/tests/test_perf_equivalence*.py` pins bit-for-bit parity. `clean_obj` recursively replaces non-finite floats with `None` (C99 `fc.clean_obj` when built, else the `math.isfinite` fallback). |
 
@@ -24,7 +24,6 @@ time and that `packages/core/tests` imports no upward layer.
 |---|---|
 | `MOEX_PROOF_DISABLE_C=1` | `load_fastcore()` returns `None`: pure-Python path only. |
 | `MOEX_FASTCORE_SANITIZE=1` | Builds `_fastcore_asan` under clang ASan/UBSan; needs the runtime preloaded by `scripts/run_sanitized_pytest.py`. |
-| `MOEX_DERIVED_CACHE=0` | Bypasses the derived cache. |
 | `MOEX_HASHED_JSON_CACHE_CAPACITY` | Hashed-JSON LRU capacity (default 256). |
 
 ## Verification

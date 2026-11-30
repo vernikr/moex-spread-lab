@@ -75,3 +75,7 @@ Manual global refresh resolves missing contracts from the exact SECID's ISS desc
 ## Explicit valuation marks, not contract snapshot prices (#394)
 
 Contract economics and valuation marks are separate inputs. Pair catalog stress gates use the maximum shared-method margin over synchronized closes inside the registry window, clipped by any `through` cutoff. This is an ex-post window diagnostic, never an entry-size reference. Missing marks/economics remain unknown; current settlement is neither a prerequisite nor a fallback. Account-risk assessments require explicit reference prices at the API boundary; the standalone CLI deliberately selects first-study marks when a study is supplied and snapshot marks only for its current-snapshot mode. This removes the implicit snapshot fallback from historical consumers.
+
+## Retire the fingerprinted file-sprawl cache (#400)
+
+The filesystem fingerprint and `data/analytics/derived-cache/` storage are retired: their freshness check repeatedly walked mutable inputs and source trees. Mart catalogs use a materialized artifact keyed by the verified mart and calculation digests; non-mart fixture catalogs are built without this cache. Canonical hashing, the hashed-JSON LRU and request-local telemetry remain unchanged.

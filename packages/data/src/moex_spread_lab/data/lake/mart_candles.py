@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, cast
@@ -72,6 +73,9 @@ def _source_columns(value: Any, path: Path) -> dict[str, Any]:
         v is not None and not isinstance(v, str) for v in source.values()
     ):
         raise DataLakeError(f"invalid candle source: {path}")
+    digest = source.get("raw_response_sha256")
+    if digest is not None and not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
+        raise DataLakeError(f"invalid candle source hash: {path}")
     return {"source_present": list(source), **{"source_" + k: v for k, v in source.items()}}
 
 
@@ -90,6 +94,34 @@ def _validate_row(row: dict[str, Any], path: Path) -> None:
                 raise DataLakeError(f"invalid candle {name}: {path}")
         else:
             _number(name, value, path)
+
+
+def _validate_series(series: BarSeries, path: Path) -> None:
+    secid, timeframe = path.stem.rsplit("_", 1)
+    interval = {"1d": 24, "1h": 60}.get(timeframe)
+    if (
+        series.secid != secid
+        or series.interval != interval
+        or series.timeframe not in (None, timeframe)
+    ):
+        raise DataLakeError(f"candle identity mismatch: {path}")
+    for row in series.rows:
+        for name, expected in (("secid", secid), ("timeframe", timeframe), ("interval", interval)):
+            if name in row and row[name] != expected:
+                raise DataLakeError(f"candle row identity mismatch: {path}")
+        _validate_proxy(row, path)
+
+
+def _validate_proxy(row: dict[str, Any], path: Path) -> None:
+    proxy = row.get("price_proxy")
+    if proxy is None:
+        return
+    try:
+        matches = float(proxy) == float(row["close"])
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise DataLakeError(f"invalid candle price proxy: {path}") from exc
+    if not matches:
+        raise DataLakeError(f"candle price proxy differs from close: {path}")
 
 
 def _row(row: dict[str, Any], index: int, series: str, path: Path) -> dict[str, Any]:
@@ -112,6 +144,7 @@ def candle_table(root: Path, paths: Iterable[Path]) -> tuple[list[dict[str, Any]
         series = store.read(path)
         if not series.rows:
             raise DataLakeError(f"empty candle series: {path}")
+        _validate_series(series, path)
         if any(
             str(left.get("begin", "")) >= str(right.get("begin", ""))
             for left, right in zip(series.rows, series.rows[1:], strict=False)

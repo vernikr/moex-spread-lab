@@ -41,6 +41,7 @@ def test_candle_rows_preserve_sparse_fields_and_provenance(tmp_path):
                 "close": 2,
                 "volume": None,
                 "source": None,
+                "price_proxy": "2",
                 "price_proxy_kind": "candle_close",
             },
         ],
@@ -60,4 +61,14 @@ def test_candle_table_rejects_corrupt_volume_and_order(tmp_path):
         candle_table(tmp_path, [path])
     _write(path, [{"begin": "b", "end": "c", "close": 1}, {"begin": "a", "end": "b", "close": 2}])
     with pytest.raises(DataLakeError, match="unordered"):
+        candle_table(tmp_path, [path])
+
+
+def test_candle_table_rejects_wrong_identity_and_price_proxy(tmp_path):
+    path = tmp_path / "TEST_1h.json"
+    _write(path, [{"begin": "a", "end": "b", "close": 1, "secid": "OTHER"}])
+    with pytest.raises(DataLakeError, match="identity"):
+        candle_table(tmp_path, [path])
+    _write(path, [{"begin": "a", "end": "b", "close": 1, "price_proxy": 2}])
+    with pytest.raises(DataLakeError, match="price proxy"):
         candle_table(tmp_path, [path])

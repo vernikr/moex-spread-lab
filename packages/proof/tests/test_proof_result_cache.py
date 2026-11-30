@@ -72,3 +72,23 @@ def test_existing_unhashed_rows_are_never_trusted(tmp_path: Path) -> None:
     assert cache.get(DATA, MATH, {}, "/api/proof/run") is None
     cache.set(DATA, MATH, {}, "/api/proof/run", {"run_id": "new"})
     assert cache.get(DATA, MATH, {}, "/api/proof/run") == {"run_id": "new"}
+
+
+def test_encoded_hits_validate_json_even_if_digest_was_updated(tmp_path: Path) -> None:
+    from moex_spread_lab.core.w0 import sha256_bytes
+
+    path = tmp_path / "cache.sqlite"
+    cache = ProofResultCache(path)
+    cache.set(DATA, MATH, {}, "run", {"run_id": "valid"})
+    hit = cache.get_encoded(DATA, MATH, {}, "run")
+    assert hit is not None and hit.raw == b'{"run_id":"valid"}'
+    for invalid in ('{"missing":', "[1,2,3]", "null"):
+        with sqlite3.connect(path) as conn:
+            conn.execute(
+                "UPDATE cache SET payload=?, payload_sha256=?",
+                (
+                    invalid,
+                    sha256_bytes(invalid.encode()),
+                ),
+            )
+        assert cache.get_encoded(DATA, MATH, {}, "run") is None

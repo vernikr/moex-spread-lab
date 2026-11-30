@@ -392,6 +392,7 @@ class WebHttpRoutesTests(unittest.TestCase):
 
         class StopServer(ThreadingHTTPServer):
             def serve_forever(self, poll_interval: float = 0.5) -> None:
+                del poll_interval
                 raise KeyboardInterrupt
 
         with (

@@ -1,77 +1,81 @@
-import sqlite3
+"""Persistent proof results isolated by validated data and calculation epochs."""
+
+from __future__ import annotations
+
 import json
-import os
-import hashlib
+import re
+import sqlite3
 import time
-from typing import Dict, Any, Optional, Tuple
+from pathlib import Path
+from typing import Any, cast
+
+from moex_spread_lab.core.derived_cache import canonical_bytes, sha256_bytes
+
+_DIGEST = re.compile(r"[0-9a-f]{64}\Z")
+
 
 class ProofResultCache:
-    """SQLite WAL proof cache store keyed by (mart_sha256, math_code_digest, request_hash)."""
-    
-    def __init__(self, db_path: str = "data/analytics/proof-cache.sqlite", max_entries: int = 10000):
+    """SQLite WAL cache. Callers must include effective settings in the request key."""
+
+    def __init__(self, db_path: Path, max_entries: int = 10_000) -> None:
         self.db_path = db_path
-        self.max_entries = max_entries
-        self._init_db()
-
-    def _init_db(self):
-        os.makedirs(os.path.dirname(self.db_path) or ".", exist_ok=True)
-        with sqlite3.connect(self.db_path) as conn:
-            conn.execute("PRAGMA journal_mode=WAL;")
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS cache (
-                    mart_sha256 TEXT,
-                    math_code_digest TEXT,
-                    request_hash TEXT,
-                    endpoint TEXT,
-                    payload TEXT,
-                    epoch TEXT,
-                    created_at REAL,
-                    PRIMARY KEY (mart_sha256, math_code_digest, request_hash, endpoint)
-                )
-            """)
+        self.max_entries = max(1, max_entries)
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(db_path) as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("""CREATE TABLE IF NOT EXISTS cache (
+                mart_sha256 TEXT NOT NULL,
+                math_code_digest TEXT NOT NULL,
+                request_hash TEXT NOT NULL,
+                endpoint TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                epoch TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                PRIMARY KEY (mart_sha256, math_code_digest, request_hash, endpoint)
+            )""")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_created ON cache(created_at)")
-            conn.commit()
 
-    def _make_key(self, mart_sha256: str, math_code_digest: str, request_dict: Dict[str, Any]) -> str:
-        # Canonical request hash
-        req_str = json.dumps(request_dict, sort_keys=True)
-        req_hash = hashlib.sha256(req_str.encode()).hexdigest()
-        return req_hash
+    @staticmethod
+    def _key(mart_sha256: str, math_code_digest: str, request: dict[str, Any]) -> str:
+        if not _DIGEST.fullmatch(mart_sha256) or not _DIGEST.fullmatch(math_code_digest):
+            raise ValueError("proof cache requires validated SHA-256 data and math epochs")
+        return sha256_bytes(canonical_bytes(request))
 
-    def get(self, mart_sha256: str, math_code_digest: str, request_dict: Dict[str, Any], endpoint: str) -> Optional[Tuple[Dict[str, Any], str]]:
-        req_hash = self._make_key(mart_sha256, math_code_digest, request_dict)
+    def get(
+        self, mart_sha256: str, math_code_digest: str, request: dict[str, Any], endpoint: str
+    ) -> dict[str, Any] | None:
+        key = self._key(mart_sha256, math_code_digest, request)
         with sqlite3.connect(self.db_path) as conn:
-            cursor = conn.cursor()
-            cursor.execute("""
-                SELECT payload, epoch FROM cache 
-                WHERE mart_sha256=? AND math_code_digest=? AND request_hash=? AND endpoint=?
-            """, (mart_sha256, math_code_digest, req_hash, endpoint))
-            row = cursor.fetchone()
-            if row:
-                return json.loads(row[0]), row[1]
-        return None, None
+            row = conn.execute(
+                "SELECT payload, epoch FROM cache WHERE mart_sha256=? AND math_code_digest=? "
+                "AND request_hash=? AND endpoint=?",
+                (mart_sha256, math_code_digest, key, endpoint),
+            ).fetchone()
+        if row is None or row[1] != mart_sha256:
+            return None
+        try:
+            payload = json.loads(row[0])
+        except (TypeError, ValueError):
+            return None
+        return cast("dict[str, Any]", payload) if isinstance(payload, dict) else None
 
-    def set(self, mart_sha256: str, math_code_digest: str, request_dict: Dict[str, Any], endpoint: str, payload: Dict[str, Any], epoch: str):
-        req_hash = self._make_key(mart_sha256, math_code_digest, request_dict)
-        payload_str = json.dumps(payload)
-        now = time.time()
-        
+    def set(
+        self,
+        mart_sha256: str,
+        math_code_digest: str,
+        request: dict[str, Any],
+        endpoint: str,
+        payload: dict[str, Any],
+    ) -> None:
+        key = self._key(mart_sha256, math_code_digest, request)
+        encoded = canonical_bytes(payload).decode("utf-8")
         with sqlite3.connect(self.db_path) as conn:
-            conn.execute("""
-                INSERT OR REPLACE INTO cache (mart_sha256, math_code_digest, request_hash, endpoint, payload, epoch, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            """, (mart_sha256, math_code_digest, req_hash, endpoint, payload_str, epoch, now))
-            
-            # Retention pruning
-            cursor = conn.cursor()
-            cursor.execute("SELECT COUNT(*) FROM cache")
-            count = cursor.fetchone()[0]
-            if count > self.max_entries:
-                cursor.execute("DELETE FROM cache WHERE created_at IN (SELECT created_at FROM cache ORDER BY created_at ASC LIMIT ?)", (count - self.max_entries,))
-            conn.commit()
-
-    def clear_epoch(self, old_epoch: str):
-        """Invalidate entries for a specific epoch."""
-        with sqlite3.connect(self.db_path) as conn:
-            conn.execute("DELETE FROM cache WHERE epoch=?", (old_epoch,))
-            conn.commit()
+            conn.execute(
+                "INSERT OR REPLACE INTO cache VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (mart_sha256, math_code_digest, key, endpoint, encoded, mart_sha256, time.time()),
+            )
+            conn.execute(
+                "DELETE FROM cache WHERE rowid IN (SELECT rowid FROM cache "
+                "ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ?)",
+                (self.max_entries,),
+            )

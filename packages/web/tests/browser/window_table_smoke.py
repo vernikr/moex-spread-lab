@@ -66,6 +66,35 @@ def presentation(page):
     )
 
 
+def metric_columns_fit(page):
+    """Four-column layout must not retain widths from the retired six-column table."""
+    measurements = page.evaluate("""() => {
+      const results = [];
+      for (const width of [260, 320, 420]) {
+        const host = document.createElement('div');
+        host.style.cssText = `position:fixed;left:-10000px;top:0;width:${width}px`;
+        const table = document.querySelector('#window-list table').cloneNode(true);
+        host.append(table); document.body.append(host);
+        try {
+          const row = table.querySelector('tbody tr[data-leaf]');
+          row.querySelector('[data-metric=trades]').textContent = '123456';
+          row.querySelector('[data-metric=rate]').textContent = '−123456,78';
+          const cells = [...table.querySelectorAll('th')].slice(2);
+          cells.push(row.querySelector('[data-metric=trades]'), row.querySelector('[data-metric=rate]'), row.querySelector('.pick-name'));
+          for (const cell of cells) {
+            const range = document.createRange(); range.selectNodeContents(cell);
+            const style = getComputedStyle(cell);
+            results.push({width, text:cell.textContent,
+              textWidth:range.getBoundingClientRect().width,
+              available:cell.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)});
+          }
+        } finally { host.remove(); }
+      }
+      return results;
+    }""")
+    assert all(m["textWidth"] <= m["available"] + 1 for m in measurements), measurements
+
+
 def bands(page):
     return page.evaluate(
         "Object.fromEntries(Object.entries(document.getElementById('chart-h-spread-raw')._signalLevels).map(([k,s])=>[k,s.data()]))"
@@ -76,6 +105,7 @@ def calendar_steps(page):
     a, b = "calendar_native|SR|SRH3/SRM3", "calendar_native|SR|SRM3/SRU3"
     table_matches_chart(page)
     presentation(page)
+    metric_columns_fit(page)
     assert page.locator("#window-list th").all_text_contents() == [
         "",
         "Период",

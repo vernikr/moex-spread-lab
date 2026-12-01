@@ -178,9 +178,8 @@ body.is-resizing-row,body.is-resizing-row *{cursor:row-resize!important;user-sel
 .window-table th,.window-table td{padding:4px 2px;vertical-align:middle;border-bottom:1px solid #233748}
 .window-table th{top:0;font-size:9px;z-index:2}
 .window-table th:first-child{width:20px}
-.window-table th:nth-child(3),.window-table th:nth-child(4){width:20px;text-align:center}
-.window-table th:nth-child(5){width:27px;text-align:right}
-.window-table th:nth-child(6){width:54px;text-align:right}
+.window-table th:nth-child(3){width:44px;text-align:right}
+.window-table th:nth-child(4){width:80px;text-align:right}
 .window-table .window-period{position:relative;white-space:normal}
 .window-period .pick-name{display:block;width:100%;padding:0;font-size:9.5px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .window-period small{font-size:9px;margin:0;color:#8399ab}

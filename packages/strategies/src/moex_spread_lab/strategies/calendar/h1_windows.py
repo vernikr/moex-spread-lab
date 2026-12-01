@@ -81,7 +81,9 @@ class _H1BuildState:
     fx_name: str | None
     fx_dates: list[str]
     fx_values: dict[str, float]
-    dte_cache: dict[str, int] = field(default_factory=dict)
+    day_inputs: dict[str, tuple[str | None, float, str, str | None, float | None, int]] = field(
+        default_factory=dict
+    )
     cum_native: dict[str, float] = field(default_factory=dict)
     cum_near: dict[str, float] = field(default_factory=dict)
     cum_far: dict[str, float] = field(default_factory=dict)
@@ -124,6 +126,23 @@ def _step_h1_cum_liquidity(
     return g, h, b, None, c, d, i
 
 
+def _resolve_day_inputs(
+    st: _H1BuildState, day: str, near_close: float, far_close: float
+) -> tuple[str | None, float, str, str | None, float | None, int] | None:
+    fx_day, fx = asof_before(st.fx_dates, st.fx_values, day) if st.fx_name else (None, 1.0)
+    if fx is None:
+        return None
+    multiplier = float(st.terms["mult"]) * fx
+    index = bisect_left(st.benchmark_dates, day) - 1
+    if near_close * multiplier <= 0 or far_close * multiplier <= 0 or index < 0:
+        return None
+    rate_day, rate = asof_before(st.ruonia_dates, st.rates, day)
+    days_to_expiry = (st.expiry_date - date.fromisoformat(day)).days
+    result = fx_day, multiplier, st.benchmark_dates[index], rate_day, rate, days_to_expiry
+    st.day_inputs[day] = result
+    return result
+
+
 def _build_single_h1_row(st: _H1BuildState, stamp: str) -> dict[str, Any] | None:
     s_day = stamp[:10]
     nr, fr = st.near_rows[stamp], st.far_rows[stamp]
@@ -139,16 +158,16 @@ def _build_single_h1_row(st: _H1BuildState, stamp: str) -> dict[str, Any] | None
     )
     e = float(near_open_val) if near_open_val is not None and float(near_open_val) > 0 else b
     f = float(far_open_val) if far_open_val is not None and float(far_open_val) > 0 else c
-    s, h = asof_before(st.fx_dates, st.fx_values, s_day) if st.fx_name else (None, 1.0)
-    if h is None:
-        return None
-    a = float(st.terms["mult"]) * h
+    day_inputs = st.day_inputs.get(s_day)
+    if day_inputs is None:
+        day_inputs = _resolve_day_inputs(st, s_day, b, c)
+        if day_inputs is None:
+            return None
+    s, a, benchmark_day, w, o, days_to_expiry = day_inputs
     d, g = b * a, c * a
-    i = bisect_left(st.benchmark_dates, s_day) - 1
-    if d <= 0 or g <= 0 or i < 0:
+    if d <= 0 or g <= 0:
         return None
     j, k, m, t, u, n, v = _step_h1_cum_liquidity(st, s_day, stamp, nr, fr, e, f)
-    w, o = asof_before(st.ruonia_dates, st.rates, s_day)
     p, q = j * a, k * a
     r = n >= st.gate and m > 0
     return row_dict(
@@ -157,7 +176,7 @@ def _build_single_h1_row(st: _H1BuildState, stamp: str) -> dict[str, Any] | None
             stamp,
             stamp,
             s_day,
-            st.benchmark_dates[i],
+            benchmark_day,
             p,
             q,
             j,
@@ -188,7 +207,7 @@ def _build_single_h1_row(st: _H1BuildState, stamp: str) -> dict[str, Any] | None
             o,
             w,
             s,
-            st.dte_cache.setdefault(s_day, (st.expiry_date - date.fromisoformat(s_day)).days),
+            days_to_expiry,
             st.dividend > 0,
             pair_margin(d, g),
             a,

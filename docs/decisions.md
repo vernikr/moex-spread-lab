@@ -107,3 +107,7 @@ Offline calendar EOD loading pins one verified Data Mart generation for the sync
 ## Shared hourly row keys (#400)
 
 Hourly window rows use a precompiled immutable key tuple rather than splitting the same schema string for every observation. `row_dict` accepts this tuple as well as its existing string form and preserves insertion order and strict key/value length validation. Row dictionaries remain independent, but their schema key strings are shared. This removes repeated schema parsing and key-string allocation without caching market data, changing row values or altering causal execution/funding rules.
+
+## Window-local daily context for H1 rows (#400)
+
+Hourly window construction resolves prior-day FX, RUONIA, benchmark date and days-to-expiry once per accepted trading day within that window. Same-day or future observations remain excluded by the existing strict-before lookups. There is no global/cross-window market-data cache. Prices, spread/deviation/margin calculations, open-quote availability, bar volumes and causal cumulative liquidity still advance per bar. Missing prior FX or benchmark evidence still skips the row before liquidity state advances; absent RUONIA retains its existing unknown-deviation semantics.

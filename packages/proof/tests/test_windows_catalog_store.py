@@ -63,7 +63,7 @@ def test_windows_catalog_materializes_capital_invariant_schema_and_projects_fast
         assert artifact["math_code_digest"] == code_digest.math_code_digest()
 
         cal_1h_win = artifact["timeframes"]["1h"]["calendar"]["assets"][0]["windows"][0]
-        assert "max_pair_margin_rub" in cal_1h_win
+        assert "max_pair_margin_rub" not in cal_1h_win
         assert "min_liquidity_volume" in cal_1h_win
         assert "passes_capital_screen" not in cal_1h_win
 
@@ -87,7 +87,7 @@ def test_windows_catalog_materializes_capital_invariant_schema_and_projects_fast
                 assert elapsed_ms < 25.0  # generous CI guard; warm projection is ~0.35 ms
                 assert len(builds) == 2
                 assert all(
-                    "passes_capital_screen" not in window
+                    not {"passes_capital_screen", "max_pair_margin_rub"}.intersection(window)
                     for asset in projected["assets"]
                     for window in asset["windows"]
                 )
@@ -139,7 +139,7 @@ def test_catalog_hit_performs_zero_walks_or_legacy_reads(
         for payload, capital in ((res_1d, 10_000.0), (res_1h, 900_000.0)):
             assert payload["initial_capital_rub"] == capital
             assert all(
-                "passes_capital_screen" not in window
+                not {"passes_capital_screen", "max_pair_margin_rub"}.intersection(window)
                 for asset in payload["assets"]
                 for window in asset["windows"]
             )

@@ -47,7 +47,6 @@ def build_h1_catalog(
                         "tradable_every_day": window["tradable_every_day"],
                         "tradable_every_session": window["tradable_every_session"],
                         "session_count": window["session_count"],
-                        "max_pair_margin_rub": window["max_pair_margin_rub"],
                     }
                     for window in windows
                 ],
@@ -84,7 +83,6 @@ def build_1d_catalog(data: dict[str, Any]) -> dict[str, Any]:
                     "observations": len(w["rows"]),
                     "min_spread_volume": w["min_spread_volume"],
                     "tradable_every_day": w["min_spread_volume"] >= MIN_DAILY_VOLUME,
-                    "max_pair_margin_rub": w["max_pair_margin_rub"],
                 }
                 for w in windows
             ],

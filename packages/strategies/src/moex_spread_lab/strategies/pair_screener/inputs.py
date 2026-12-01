@@ -22,6 +22,7 @@ from ..pair_data import (
     PAIRS,
     VolumeMap,
     daily_volumes,
+    daily_volumes_from_columns,
     history_cache_dir,
     history_source,
     leg_volumes,
@@ -40,14 +41,17 @@ __all__ = [
     "ScreenerError",
     "ScreenerInputs",
     "W0Error",
+    "_bar_within_through",
     "_candle_summary",
     "_history_source",
+    "_leg_summary_through",
     "_leg_volumes",
     "_make_proof_funding",
     "_pair",
     "_pair_history_span",
     "_positive_leg_volume_dates",
     "_session_volumes",
+    "candle_summary_from_columns",
     "fetch_history",
     "get_timeframe",
     "pair_price_inputs",
@@ -114,6 +118,31 @@ class ScreenerInputs:
     def history_cache(self, pair_id: str) -> Path:
         return history_cache_dir(self.root, pair_id)
 
+    def summary(
+        self,
+        pair_id: str,
+        secid: str,
+        timeframe: str = DEFAULT_TIMEFRAME,
+        *,
+        through: str | None = None,
+    ) -> CandleSummary:
+        """Cached candle summary: mart columns when active, legacy rows otherwise."""
+        target = self.candles(pair_id, secid, timeframe)
+        mart = active_mart(self.root)
+        if mart is None:
+            series = self.bar_store.read(target, columns=("begin", "close", "volume"))
+            return _leg_summary_through(series, through)
+        key: tuple[Any, ...] = (*mart.cache_key(target), through)
+        cached = _CANDLE_SUMMARY_CACHE.get(key)
+        if cached is not None:
+            return cached
+        columns = mart.candle_columns(target, ("begin", "close", "volume"))
+        result = candle_summary_from_columns(
+            columns["begin"], columns["close"], columns["volume"], through=through
+        )
+        _CANDLE_SUMMARY_CACHE.put(key, result)
+        return result
+
 
 def _pair(pair_id: Any) -> dict[str, str]:
     for pair in PAIRS:
@@ -148,19 +177,67 @@ def _candle_summary(series: BarSeries) -> CandleSummary:
     return result
 
 
+def _bar_within_through(begin: Any, through: str) -> bool:
+    stamp = str(begin)
+    if len(through) == 10:
+        return stamp[:10] <= through
+    return stamp[:19].replace(" ", "T") <= through[:19].replace(" ", "T")
+
+
+def _leg_summary_through(series: BarSeries, through: str | None) -> CandleSummary:
+    if through is None:
+        return _candle_summary(series)
+    rows = [
+        row
+        for row in series.rows
+        if row.get("begin") and _bar_within_through(row["begin"], through)
+    ]
+    timestamps = {str(row["begin"]) for row in rows if row.get("close") is not None}
+    closes = {
+        str(row["begin"]).replace(" ", "T"): row.get("close")
+        for row in rows
+        if row.get("begin") and row.get("close") is not None
+    }
+    return CandleSummary(
+        timestamps=frozenset(timestamps), volumes=daily_volumes(rows), closes=closes
+    )
+
+
+def candle_summary_from_columns(
+    begins: list[str | None],
+    closes: list[Any],
+    volumes: list[int | None],
+    *,
+    through: str | None = None,
+) -> CandleSummary:
+    """Typed mart-column twin of the row-based leg summaries."""
+    stamps: set[str] = set()
+    closes_by_stamp: dict[str, Any] = {}
+    kept_begins: list[str | None] = []
+    kept_volumes: list[int | None] = []
+    for begin, close, volume in zip(begins, closes, volumes, strict=True):
+        if through is not None and not (begin and _bar_within_through(begin, through)):
+            continue
+        kept_begins.append(begin)
+        kept_volumes.append(volume)
+        if begin and close is not None:
+            stamp = str(begin)
+            stamps.add(stamp)
+            closes_by_stamp[stamp.replace(" ", "T")] = close
+    return CandleSummary(
+        timestamps=frozenset(stamps),
+        volumes=daily_volumes_from_columns(kept_begins, kept_volumes),
+        closes=closes_by_stamp,
+    )
+
+
 def _leg_summaries(
     inputs: ScreenerInputs, pair: dict[str, str], timeframe: str = DEFAULT_TIMEFRAME
 ) -> tuple[CandleSummary, CandleSummary] | None:
     summaries: list[CandleSummary] = []
     for secid in (pair["near"], pair["far"]):
         try:
-            summaries.append(
-                _candle_summary(
-                    inputs.bars(
-                        pair["pair_id"], secid, timeframe, columns=("begin", "close", "volume")
-                    )
-                )
-            )
+            summaries.append(inputs.summary(pair["pair_id"], secid, timeframe))
         except W0Error:
             return None
     return summaries[0], summaries[1]

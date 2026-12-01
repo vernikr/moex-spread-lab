@@ -58,6 +58,23 @@ def daily_volumes(rows: Iterable[Mapping[str, Any]]) -> VolumeMap:
     return volumes
 
 
+def daily_volumes_from_columns(begins: list[str | None], volumes: list[int | None]) -> VolumeMap:
+    """Typed mart-column twin of :func:`daily_volumes` for verified candle columns."""
+    totals: VolumeMap = {}
+    invalid_days: set[str] = set()
+    for begin, value in zip(begins, volumes, strict=True):
+        if begin is None or len(begin) < 10:
+            continue
+        day = begin[:10]
+        if value is None or value < 0:
+            invalid_days.add(day)
+            continue
+        totals[day] = float(totals.get(day) or 0.0) + float(value)
+    for day in invalid_days:
+        totals[day] = None
+    return totals
+
+
 def positive_leg_days(near: VolumeMap, far: VolumeMap) -> set[str]:
     """Session days where both legs are present with positive volume."""
     return {

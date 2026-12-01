@@ -23,8 +23,8 @@ from moex_spread_lab.strategies.registry import builtin_pair_strategies
 
 from ..funding_carry.study import fetch_history
 from ..mart_sources import active_mart, mart_instruments
-from ..pair_data import daily_volumes, leg_volumes, positive_leg_days
-from .inputs import BarSeries, CandleSummary, ScreenerInputs, _candle_summary, _make_proof_funding
+from ..pair_data import leg_volumes, positive_leg_days
+from .inputs import ScreenerInputs, _make_proof_funding
 
 # Typed aliases of the core research registry: same objects, precise static types.
 HISTORY_WINDOWS: dict[str, tuple[str, str]] = _catalog.HISTORY_WINDOWS
@@ -95,32 +95,6 @@ def _load_instruments(inputs: ScreenerInputs) -> Instruments:
     return instruments
 
 
-def _bar_within_through(begin: Any, through: str) -> bool:
-    stamp = str(begin)
-    if len(through) == 10:
-        return stamp[:10] <= through
-    return stamp[:19].replace(" ", "T") <= through[:19].replace(" ", "T")
-
-
-def _leg_summary_through(series: BarSeries, through: str | None) -> CandleSummary:
-    if through is None:
-        return _candle_summary(series)
-    rows = [
-        row
-        for row in series.rows
-        if row.get("begin") and _bar_within_through(row["begin"], through)
-    ]
-    timestamps = {str(row["begin"]) for row in rows if row.get("close") is not None}
-    closes = {
-        str(row["begin"]).replace(" ", "T"): row.get("close")
-        for row in rows
-        if row.get("begin") and row.get("close") is not None
-    }
-    return CandleSummary(
-        timestamps=frozenset(timestamps), volumes=daily_volumes(rows), closes=closes
-    )
-
-
 def _pair_bar_stats(
     inputs: ScreenerInputs,
     pair_id: str,
@@ -130,14 +104,8 @@ def _pair_bar_stats(
     through: str | None = None,
 ) -> tuple[str | None, str | None, int, set[str], dict[str, float] | None]:
     try:
-        near_sum = _leg_summary_through(
-            inputs.bars(pair_id, near, timeframe, columns=("begin", "close", "volume")),
-            through,
-        )
-        far_sum = _leg_summary_through(
-            inputs.bars(pair_id, far, timeframe, columns=("begin", "close", "volume")),
-            through,
-        )
+        near_sum = inputs.summary(pair_id, near, timeframe, through=through)
+        far_sum = inputs.summary(pair_id, far, timeframe, through=through)
     except (W0Error, DataLakeError):
         return None, None, 0, set(), None
     common_ts = near_sum["timestamps"] & far_sum["timestamps"]
@@ -235,12 +203,7 @@ def _window_margin(
     try:
         marks: list[dict[str, Any]] = []
         for secid in (pair["near"], pair["far"]):
-            summary = _leg_summary_through(
-                inputs.bars(
-                    pair["pair_id"], secid, timeframe, columns=("begin", "close", "volume")
-                ),
-                through,
-            )
+            summary = inputs.summary(pair["pair_id"], secid, timeframe, through=through)
             marks.append(
                 {ts: close for ts, close in summary["closes"].items() if start <= ts[:10] <= end}
             )

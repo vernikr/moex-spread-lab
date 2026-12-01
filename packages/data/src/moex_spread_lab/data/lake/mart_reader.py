@@ -109,6 +109,17 @@ class MartReader:
     def has_path(self, path: Path) -> bool:
         return self._relative(path) in self.series
 
+    def cache_key(self, path: Path) -> tuple[Any, ...]:
+        return ("mart", self.digest, self._relative(path))
+
+    def series_source(self, path: Path) -> tuple[str, str, dict[str, Any]]:
+        relative = self._relative(path)
+        record = self.series.get(relative)
+        if record is None:
+            raise DataLakeError(f"candle series not registered in mart: {relative}")
+        meta = record["metadata"]
+        return str(self.root / record["path"]), record["sha256"], meta
+
     def source_available(self, path: Path) -> bool:
         relative = self._relative(path)
         return relative in self.series or relative in {
@@ -147,6 +158,24 @@ class MartReader:
     def history_pages(self) -> list[dict[str, Any]]:
         return list(self._pages.values())
 
+    def candle_columns(self, path: Path, names: tuple[str, ...]) -> dict[str, list[Any]]:
+        """Return raw column values for one series without building row dictionaries."""
+        relative = self._relative(path)
+        record = self.series.get(relative)
+        if record is None:
+            raise DataLakeError(f"candle series not registered in mart: {relative}")
+        key = ("columns", relative, names)
+        cached: dict[str, list[Any]] | None = self._cached(key)
+        if cached is not None:
+            return cached
+        table = cast(
+            "pa.Table",
+            cast(Any, self._table("candles.parquet")).slice(*self._candle_ranges[relative]),
+        )
+        values = {name: table.column(name).to_pylist() for name in names}
+        self._remember(key, values)
+        return values
+
     def history_rows(self, page: str) -> list[dict[str, Any]]:
         key = ("history", page)
         cached: list[dict[str, Any]] | None = self._cached(key)
@@ -155,13 +184,14 @@ class MartReader:
         record = self._pages.get(page)
         if record is None:
             raise DataLakeError(f"history page not registered in mart: {page}")
-        rows = _rows(
-            cast(
-                "pa.Table",
-                cast(Any, self._table("history.parquet")).slice(*self._history_ranges[page]),
-            )
+        wanted = [str(name) for name in record["columns"]]
+        table = cast(
+            "pa.Table",
+            cast(Any, self._table("history.parquet")).slice(*self._history_ranges[page]),
         )
-        result = [{name: row[name] for name in record["columns"]} for row in rows]
+        if any(name not in table.column_names for name in wanted):
+            raise DataLakeError(f"history page columns missing from mart: {page}")
+        result = _rows(table.select(wanted))
         self._remember(key, result)
         return result
 

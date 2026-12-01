@@ -6,6 +6,7 @@ import math
 import os
 import urllib.request
 from bisect import bisect_left
+from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -60,26 +61,35 @@ def asof_before(
     return b, values.get(b)
 
 
-def _parse_candle_rows(
-    raw_rows: list[dict[str, Any]], *, non_negative_vol: bool = True
+def _parse_candle_values(
+    values: Iterable[tuple[Any, Any, Any, Any]], *, non_negative_vol: bool = True
 ) -> dict[str, dict[str, Any]]:
     rows: dict[str, dict[str, Any]] = {}
-    for a in raw_rows:
-        c = candle_timestamp(a.get("begin"))
-        d = finite_num(a.get("close"))
+    for begin, open_, close, volume in values:
+        c = candle_timestamp(begin)
+        d = finite_num(close)
         if c is None or d is None:
             continue
-        b = finite_num(a.get("volume"))
+        b = finite_num(volume)
         rows[c] = row_dict(
             _CANDLE_KEYS,
             (
                 c,
-                finite_num(a.get("open")),
+                finite_num(open_),
                 d,
                 (b if b is not None and b >= 0 else None) if non_negative_vol else b,
             ),
         )
     return rows
+
+
+def _parse_candle_rows(
+    raw_rows: list[dict[str, Any]], *, non_negative_vol: bool = True
+) -> dict[str, dict[str, Any]]:
+    return _parse_candle_values(
+        ((a.get("begin"), a.get("open"), a.get("close"), a.get("volume")) for a in raw_rows),
+        non_negative_vol=non_negative_vol,
+    )
 
 
 def _h1_source(
@@ -189,6 +199,30 @@ def _decode_bar_series(source: BarSeries, secid: str) -> tuple[dict[str, Any] | 
     return _h1_source(secid, source.source_path, source.source_sha256, rows)
 
 
+def _decode_mart_h1(mart: Any, path: Path, secid: str) -> tuple[dict[str, Any] | None, str | None]:
+    source_path, source_sha, meta = mart.series_source(path)
+    if meta.get("schema_version") != "iss-candles.v1" or meta.get("interval") != 60:
+        return None, "invalid_h1_schema_or_interval"
+    if meta.get("secid") not in (None, secid):
+        return None, "secid_mismatch"
+    columns = mart.candle_columns(path, ("begin", "open", "close", "volume"))
+    if not columns["begin"]:
+        return None, "empty_h1_series"
+    rows = _parse_candle_values(
+        zip(
+            columns["begin"],
+            columns["open"],
+            columns["close"],
+            columns["volume"],
+            strict=True,
+        ),
+        non_negative_vol=True,
+    )
+    if not rows:
+        return None, "no_valid_h1_rows"
+    return _h1_source(secid, source_path, source_sha, rows)
+
+
 def _read_mart_h1_candles(
     root: Path,
     bar_store: MarketDataStore,
@@ -208,9 +242,7 @@ def _read_mart_h1_candles(
     if path is None:
         miss = (None, "no_local_h1_file" if allow_fetch else "no_local_file")
         return True, miss
-    result = _decode_bar_series(
-        mart.read(path, columns=("begin", "open", "close", "volume")), secid
-    )
+    result = _decode_mart_h1(mart, path, secid)
     cache[secid] = key, result
     return True, result
 

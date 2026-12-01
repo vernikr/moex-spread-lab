@@ -280,7 +280,6 @@ def build_result(
         inputs,
         registry=(pair,),
         funding=funding,
-        initial_capital=initial,
         timeframe=timeframe,
         fetch_fn=fetch_fn,
         through=through,

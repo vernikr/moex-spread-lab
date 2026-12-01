@@ -209,7 +209,7 @@ class CapitalReplayTests(ProofWorkspaceCase):
                 for w in a["windows"]
                 if w["pair"] == CAL["pair"]
             )
-            self.assertEqual(pair["passes_capital_screen"], not excluded)
+            self.assertNotIn("passes_capital_screen", pair)
             self.assertEqual(native["passes_capital_screen"], not excluded)
             live = checked_plateau(self.service, req)
             self.assertEqual(len(live.get("excluded", [])), excluded)

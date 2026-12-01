@@ -57,9 +57,12 @@ def _assert_selected_book(
     )
     for member in result["group"]["members"]:
         _assert_member_lamps(member, thin, share, svc)
-    # Original stricter raw proof consumer is unaffected by the research settings.
-    with pytest.raises(W0Error):
-        svc.proof(ACTIVE)
+    # The pair catalog no longer rejects a low-volume window before simulation.
+    if thin == P:
+        assert svc.proof(ACTIVE)["selection"]["pair"] == ACTIVE["pair"]
+    else:
+        with pytest.raises(W0Error):
+            svc.proof(ACTIVE)
 
 
 def _assert_member_lamps(

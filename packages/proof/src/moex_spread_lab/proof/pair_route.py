@@ -204,7 +204,6 @@ def _validate_pair_screen(
         inputs,
         registry=(pair,),
         funding=funding,
-        initial_capital=settings.initial_capital_rub,
         timeframe=settings.timeframe,
     )
     entry = cast(dict[str, Any], catalog["pairs"][0])

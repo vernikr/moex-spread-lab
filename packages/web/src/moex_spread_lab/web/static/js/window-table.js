@@ -1,12 +1,9 @@
 import {
-  FALLBACK_MIN_DAILY_VOLUME,
   ISO_MONTH_LEN,
   PROGRESS_WINDOWS_CEIL_PCT,
   PROGRESS_WINDOWS_FLOOR_PCT,
   PROGRESS_WINDOWS_TAU_MS,
-  STRESS_MARGIN_MULTIPLE,
   WINDOW_READINGS_DELAY_MS,
-  WORKING_BUFFER_RUB,
 } from './constants.js';
 import { $, FILL_RU, apiStream, cls, el, emit, finishProgress, fmt, signed, startProgress, updateProgressChannel } from './dom.js';
 import { shortReason } from './data-reasons.js';
@@ -14,52 +11,6 @@ import { settingsKey, state, strategyLabel, targetKey } from './state.js';
 import { leafPlan, proofPlanKey } from './strategy-plans.js';
 
 export const windowHeading = () => (state.universe === 'pair_screen' ? 'Исторические окна' : 'Календарные окна');
-
-function gateIndicator(ok, text) {
-  const st = ok == null ? 'unknown' : ok ? 'pass' : 'fail';
-  const n = el('span', 'window-gate ' + st, ok == null ? '—' : ok ? '✓' : '×');
-  n.dataset.state = st;
-  n.title = text;
-  n.setAttribute('role', 'img');
-  n.setAttribute('aria-label', text);
-  n.tabIndex = 0;
-  return n;
-}
-
-export function windowGates(row, l) {
-  const c = l.meta || {};
-  const cal = l.target.universe === 'calendar_native';
-  const volume = cal ? (c.min_liquidity_volume ?? c.min_spread_volume) : c.min_leg_daily_volume;
-  const rule =
-    (cal ? c.liquidity_gate : null) ??
-    c.min_daily_volume_rule ??
-    state.catalog.min_daily_volume ??
-    FALLBACK_MIN_DAILY_VOLUME;
-  const unit = cal ? c.liquidity_gate_unit || 'контр./день' : 'контр./день';
-  const label = cal ? c.liquidity_volume_label || 'объём календарного спреда' : 'минимальный дневной объём ног';
-  const volumeOk = cal
-    ? (c.tradable_every_session ?? c.tradable_every_day)
-    : (c.tradable_every_day ?? (volume != null ? volume >= rule : null));
-  const margin = c.max_pair_margin_rub;
-  const capitalOk =
-    margin != null
-      ? STRESS_MARGIN_MULTIPLE * margin + WORKING_BUFFER_RUB <= state.preferences.initial_capital_rub
-      : null;
-  row.querySelector('[data-gate=volume]').replaceChildren(
-    gateIndicator(
-      volumeOk,
-      volume == null ? 'V: нет данных для проверки объёма.' : `V: ${volumeOk ? 'пройдена' : 'не пройдена'}. ${label}: ${fmt(volume)}; порог ${fmt(rule)} ${unit}.`,
-    ),
-  );
-  row.querySelector('[data-gate=capital]').replaceChildren(
-    gateIndicator(
-      capitalOk,
-      capitalOk == null
-        ? 'C: нет синхронных исторических цен или параметров контракта для стресс-проверки капитала.'
-        : `C: ${capitalOk ? 'пройдена' : 'не пройдена'}. Максимальное ГО одного спреда по историческим отметкам окна ${fmt(margin, 2)} ₽; стресс 3×ГО и рабочие буферы против ${fmt(state.preferences.initial_capital_rub, 2)} ₽. Это проверка одного спреда; допуск в настройках её не меняет.`,
-    ),
-  );
-}
 
 export const recentWindows = b =>
   [...b.children].sort(
@@ -98,11 +49,6 @@ function windowRow(l, onOpen, onCheck) {
     cell.append(missing);
   }
   row.append(check, cell);
-  for (const name of ['volume', 'capital']) {
-    const td = el('td', 'window-check');
-    td.dataset.gate = name;
-    row.append(td);
-  }
   for (const name of ['trades', 'rate']) {
     const td = el('td', 'window-number', '—');
     td.dataset.metric = name;
@@ -110,10 +56,9 @@ function windowRow(l, onOpen, onCheck) {
   }
   if (l.enabled) {
     row.addEventListener('click', e => {
-      if (!e.target.closest('button,input,[data-gate]')) onOpen(l.key);
+      if (!e.target.closest('button,input')) onOpen(l.key);
     });
   }
-  windowGates(row, l);
   return row;
 }
 
@@ -125,8 +70,6 @@ export function renderWindowTable(b, onOpen, onCheck) {
   for (const [label, title] of [
     ['', 'Отметить для совместного подбора'],
     ['Период', 'Период локальной истории, без тикеров'],
-    ['V', 'Исходная проверка объёма'],
-    ['C', 'Исходная стресс-проверка капитала'],
     ['Сд.', 'Число принятых входов во всей текущей симуляции; открытые позиции учитываются'],
     ['п.п./г', 'Годовая доходность сверх LQDT в процентных пунктах: проверка, если включена, иначе обучение'],
   ]) {

@@ -3,17 +3,10 @@
 from __future__ import annotations
 
 import json
-import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Protocol, cast
 
-from moex_spread_lab.accounting.account_risk import (
-    DEFAULT_STRESS_VM_BUFFER,
-    DEFAULT_UNCERTAINTY_BUFFER,
-)
-from moex_spread_lab.core.margin import maximum_contracts_margin
-from moex_spread_lab.core.settings import DEFAULT_INITIAL_CAPITAL_RUB, MIN_DAILY_VOLUME
 from moex_spread_lab.core.timeframes import DEFAULT_TIMEFRAME, TimeframeSpec, get_timeframe
 from moex_spread_lab.core.w0 import W0Error, validate_contract_terms
 from moex_spread_lab.data import universe as _catalog
@@ -23,7 +16,6 @@ from moex_spread_lab.strategies.registry import builtin_pair_strategies
 
 from ..funding_carry.study import fetch_history
 from ..mart_sources import active_mart, mart_instruments
-from ..pair_data import leg_volumes, positive_leg_days
 from .inputs import ScreenerInputs, _make_proof_funding
 
 # Typed aliases of the core research registry: same objects, precise static types.
@@ -101,25 +93,17 @@ def _pair_bar_stats(
     far: str,
     timeframe: str,
     through: str | None = None,
-) -> tuple[str | None, str | None, int, set[str], dict[str, float] | None]:
+) -> tuple[str | None, str | None, int]:
     try:
         near_sum = inputs.summary(pair_id, near, timeframe, through=through)
         far_sum = inputs.summary(pair_id, far, timeframe, through=through)
     except (W0Error, DataLakeError):
-        return None, None, 0, set(), None
+        return None, None, 0
     common_ts = near_sum["timestamps"] & far_sum["timestamps"]
     history_from, history_to, obs = (
         (min(common_ts)[:10], max(common_ts)[:10], len(common_ts)) if common_ts else (None, None, 0)
     )
-    pos_days = positive_leg_days(near_sum["volumes"], far_sum["volumes"])
-    best = leg_volumes(near_sum["volumes"], far_sum["volumes"])
-    return (
-        history_from,
-        history_to,
-        obs,
-        pos_days,
-        (None if best is None else {near: best["near"], far: best["far"]}),
-    )
+    return history_from, history_to, obs
 
 
 def _resolve_proof_availability(
@@ -127,10 +111,10 @@ def _resolve_proof_availability(
     pair: dict[str, str],
     spec: TimeframeSpec,
     funding: FundingStatuses,
-    stats: tuple[set[str], int, str | None],
+    stats: tuple[int, str | None],
     file_sets: tuple[FileSet, FileSet],
 ) -> tuple[dict[str, bool], dict[str, str]]:
-    _pos_days, obs, through = stats
+    obs, through = stats
     price_files, funding_files = file_sets
     proof_available: dict[str, bool]
     reasons: dict[str, str]
@@ -166,51 +150,6 @@ def _resolve_proof_availability(
     return proof_available, reasons
 
 
-def _valid_positive_float(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    f = float(value)
-    return f if math.isfinite(f) and f > 0 else None
-
-
-def _pair_margin_metrics(
-    margin: float | None, initial_capital: float
-) -> tuple[float | None, float | None, bool | None]:
-    cap = _valid_positive_float(initial_capital)
-    if margin is None or cap is None:
-        return None, None, None
-    return (
-        round(margin / cap * 100, 2),
-        margin,
-        3 * margin + DEFAULT_STRESS_VM_BUFFER + DEFAULT_UNCERTAINTY_BUFFER <= cap,
-    )
-
-
-def _window_margin(
-    inputs: ScreenerInputs,
-    pair: dict[str, str],
-    timeframe: str,
-    instruments: Instruments,
-    through: str | None,
-) -> float | None:
-    start, end = HISTORY_WINDOWS[pair["pair_id"]]
-    try:
-        marks: list[dict[str, Any]] = []
-        for secid in (pair["near"], pair["far"]):
-            summary = inputs.summary(pair["pair_id"], secid, timeframe, through=through)
-            marks.append(
-                {ts: close for ts, close in summary["closes"].items() if start <= ts[:10] <= end}
-            )
-        common = marks[0].keys() & marks[1].keys()
-        return maximum_contracts_margin(
-            instruments.get(pair["near"], {}),
-            instruments.get(pair["far"], {}),
-            ((marks[0][t], marks[1][t]) for t in sorted(common)),
-        )
-    except (W0Error, DataLakeError):
-        return None
-
-
 def _relative_paths(root: Path, paths: Sequence[Path]) -> list[str]:
     return [str(p.relative_to(root)) if p.is_relative_to(root) else str(p) for p in paths]
 
@@ -218,12 +157,8 @@ def _relative_paths(root: Path, paths: Sequence[Path]) -> list[str]:
 def _diagnostic_code(
     spec: TimeframeSpec,
     missing_paths: Sequence[Path],
-    tradable: bool,
-    has_volumes: bool,
     obs: int,
 ) -> str:
-    if has_volumes and not tradable:
-        return "thin_leg"
     if not spec.supports_pair_proof and not spec.supports_funding_strategy:
         return "intraday_not_supported"
     if missing_paths:
@@ -239,30 +174,24 @@ def _build_data_diagnostics(
     spec: TimeframeSpec,
     price_files: FileSet,
     available: dict[str, bool],
-    stats: tuple[str | None, str | None, int, bool, bool],
+    stats: tuple[str | None, str | None, int],
     through: str | None,
 ) -> dict[str, Any] | None:
     if any(available.values()):
         return None
-    h_from, h_to, obs, tradable, has_volumes = stats
+    h_from, h_to, obs = stats
     missing_paths = [p for p in price_files if not inputs.bar_store.source_available(p)]
     secid = (
         pair["far"] if len(price_files) > 1 and price_files[1] in missing_paths else pair["near"]
     )
-    code = _diagnostic_code(spec, missing_paths, tradable, has_volumes, obs)
+    code = _diagnostic_code(spec, missing_paths, obs)
     cached_from, cached_till = h_from, h_to
     if spec.id != "1d" and cached_till is None:
-        d_from, d_to, _, _, _ = _pair_bar_stats(
+        d_from, d_to, _ = _pair_bar_stats(
             inputs, pair["pair_id"], pair["near"], pair["far"], "1d", through=through
         )
         cached_from, cached_till = d_from, d_to
-    action = (
-        "relax_volume"
-        if code == "thin_leg"
-        else "switch_to_1d"
-        if spec.id != "1d" and cached_till is not None
-        else "run_intake"
-    )
+    action = "switch_to_1d" if spec.id != "1d" and cached_till is not None else "run_intake"
     return {
         "code": code,
         "secid": secid,
@@ -279,12 +208,10 @@ def _manifest_unavailable_entry(
     pair: dict[str, str],
     spec: TimeframeSpec,
     instruments: Instruments,
-    initial_capital: float,
     manifest_entry: dict[str, Any],
 ) -> PairEntry:
     pair_id, near, far = pair["pair_id"], pair["near"], pair["far"]
     absent_terms: InstrumentRow = {}
-    margin_pct, margin, passes_cap = _pair_margin_metrics(None, initial_capital)
     raw_code = str(manifest_entry.get("reason_code") or "no_local_file")
     code = "no_local_file" if raw_code == "not_applicable" else raw_code
     reason = f"{spec.label}: нет локальных данных для выбранного интервала."
@@ -298,12 +225,6 @@ def _manifest_unavailable_entry(
         "to": manifest_entry.get("till"),
         "observations": int(manifest_entry.get("rows") or 0),
         "expiry": manifest_entry.get("expiry") or instruments.get(far, absent_terms).get("expiry"),
-        "current_margin_pct": margin_pct,
-        "max_pair_margin_rub": margin,
-        "passes_capital_screen": passes_cap,
-        "tradable_every_day": None,
-        "min_daily_volume_rule": MIN_DAILY_VOLUME,
-        "min_leg_daily_volume": None,
         "strategies": {"mean_reversion": False, "funding_only": False},
         "proof_strategies": {"mean_reversion": False, "funding_only": False},
         "data_reasons": {"mean_reversion": reason, "funding_only": reason},
@@ -327,14 +248,11 @@ def _catalog_pair_entry(
     spec: TimeframeSpec,
     funding: FundingStatuses,
     instruments: Instruments,
-    initial_capital: float,
     through: str | None = None,
 ) -> PairEntry:
     timeframe = spec.id
     pair_id, near, far = pair["pair_id"], pair["near"], pair["far"]
-    h_from, h_to, obs, pos_days, volumes = _pair_bar_stats(
-        inputs, pair_id, near, far, timeframe, through=through
-    )
+    h_from, h_to, obs = _pair_bar_stats(inputs, pair_id, near, far, timeframe, through=through)
     try:
         price_files = (
             inputs.candles(pair_id, near, timeframe),
@@ -356,34 +274,18 @@ def _catalog_pair_entry(
         inputs.benchmark,
         inputs.contracts,
     )
-    tradable = volumes is not None and min(volumes.values()) >= MIN_DAILY_VOLUME
     proof_available, reasons = _resolve_proof_availability(
-        inputs, pair, spec, funding, (pos_days, obs, through), (price_files, funding_files)
+        inputs, pair, spec, funding, (obs, through), (price_files, funding_files)
     )
-    available = {
-        "mean_reversion": tradable and proof_available["mean_reversion"],
-        "funding_only": tradable and proof_available["funding_only"],
-    }
     absent_terms: InstrumentRow = {}
-    margin_pct, margin, passes_cap = _pair_margin_metrics(
-        _window_margin(inputs, pair, timeframe, instruments, through), initial_capital
-    )
-    status = (
-        "excluded_thin_leg"
-        if volumes is not None and not tradable
-        else "local_inputs_available"
-        if any(available.values())
-        else "proof_ready_thin_leg"
-        if any(proof_available.values())
-        else "intake_required"
-    )
+    status = "local_inputs_available" if any(proof_available.values()) else "intake_required"
     diagnostics = _build_data_diagnostics(
         inputs,
         pair,
         spec,
         price_files,
-        available,
-        (h_from, h_to, obs, tradable, volumes is not None),
+        proof_available,
+        (h_from, h_to, obs),
         through,
     )
     entry: PairEntry = {
@@ -396,13 +298,7 @@ def _catalog_pair_entry(
         "to": h_to,
         "observations": obs,
         "expiry": instruments.get(far, absent_terms).get("expiry"),
-        "current_margin_pct": margin_pct,
-        "max_pair_margin_rub": margin,
-        "passes_capital_screen": passes_cap,
-        "tradable_every_day": tradable if volumes is not None else None,
-        "min_daily_volume_rule": MIN_DAILY_VOLUME,
-        "min_leg_daily_volume": min(volumes.values()) if volumes else None,
-        "strategies": available,
+        "strategies": proof_available,
         "proof_strategies": proof_available,
         "data_reasons": reasons,
         "data_diagnostics": diagnostics,
@@ -439,7 +335,6 @@ def catalog(
     *,
     registry: Sequence[dict[str, str]] = PAIRS,
     funding: FundingStatuses | None = None,
-    initial_capital: float = DEFAULT_INITIAL_CAPITAL_RUB,
     timeframe: str = DEFAULT_TIMEFRAME,
     fetch_fn: Callable[..., dict[str, Any]] = fetch_history,
     through: str | None = None,
@@ -456,9 +351,7 @@ def catalog(
             cast(dict[str, Any], manifest_pairs.get(pair["pair_id"], {})).get(timeframe),
         )
         if m_entry is not None and m_entry.get("status") != "complete":
-            pairs.append(
-                _manifest_unavailable_entry(pair, spec, instruments, initial_capital, m_entry)
-            )
+            pairs.append(_manifest_unavailable_entry(pair, spec, instruments, m_entry))
         else:
             pairs.append(
                 _catalog_pair_entry(
@@ -467,7 +360,6 @@ def catalog(
                     spec,
                     resolved_funding,
                     instruments,
-                    initial_capital,
                     through=through,
                 )
             )
@@ -484,7 +376,6 @@ def catalog(
         "pairs": pairs,
         "strategies": STRATEGIES,
         "execution_defaults": {"slippage_ticks": 1.0, "quantity": 1},
-        "min_daily_volume": MIN_DAILY_VOLUME,
         "manifest_sha256": manifest_sha,
         "price_warning": "Исторические candle/расчётные значения — аналитические ценовые прокси, не исполнения.",
     }

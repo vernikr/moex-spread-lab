@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib.metadata
 import json
-import math
 import os
 import sys
 from collections import OrderedDict
@@ -29,7 +28,7 @@ from moex_spread_lab.data.lake.io import atomic_write_json, writer_lock
 from moex_spread_lab.strategies.calendar.contracts import stress_ok
 from moex_spread_lab.strategies.mart_sources import active_mart
 
-WINDOWS_CATALOG_SCHEMA = "msl.windows-catalog.v1"
+WINDOWS_CATALOG_SCHEMA = "msl.windows-catalog.v2"
 WINDOWS_CATALOG_REL = Path("data/analytics/windows-catalog.json")
 WINDOWS_CATALOG_LOCK_REL = Path("data/analytics/.windows-catalog.lock")
 MATERIALIZED_TIMEFRAMES = ("1d", "1h")
@@ -155,7 +154,6 @@ def build_catalog(service: CatalogService, settings: ResearchSettings) -> dict[s
 
     pair = _pair_catalog(
         service.screener_inputs,
-        initial_capital=settings.initial_capital_rub,
         timeframe=settings.timeframe,
     )
     pair["proof_plugins"] = discover_proof_plugins(settings.timeframe)
@@ -169,21 +167,6 @@ def build_catalog(service: CatalogService, settings: ResearchSettings) -> dict[s
     }
 
 
-def _pair_margin_projection(
-    margin: float | None, initial_capital: object
-) -> tuple[float | None, float | None, bool | None]:
-    if isinstance(initial_capital, bool) or not isinstance(initial_capital, (int, float)):
-        return None, None, None
-    cap = float(initial_capital)
-    if margin is None or not math.isfinite(cap) or cap <= 0:
-        return None, None, None
-    return (
-        round(margin / cap * 100, 2),
-        margin,
-        stress_ok(margin, initial_capital=cap),
-    )
-
-
 def _strip_capital_fields(built: dict[str, Any]) -> dict[str, Any]:
     calendar_base = {k: deepcopy(v) for k, v in built.items() if k not in _TOP_OVERRIDE_KEYS}
     for asset_block in calendar_base.get("assets", []):
@@ -191,9 +174,6 @@ def _strip_capital_fields(built: dict[str, Any]) -> dict[str, Any]:
             win.pop("passes_capital_screen", None)
     pair_base = deepcopy(built["pair_screen"])
     pair_base.pop("proof_plugins", None)
-    for entry in pair_base.get("pairs", []):
-        entry.pop("current_margin_pct", None)
-        entry.pop("passes_capital_screen", None)
     return {"calendar": calendar_base, "pair_screen": pair_base}
 
 
@@ -217,26 +197,8 @@ def _project_calendar(cal_base: dict[str, Any], initial_capital: float) -> dict[
     return projected
 
 
-def _project_pair_screen(
-    pair_base: dict[str, Any], timeframe: str, initial_capital: float
-) -> dict[str, Any]:
-    projected = {k: v for k, v in pair_base.items() if k != "pairs"}
-    pairs: list[dict[str, Any]] = []
-    for entry in pair_base.get("pairs", []):
-        pct, margin, passes = _pair_margin_projection(
-            entry.get("max_pair_margin_rub"), initial_capital
-        )
-        pairs.append(
-            {
-                **entry,
-                "current_margin_pct": pct,
-                "max_pair_margin_rub": margin,
-                "passes_capital_screen": passes,
-            }
-        )
-    projected["pairs"] = pairs
-    projected["proof_plugins"] = discover_proof_plugins(timeframe)
-    return projected
+def _project_pair_screen(pair_base: dict[str, Any], timeframe: str) -> dict[str, Any]:
+    return {**pair_base, "proof_plugins": discover_proof_plugins(timeframe)}
 
 
 def project_base_catalog(
@@ -245,9 +207,7 @@ def project_base_catalog(
     """Project capital-invariant ``base_doc`` for ``settings`` in < 5 ms."""
     tf_entry = cast("dict[str, Any]", base_doc["timeframes"][settings.timeframe])
     calendar = _project_calendar(tf_entry["calendar"], settings.initial_capital_rub)
-    pair = _project_pair_screen(
-        tf_entry["pair_screen"], settings.timeframe, settings.initial_capital_rub
-    )
+    pair = _project_pair_screen(tf_entry["pair_screen"], settings.timeframe)
     payload = {
         **calendar,
         "dataset_epoch": mart_sha256,

@@ -123,9 +123,7 @@ def run_preferences(page, url):
         assert tab.evaluate("payload.trades[0].quantity") < before
         assert tab.evaluate("payload.sizing.initial_capital_rub") == 12000
         assert tab.evaluate("payload.selection.slippage_ticks") == 2.5
-        expect(tab.locator("#window-list tr.current [data-gate=capital] span")).to_have_attribute(
-            "data-state", "fail"
-        )
+        expect(tab.locator("#window-list [data-gate]")).to_have_count(0)
         expect(tab.locator("#settings-badge")).to_contain_text("41")
         assert tab.evaluate("payload.selection.sizing") == "max_affordable"
         expect(
@@ -169,9 +167,7 @@ def verify_preferences(page, other, original, requests):
         "[...windowReadings.values()].every(r=>!r.evaluation||r.evaluation.initial_capital_rub===60000)"
     )
     assert page.evaluate("checked.size") == 3
-    expect(page.locator("#window-list tr.current [data-gate=capital] span")).to_have_attribute(
-        "data-state", "pass"
-    )
+    expect(page.locator("#window-list [data-gate]")).to_have_count(0)
     other.reload()
     capital_ready(other, 60000)
     open_settings_modal(other)
@@ -245,8 +241,8 @@ def run_screens(page, url):
     expect(page.locator("#compatibility-list")).to_contain_text("SRH3/SRM3")
     page.keyboard.press("Escape")
     assert len(edit_screens(page, False, True)["excluded"]) == 1
-    expect(page.locator("#charts-empty")).to_be_visible()
-    expect(page.locator("#status")).to_contain_text("на объём")
+    expect(page.locator("#charts-empty")).to_have_count(0)
+    expect(page.locator("#window-list [data-gate]")).to_have_count(0)
     other.reload()
     ready(other)
     open_settings_modal(other)

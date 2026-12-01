@@ -79,15 +79,10 @@ def calendar_steps(page):
     assert page.locator("#window-list th").all_text_contents() == [
         "",
         "Период",
-        "V",
-        "C",
         "Сд.",
         "п.п./г",
     ]
-    assert "объём календарного спреда" in row(page, a).locator(
-        "[data-gate=volume] span"
-    ).get_attribute("title")
-    assert "3×ГО" in row(page, a).locator("[data-gate=capital] span").get_attribute("title")
+    expect(page.locator("#window-list [data-gate]")).to_have_count(0)
     expect(row(page, b).locator("[data-metric=trades]")).to_have_text("0")
     expect(row(page, b).locator("[data-metric=rate]")).to_have_text("0,00")
     raw = page.locator("#chart-h-spread-raw")

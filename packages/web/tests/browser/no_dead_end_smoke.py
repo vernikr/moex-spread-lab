@@ -1,7 +1,6 @@
 """No dead-end states: unavailable query param, 1d->1h->1d shortfall actions, and capital change."""
 
 import json
-import re
 
 from _harness import (
     expect,
@@ -45,9 +44,7 @@ def scenario(browser):
         assert page.evaluate("Boolean(window.leafId)")
         assert page.evaluate("window.leaves.get(window.leafId)?.enabled === true")
 
-        capital = page.locator("#window-list tr.current [data-gate=capital] span")
-        expect(capital).not_to_have_attribute("data-state", "unknown")
-        expect(capital).to_have_attribute("title", re.compile("историческим отметкам окна"))
+        expect(page.locator("#window-list [data-gate]")).to_have_count(0)
 
         # 2. Timeframe 1d -> 1h -> 1d: shortfall banner + actions, no .json
         open_settings_modal(page)

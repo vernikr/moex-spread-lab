@@ -72,7 +72,7 @@ def test_windows_catalog_materializes_capital_invariant_schema_and_projects_fast
             for p in artifact["timeframes"]["1d"]["pair_screen"]["pairs"]
             if p["id"] == "CNYRUBF/CRZ6"
         )
-        assert "max_pair_margin_rub" in pair_1d_entry
+        assert "max_pair_margin_rub" not in pair_1d_entry
         assert "passes_capital_screen" not in pair_1d_entry
         assert "current_margin_pct" not in pair_1d_entry
         assert "proof_plugins" not in artifact["timeframes"]["1d"]["pair_screen"]

@@ -10,7 +10,7 @@ import { refreshGroupProfile, stopProfile } from './plateau-lamps.js';
 import { installStrategyRegistry, pairAvailability, settingsKey, state, supportsCalendar, targetKey, timeframeLabel } from './state.js';
 import { applyToForm, fillStrategy, restoreForm, syncCalendarParams } from './strategy-form.js';
 import { activeStrategyName, cancelSearch, clearGroup, currentRequest } from './strategy-plans.js';
-import { stopWindowReadings, windowGates } from './window-table.js';
+import { stopWindowReadings } from './window-table.js';
 
 const SETTINGS_EVENT_KEY = 'moex-proof-settings-updated';
 
@@ -91,10 +91,6 @@ export function setPreferences(x) {
       const candidate = fallbackPair();
       const branch = candidate && state.branches.get('pair_screen|' + candidate.near);
       if (branch) openBranch(branch.key, candidate.id, '', false);
-    }
-    for (const row of $('window-list').querySelectorAll('tr[data-leaf]')) {
-      const l = state.leaves.get(row.dataset.leaf);
-      if (l) windowGates(row, l);
     }
     if (state.catalog && state.leafId) {
       const values = currentRequest();

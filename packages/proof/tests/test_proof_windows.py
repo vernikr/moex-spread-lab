@@ -6,7 +6,6 @@ screen checks and the progress contract shared by the local and worker paths.
 """
 
 import json
-import math
 import statistics
 from collections.abc import Iterator
 from concurrent.futures import Future
@@ -344,13 +343,11 @@ def test_body_limits_reject_invalid_window_summary_requests(service, body):
         window_summaries(service, body)
 
 
-def test_catalog_checks_match_the_window_screen(service):
+def test_pair_catalog_does_not_publish_preliminary_screens(service):
     catalog = service.catalog()
     pair = next(p for p in catalog["pair_screen"]["pairs"] if p["id"] == PAIR["pair"])
-    proof = run_proof(service, PAIR)
-    assert pair["passes_capital_screen"] == proof["window"]["passes_capital_screen"]
-    assert pair["tradable_every_day"] == proof["window"]["tradable_every_day"]
-    assert math.isfinite(pair["max_pair_margin_rub"])
+    for field in ("passes_capital_screen", "tradable_every_day", "max_pair_margin_rub"):
+        assert field not in pair
 
 
 def test_window_summaries_is_read_only_and_returns_requested_rows(service):

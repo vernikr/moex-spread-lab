@@ -86,6 +86,26 @@ class ProofFunding:
             self._sessions[key] = frozenset(day for day in days if start <= day <= end)
         return self._sessions[key]
 
+    def coverage_days(self, pair: Mapping[str, str], strategy: str) -> frozenset[str]:
+        """Potential pair span, not the perpetual's lifetime or positive-turnover dates.
+
+        Candle strategies and settlement-based carry have different input spans.
+        Preserve every perpetual session inside the overlapping bounds, including
+        interior sessions with missing far observations or zero turnover.
+        """
+        spans: list[tuple[str, str]] = []
+        for secid in (pair["near"], pair["far"]):
+            if strategy == "funding_only":
+                days = {str(r["TRADEDATE"]) for r in self.source(pair["pair_id"], secid)["rows"]}
+            else:
+                rows = self.inputs.bars(pair["pair_id"], secid, columns=("begin",)).rows
+                days = {r["begin"][:10] for r in rows if isinstance(r.get("begin"), str)}
+            if not days:
+                return frozenset()
+            spans.append((min(days), max(days)))
+        start, end = max(a for a, _ in spans), min(b for _, b in spans)
+        return frozenset(d for d in self.session_days(pair) if start <= d <= end)
+
     def timeline(self, pair: Mapping[str, str]) -> FundingTimeline:
         pid, near = pair["pair_id"], pair["near"]
         start, end = HISTORY_WINDOWS[pid]
@@ -138,6 +158,24 @@ class ProofFunding:
             self._market_dates = dates
         return self._market_dates
 
+    def _verify_strategy_funding(
+        self,
+        pair: Mapping[str, str],
+        strategy: str,
+        through: str | None,
+    ) -> None:
+        cutoff = through[:10] if through is not None else None
+        book = self.timeline(pair)
+        needed = book.require(self.coverage_days(pair, strategy), through=cutoff)
+        if not needed:
+            raise W0Error("Нет расчётных дат в выбранном периоде.")
+        if strategy == "funding_only":
+            needed_settles = {d for d, m in needed.items() if m.kind != "no_clearing"}
+            if absent := sorted(needed_settles - self.settlement_days(pair)):
+                raise W0Error(
+                    f"Нет расчётной цены одной из ног за {absent[0]}. Среднее заменяет только ставку, не цену."
+                )
+
     def _verify_perpetual_funding(
         self,
         pair: Mapping[str, str],
@@ -145,30 +183,15 @@ class ProofFunding:
         reasons: dict[str, str],
         through: str | None = None,
     ) -> None:
-        cutoff = through[:10] if through is not None else None
-        try:
-            if not _file_exists(self.inputs.root, funding_files[0]):
-                raise W0Error("Нет локальных данных SWAPRATE.")
-            book = self.timeline(pair)
-            needed = book.require(self.session_days(pair), through=cutoff)
-            if not needed:
-                raise W0Error("Нет расчётных дат в выбранном периоде.")
-        except (ValueError, OSError, KeyError, TypeError) as exc:
-            for name in ("mean_reversion", "funding_only"):
-                reasons.setdefault(name, str(exc))
-            return
-        if "funding_only" in reasons:
-            return
-        try:
-            settles = {d for d in self.settlement_days(pair) if cutoff is None or d <= cutoff}
-            needed_settles = {d for d, m in needed.items() if m.kind != "no_clearing"}
-            if absent := sorted(needed_settles - settles):
-                raise W0Error(
-                    f"Нет расчётной цены одной из ног за {absent[0]}. Среднее заменяет только ставку, не цену."
-                )
-            book.require(settles, through=cutoff)
-        except (ValueError, OSError, KeyError, TypeError):
-            reasons["funding_only"] = "Нет локальных данных для расчёта фондирования."
+        for name in ("mean_reversion", "funding_only"):
+            if name in reasons:
+                continue
+            try:
+                if not _file_exists(self.inputs.root, funding_files[0]):
+                    raise W0Error("Нет локальных данных SWAPRATE.")
+                self._verify_strategy_funding(pair, name, through)
+            except (ValueError, OSError, KeyError, TypeError) as exc:
+                reasons[name] = str(exc)
 
     def statuses(
         self,
@@ -202,12 +225,15 @@ class ProofFunding:
 
     def carry_window(self, pair: Mapping[str, str], share: float) -> FundingWindow:
         book = self.timeline(pair)
-        omitted = {
-            d
-            for d in self.session_days(pair)
-            if d in book.marks and book.marks[d].kind == "no_clearing"
-        }
-        return FundingWindow(book, self.settlement_days(pair), share, omitted=omitted)
+        coverage = self.coverage_days(pair, "funding_only")
+        omitted = {d for d in coverage if d in book.marks and book.marks[d].kind == "no_clearing"}
+        return FundingWindow(
+            book,
+            coverage - omitted,
+            share,
+            omitted=omitted,
+            settlement_days=self.settlement_days(pair),
+        )
 
 
 class FundingWindow:
@@ -220,7 +246,9 @@ class FundingWindow:
         validation_percent: float = 0,
         *,
         omitted: Iterable[str] = (),
+        settlement_days: Iterable[str] | None = None,
     ) -> None:
+        self.settlement_days = None if settlement_days is None else frozenset(settlement_days)
         self.book = book
         self.days = tuple(sorted(days))
         self.omitted = tuple(sorted(omitted))
@@ -235,6 +263,10 @@ class FundingWindow:
         marks = self.book.require(self.days, through=through, training_end=self.training_end)
         if not marks:
             raise W0Error("Нет расчётных дат в выбранном периоде.")
+        if self.settlement_days is not None:
+            required = {d for d, m in marks.items() if m.kind != "no_clearing"}
+            if absent := sorted(required - self.settlement_days):
+                raise W0Error(f"Нет расчётной цены одной из ног за {absent[0]}.")
         detail = self.book.provenance(marks)
         omitted = [d for d in self.omitted if through is None or d <= through]
         if omitted:

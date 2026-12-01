@@ -82,7 +82,7 @@ def focus_steps(page, profiles, runs, searches):
 def stale_profile_steps(page):
     with expect_api_json(page, "/api/proof/plateau") as split:
         apply_settings(
-            page, validation_percent=25, global_capital=60000, global_slippage=2.5, global_seed=41
+            page, validation_percent=25, global_capital=9000, global_slippage=2.5, global_seed=41
         )
     validate_ui(page, split["data"])
     open_row(page, page.locator('[data-branch="calendar_native|SR"]'))
@@ -116,12 +116,12 @@ def tuning_steps(page, profiles):
     result = optimized["data"]
     validate_ui(page, result)
     assert result["seed"] == 41 and result["seed_used"] > 0
-    assert result["group"]["initial_capital_rub"] == 60000
+    assert result["group"]["initial_capital_rub"] == 9000
     for member in result["group"]["members"]:
         assert member["selection"]["fill"] == "next_open"
         assert member["selection"]["slippage_ticks"] == 2.5
-        assert member["selection"]["initial_capital_rub"] == 60000
-        assert member["evaluation"]["initial_capital_rub"] == 60000
+        assert member["selection"]["initial_capital_rub"] == 9000
+        assert member["evaluation"]["initial_capital_rub"] == 9000
     adopted, count = snapshot(page), len(profiles)
     open_row(page, leaf(page, "SRH3/SRM3"))
     assert snapshot(page) == adopted and len(profiles) == count
@@ -154,7 +154,9 @@ def run(page):
                     log.append(body)
 
     page.on("request", record)
-    apply_settings(page, global_fill="next_open", allow_failed_capital=False)
+    # Keep this UI-state fixture funded without depending on retired stress reserves.
+    # At 30k, max-affordable sizing leaves too little headroom for a later adverse mark.
+    apply_settings(page, global_fill="next_open", global_capital=6000, allow_failed_capital=False)
     focus_steps(page, profiles, runs, searches)
     stale_profile_steps(page)
     tuning_steps(page, profiles)

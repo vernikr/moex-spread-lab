@@ -12,7 +12,6 @@ from moex_spread_lab.core.constants import (
 from moex_spread_lab.core.margin import margin_metadata
 from moex_spread_lab.core.w0 import W0Error, run_id
 
-from .account_risk import DEFAULT_STRESS_VM_BUFFER, DEFAULT_UNCERTAINTY_BUFFER
 from .costs import SHORTFALL_TOLERANCE, cost_totals
 from .sizing_fast import (
     Terms,
@@ -24,7 +23,7 @@ from .sizing_fast import (
 )
 
 AUTO_SIZING = "max_affordable"
-SIZING_POLICY = "max-affordable.v2"
+SIZING_POLICY = "max-affordable.v3"
 
 
 def automatic(request: dict[str, Any]) -> bool:
@@ -124,8 +123,6 @@ class _Replay:
                 budget,
                 margin,
                 costs,
-                stress=not self.terms.settings.allow_failed_capital,
-                native_spread=self.terms.native_order,
             )
         )
         if not qty:
@@ -144,7 +141,6 @@ class _Replay:
                 "available_capital_rub": round(budget, 2),
                 "margin_per_pair_rub": margin,
                 "entry_cost_per_pair_rub": sum(costs.values()),
-                "stress_reserve_enforced": not self.terms.settings.allow_failed_capital,
             }
             candidate["entry"]["margin_rub"] = candidate["margin_rub"]
         candidate["entry"]["costs"] = {key: round(value * qty, 2) for key, value in costs.items()}
@@ -275,9 +271,7 @@ class _Replay:
             policy=SIZING_POLICY,
             mode=AUTO_SIZING,
             entry_capital_ceiling_rub=initial,
-            stress_reserve_enforced=not settings.allow_failed_capital,
             exit_cost_reserve="entry_priced_one_side",
-            uncertainty_buffer_basis="per_spread" if terms.native_order else "per_account",
             additional_funding_rub=0,
         )
         closed = [t for t in trades if not t.get("open_at_end")]
@@ -317,10 +311,7 @@ class _Replay:
                 f"Размер каждого входа — максимум целых спредов по последней доступной стоимости счёта, не выше исходного капитала {initial:,.2f} ₽ из общих настроек; размер удерживается до выхода. Прибыль не расширяет исходный лимит, пополнений нет.",
                 (
                     "Размер покрывает ГО, комиссию и проскальзывание входа плюс резерв выхода "
-                    "по ценам входа. При обязательном стресс-гейте также учитываются 3×ГО, "
-                    f"VM-буфер {_rub(DEFAULT_STRESS_VM_BUFFER)} ₽ на спред и буфер "
-                    f"неопределённости {_rub(DEFAULT_UNCERTAINTY_BUFFER)} ₽ "
-                    "(для календаря — на спред, для пары — на счёт)."
+                    "по ценам входа."
                 ),
                 "Это максимум по модели капитала, не гарантия доступного объёма в стакане. Пропуски записаны отдельно; новая попытка — на следующем входном сигнале стратегии.",
             ]
@@ -368,11 +359,6 @@ def _require_executable_exits(proof: dict[str, Any]) -> None:
                 f"Плановая дата выхода {exit_date} не исполнима (exit_eligible=False); "
                 "перенесите выход на исполнимый день."
             )
-
-
-def _rub(value: float) -> str:
-    """Report money the way the operators read it: thousands separated by a space."""
-    return f"{value:,.0f}".replace(",", " ")
 
 
 def _require_lqdt_marks(proof: dict[str, Any], marks: dict[str, float]) -> None:

@@ -36,8 +36,6 @@ def _metrics(specs, rows=ROWS):
         specs,
         30000.0,
         False,
-        False,
-        False,
         True,
     )
 

@@ -4,8 +4,6 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#define STRESS_VM_BUFFER 5000.0
-#define UNCERTAINTY_BUFFER 5000.0
 #ifdef MOEX_FASTCORE_SANITIZE
 #define FASTCORE_MALLOC(sz) malloc(sz)
 #define FASTCORE_FREE(ptr) free(ptr)
@@ -111,8 +109,8 @@ static double delayed_or_nan(const double *values, Py_ssize_t index, Py_ssize_t 
     return (index >= delay) ? values[index - delay] : NAN;
 }
 static int entry_position(double signal_z) { return (signal_z > 0.0) ? -1 : 1; }
-static Py_ssize_t raw_quantity(double budget, double fixed, double required, double uc_sum) {
-    double raw = floor((budget - fixed) / (required + 2.0 * uc_sum)); return (raw > 0.0) ? (Py_ssize_t)raw : 0;
+static Py_ssize_t raw_quantity(double budget, double required, double uc_sum) {
+    double raw = floor(budget / (required + 2.0 * uc_sum)); return (raw > 0.0) ? (Py_ssize_t)raw : 0;
 }
 typedef struct TradeSpec TradeSpec; static int parse_double_item(PyObject *obj, double *out);
 typedef struct { double start_wealth, open_wealth, open_cum_net, end_wealth, end_cum_net, end_price; int any_shortfall; } ScalarWindow;
@@ -453,11 +451,11 @@ static int check_trade_specs(const TradeSpec *specs, Py_ssize_t n_trades, Py_ssi
     return 0;
 }
 static int quantity_requirement(Py_ssize_t q, const double uc[3], double margin,
-                                double reserve, double *out) { double f0, f1, f2;
+                                double *out) { double f0, f1, f2;
     if (exact_round2(uc[0] * (double)q, &f0) < 0 ||
         exact_round2(uc[1] * (double)q, &f1) < 0 ||
         exact_round2(uc[2] * (double)q, &f2) < 0) return -1;
-    *out = margin * (double)q + reserve + 2.0 * (f0 + f1 + f2); return 0;
+    *out = margin * (double)q + 2.0 * (f0 + f1 + f2); return 0;
 }
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static int quantity_inputs_ok(double margin, const double uc[3]) {
@@ -465,22 +463,20 @@ static int quantity_inputs_ok(double margin, const double uc[3]) {
         uc[0] >= 0.0 && uc[1] >= 0.0 && uc[2] >= 0.0;
 }
 static int calc_max_quantity(
-    double budget, double margin, const double uc[3], int stress, int native_spread, Py_ssize_t *out_q
+    double budget, double margin, const double uc[3], Py_ssize_t *out_q
 ) { if (!isfinite(budget) || budget <= 0.0) {
         *out_q = 0; return 0;
     }
     if (!quantity_inputs_ok(margin, uc)) {
         PyErr_SetString(PyExc_ValueError, "margin must be finite and > 0, costs finite and >= 0"); return -1;
     }
-    double fixed_reserve = (stress && !native_spread) ? UNCERTAINTY_BUFFER : 0.0;
-    double per_pair_reserve = stress ? (STRESS_VM_BUFFER + (native_spread ? UNCERTAINTY_BUFFER : 0.0)) : 0.0;
-    double required_margin = (stress ? 3.0 : 1.0) * margin + per_pair_reserve; double uc_sum = uc[0] + uc[1] + uc[2];
-    Py_ssize_t q = raw_quantity(budget, fixed_reserve, required_margin, uc_sum);
-    while (q > 0) { double req; if (quantity_requirement(q, uc, required_margin, fixed_reserve, &req) < 0) return -1;
+    double uc_sum = uc[0] + uc[1] + uc[2];
+    Py_ssize_t q = raw_quantity(budget, margin, uc_sum);
+    while (q > 0) { double req; if (quantity_requirement(q, uc, margin, &req) < 0) return -1;
         if (req <= budget + 1e-9) break; q--;
     }
-    Py_ssize_t cap = (Py_ssize_t)(budget / required_margin) + 2; while (q < cap) { Py_ssize_t q1 = q + 1; double req;
-        if (quantity_requirement(q1, uc, required_margin, fixed_reserve, &req) < 0) return -1;
+    Py_ssize_t cap = (Py_ssize_t)(budget / margin) + 2; while (q < cap) { Py_ssize_t q1 = q + 1; double req;
+        if (quantity_requirement(q1, uc, margin, &req) < 0) return -1;
         if (req > budget + 1e-9) break; q = q1;
     }
     *out_q = q; return 0;
@@ -490,7 +486,7 @@ static int parse_double_item(PyObject *obj, double *out) {
     if (v == -1.0 && PyErr_Occurred()) return -1;
     *out = v; return 0;
 }
-typedef struct { int stress, native_spread, funding_only, paused; double initial; } SizingRules;
+typedef struct { int funding_only, paused; double initial; } SizingRules;
 typedef struct { Py_ssize_t i; int is_elig, is_exit_elig, unit_funding_contracts;
     double spread_i, point_i, pos_mark, daily, cost, fill_wealth; TradeSpec *pos_trade, *funding_owner;
 } SizingBarStep; static int parse_one_trade_spec(PyObject *tup, TradeSpec *sp) {
@@ -579,7 +575,7 @@ static int try_open_candidate(
     const SizingRules *rules, PyObject *accepted_out
 ) { if (st->pos_trade != NULL) return 1; /* overlap */
     double budget = fmax(0.0, fmin(st->fill_wealth, rules->initial)); Py_ssize_t q = 0; if (!rules->paused &&
-        calc_max_quantity(budget, cand->entry_margin, cand->ec, rules->stress, rules->native_spread, &q) < 0) {
+        calc_max_quantity(budget, cand->entry_margin, cand->ec, &q) < 0) {
         return -1;
     }
     if (q <= 0) return 0; double qd = (double)q; cand->quantity = q; cand->gross_rub = 0.0; double entry_fee = 0.0;
@@ -644,12 +640,12 @@ static PyObject *build_accepted_tuples(
 static PyObject *fast_size_proof_metrics(PyObject *Py_UNUSED(self), PyObject *args) { PyObject *dates_lst;
     PyObject *prices_obj, *spreads_obj, *points_obj, *posted_obj;
     PyObject *elig_obj, *entry_elig_obj, *exit_elig_obj, *rows_lst, *specs_lst; double initial;
-    int stress, native_spread, funding_only, has_funding; int scalar_only = 0; Py_ssize_t start_idx = 0, end_idx = -1;
+    int funding_only, has_funding; int scalar_only = 0; Py_ssize_t start_idx = 0, end_idx = -1;
     if (!PyArg_ParseTuple(
-            args, "O!OOOOOOOO!O!dpppp|pnn", &PyList_Type, &dates_lst,
+            args, "O!OOOOOOOO!O!dpp|pnn", &PyList_Type, &dates_lst,
             &prices_obj, &spreads_obj, &points_obj, &posted_obj, &elig_obj, &entry_elig_obj, &exit_elig_obj,
             &PyList_Type, &rows_lst, &PyList_Type, &specs_lst,
-            &initial, &stress, &native_spread, &funding_only, &has_funding,
+            &initial, &funding_only, &has_funding,
             &scalar_only, &start_idx, &end_idx)) { return NULL;
     }
     if (ensure_interned_keys() < 0) return NULL;
@@ -677,7 +673,7 @@ static PyObject *fast_size_proof_metrics(PyObject *Py_UNUSED(self), PyObject *ar
     }
     accepted_out = PyList_New(0); if (!accepted_out) goto cleanup;
     double cumulative = 0.0, free_cash = initial, posted = 0.0; double wealth = initial;
-    SizingRules rules = {stress, native_spread, funding_only, 0, initial}; double p0 = (n > 0) ? prices[0] : 1.0;
+    SizingRules rules = {funding_only, 0, initial}; double p0 = (n > 0) ? prices[0] : 1.0;
     ScalarWindow sw = {initial, initial, 0.0, initial, 0.0, p0, 0};
     TradeSpec *pos_trade = NULL; double pos_mark = 0.0; Py_ssize_t next_trade_cursor = 0;
     for (Py_ssize_t i = 0; i < n; i++) { double unit_funding = 0.0; int unit_funding_contracts = 0; if (has_funding) {

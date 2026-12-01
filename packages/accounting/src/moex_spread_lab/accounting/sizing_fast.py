@@ -12,7 +12,6 @@ from moex_spread_lab.core.constants import (
 from moex_spread_lab.core.margin import contracts_margin, pair_margin
 from moex_spread_lab.core.w0 import W0Error
 
-from .account_risk import DEFAULT_STRESS_VM_BUFFER, DEFAULT_UNCERTAINTY_BUFFER
 from .costs import TAKER_RATE_PERCENT, side_cost, tariff_profile
 
 _COST_KEYS = ("exchange_clearing", "broker", "slippage")
@@ -54,31 +53,21 @@ def maximum_quantity(
     budget: float,
     margin: float,
     unit_costs: dict[str, float],
-    *,
-    stress: bool,
-    native_spread: bool = False,
 ) -> int:
     """Largest integer paying margin, entry and an entry-priced exit-cost reserve."""
     margin = positive(margin, "ГО пары")
     if not math.isfinite(budget) or budget <= 0:
         return 0
     _validate_costs(unit_costs)
-    fixed = DEFAULT_UNCERTAINTY_BUFFER if stress and not native_spread else 0.0
-    reserve = (
-        DEFAULT_STRESS_VM_BUFFER + (DEFAULT_UNCERTAINTY_BUFFER if native_spread else 0.0)
-        if stress
-        else 0.0
-    )
-    required = (3 if stress else 1) * margin + reserve
 
     def requirement(qty: int) -> float:
-        return required * qty + fixed + 2 * sum(round(v * qty, 2) for v in unit_costs.values())
+        return margin * qty + 2 * sum(round(v * qty, 2) for v in unit_costs.values())
 
-    qty = max(0, math.floor((budget - fixed) / (required + 2 * sum(unit_costs.values()))))
+    qty = max(0, math.floor(budget / (margin + 2 * sum(unit_costs.values()))))
     # Component rounding can move the exact boundary by a kopeck.
     while qty and requirement(qty) > budget + ALLOCATION_EPSILON:
         qty -= 1
-    cap = int(budget / required) + 2
+    cap = int(budget / margin) + 2
     while qty < cap and requirement(qty + 1) <= budget + ALLOCATION_EPSILON:
         qty += 1
     return qty
@@ -386,8 +375,6 @@ def size_proof_fast_c(
         rows,
         trade_specs,
         float(initial),
-        not terms.settings.allow_failed_capital,
-        terms.native_order,
         carry_settlement(proof),
         has_funding,
         use_scalar,

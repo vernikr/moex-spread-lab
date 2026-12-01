@@ -69,7 +69,7 @@ def unit_proof(near=(50000, 49000, 49000, 49200), entries=((0, 1), (2, 3)), *, m
         },
         "instrument": {"near": "SRZ6", "far": "GZZ6"},
         "contract": {},
-        "window": {"passes_capital_screen": True},
+        "window": {},
         "series": rows,
         "trades": trades,
         "summary": {},
@@ -116,28 +116,23 @@ def _assert_quantity_invariants(ledger: list[dict]) -> None:
 
 class MaximumQuantityTests(unittest.TestCase):
     def test_exact_capital_boundary_fees_stress_and_no_form_ceiling(self):
-        self.assertEqual(maximum_quantity(30000, 5000, {"fee": 0}, stress=False), 6)
-        self.assertEqual(maximum_quantity(30000, 5000, {"fee": 0.01}, stress=False), 5)
-        self.assertEqual(maximum_quantity(30000, 5000, {"fee": 10}, stress=True), 1)
-        self.assertEqual(maximum_quantity(30000, 31000, {"fee": 0}, stress=False), 0)
-        self.assertEqual(maximum_quantity(0, 5000, {"fee": 0}, stress=False), 0)
-        self.assertEqual(maximum_quantity(30000, 100, {"fee": 0}, stress=False), 300)
+        self.assertEqual(maximum_quantity(30000, 5000, {"fee": 0}), 6)
+        self.assertEqual(maximum_quantity(30000, 5000, {"fee": 0.01}), 5)
+        self.assertEqual(maximum_quantity(30000, 5000, {"fee": 10}), 5)
+        self.assertEqual(maximum_quantity(30000, 31000, {"fee": 0}), 0)
+        self.assertEqual(maximum_quantity(0, 5000, {"fee": 0}), 0)
+        self.assertEqual(maximum_quantity(30000, 100, {"fee": 0}), 300)
         bad_margins: tuple[Any, ...] = (0, None, -1, math.inf, math.nan, True)
         for margin in bad_margins:
             with self.subTest(margin=margin), self.assertRaises(W0Error):
-                maximum_quantity(30000, margin, {"fee": 0}, stress=False)
-
-    def test_stress_preserves_the_two_engines_uncertainty_buffer_conventions(self):
-        # Pair account: 3*M*q + 5k*q + 5k. Native: (3*M + 5k + 5k)*q.
-        self.assertEqual(maximum_quantity(30000, 100, {}, stress=True), 4)
-        self.assertEqual(maximum_quantity(30000, 100, {}, stress=True, native_spread=True), 2)
+                maximum_quantity(30000, margin, {"fee": 0})
 
     def test_every_returned_integer_is_maximal_after_component_rounding(self):
         for budget in (1, 100, 5000, 29999.99, 30000):
             for margin in (0.1, 15.03, 5000):
                 for fee in (0, 0.001, 0.0049, 0.015, 32.79):
                     costs = {"exchange_clearing": fee, "slippage": 0.5}
-                    q = maximum_quantity(budget, margin, costs, stress=False)
+                    q = maximum_quantity(budget, margin, costs)
 
                     def required(n, margin=margin, costs=costs):
                         return n * margin + 2 * sum(round(v * n, 2) for v in costs.values())
@@ -208,20 +203,15 @@ class FundedSizingTests(unittest.TestCase):
                     with self.assertRaises(W0Error):
                         size_proof(unit, marks, ResearchSettings(), {})
 
-    def test_the_stress_note_follows_the_buffer_constants(self):
-        from unittest.mock import patch
-
-        from moex_spread_lab.accounting import position_sizing
-
-        with (
-            patch.object(position_sizing, "DEFAULT_STRESS_VM_BUFFER", 7000.0),
-            patch.object(position_sizing, "DEFAULT_UNCERTAINTY_BUFFER", 9000.0),
-        ):
-            proof, marks, contracts = unit_proof()
-            sized = size_proof(proof, marks, ResearchSettings(), contracts)
-        note = next(n for n in sized["notes"] if "VM-буфер" in n)
-        self.assertIn("VM-буфер 7 000 ₽", note)
-        self.assertIn("буфер неопределённости 9 000 ₽", note)
+    def test_sizing_does_not_publish_retired_stress_reserves(self):
+        proof, marks, contracts = unit_proof()
+        sized = size_proof(proof, marks, ResearchSettings(allow_failed_capital=False), contracts)
+        self.assertNotIn("stress_reserve_enforced", sized["sizing"])
+        self.assertNotIn("uncertainty_buffer_basis", sized["sizing"])
+        self.assertTrue(
+            all("VM-буфер" not in note and "3×ГО" not in note for note in sized["notes"])
+        )
+        self.assertTrue(all("stress_reserve_enforced" not in t["sizing"] for t in sized["trades"]))
 
     def test_a_missing_exit_mark_fails_closed(self):
         for metrics_only in (False, True):
@@ -322,12 +312,34 @@ class FundedSizingTests(unittest.TestCase):
         self.assertGreaterEqual(proof["summary"]["max_excess_drawdown_rub"], 10000)
         self.assert_reconciles(proof)
 
-    def test_stress_preference_changes_size_without_changing_raw_window_verdict(self):
+    def test_retired_stress_preference_does_not_change_size(self):
         unit, marks, contracts = unit_proof()
         proof = replay(unit, marks, contracts, ResearchSettings(allow_failed_capital=False))
-        self.assertTrue(proof["window"]["passes_capital_screen"])
-        self.assertEqual([t["quantity"] for t in proof["trades"]], [1, 1])
+        self.assertNotIn("passes_capital_screen", proof["window"])
+        self.assertEqual([t["quantity"] for t in proof["trades"]], [5, 4])
         self.assert_reconciles(proof)
+
+    def test_legacy_capital_flag_is_inert_in_python_and_native_metrics_sizing(self):
+        pair, marks, contracts = unit_proof()
+        native, native_marks = native_proof()
+        for unit, bm, terms in ((pair, marks, contracts), (native, native_marks, {})):
+            results = []
+            for allowed in (False, True):
+                settings = ResearchSettings(allow_failed_capital=allowed)
+                full = size_proof(deepcopy(unit), bm, settings, terms)
+                compact = size_proof(deepcopy(unit), bm, settings, terms, metrics_only=True)
+                self.assertEqual(
+                    [t["quantity"] for t in full["trades"]],
+                    [t["quantity"] for t in compact["trades"]],
+                )
+                self.assertEqual(
+                    full["ledger"][-1]["cumulative_net_rub"],
+                    compact["ledger"][-1]["cumulative_net_rub"],
+                )
+                self.assert_reconciles(full)
+                results.append(full)
+            for field in ("series", "ledger", "trades", "summary", "sizing"):
+                self.assertEqual(results[0][field], results[1][field])
 
     def test_native_slippage_uses_actual_tick_value_once_per_side(self):
         unit, marks = native_proof()
@@ -574,8 +586,6 @@ class SameBarRoundTripTests(unittest.TestCase):
                 rows,
                 specs,
                 30000.0,
-                False,
-                False,
                 False,
                 True,
             )

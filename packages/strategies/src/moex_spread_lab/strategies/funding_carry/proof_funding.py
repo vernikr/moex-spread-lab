@@ -17,10 +17,8 @@ from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.data import universe as _catalog
 
 from ..pair_data import (
-    daily_volumes,
     history_source,
     mart_file_available,
-    positive_leg_days,
 )
 from .funding_recheck import format_evidence_notes
 from .timeline import (
@@ -53,22 +51,6 @@ def _default_history_source(inputs: Any, pair_id: str, secid: str) -> dict[str, 
     return history_source(inputs.root, pair_id, secid)
 
 
-def _leg_daily_volumes(inputs: Any, pair_id: str, secid: str) -> dict[str, float | None] | None:
-    try:
-        series = inputs.bars(pair_id, secid, columns=("begin", "volume"))
-    except W0Error:
-        return None
-    return daily_volumes(series.rows)
-
-
-def _default_positive_volume_dates(inputs: Any, pair: Mapping[str, str]) -> set[str]:
-    near_vols = _leg_daily_volumes(inputs, pair["pair_id"], pair["near"])
-    far_vols = _leg_daily_volumes(inputs, pair["pair_id"], pair["far"])
-    if near_vols is None or far_vols is None:
-        return set()
-    return positive_leg_days(near_vols, far_vols)
-
-
 class ProofFunding:
     """Request-local snapshot, shared across maturities of the same perpetual in the catalog."""
 
@@ -77,11 +59,9 @@ class ProofFunding:
         inputs: Any,
         *,
         history_fn: Callable[..., dict[str, Any]] | None = None,
-        positive_volume_dates_fn: Callable[..., set[str]] | None = None,
     ) -> None:
         self.inputs = inputs
         self._history_fn = history_fn or _default_history_source
-        self._positive_volume_dates_fn = positive_volume_dates_fn or _default_positive_volume_dates
         self._sources: dict[tuple[Path, str, str, str], dict[str, Any]] = {}
         self._timelines: dict[tuple[Path, str, str, str], FundingTimeline] = {}
         self._market_dates: set[str] | None = None
@@ -94,18 +74,21 @@ class ProofFunding:
             self._sources[key] = self._history_fn(self.inputs, pair_id, secid)
         return self._sources[key]
 
+    def session_days(self, pair: Mapping[str, str]) -> set[str]:
+        pid, near = pair["pair_id"], pair["near"]
+        start, end = HISTORY_WINDOWS[pid]
+        candles = self.inputs.bars(pid, near, columns=("begin",)).rows
+        days = {row["begin"][:10] for row in candles if isinstance(row.get("begin"), str)}
+        days.update(str(row["TRADEDATE"]) for row in self.source(pid, near)["rows"])
+        return {day for day in days if start <= day <= end}
+
     def timeline(self, pair: Mapping[str, str]) -> FundingTimeline:
         pid, near = pair["pair_id"], pair["near"]
         start, end = HISTORY_WINDOWS[pid]
         key = (self.inputs.history_cache(pid), near, start, end)
         if key not in self._timelines:
             published = published_rates(near, self.source(pid, near)["rows"])
-            candles = self.inputs.bars(pid, near, columns=("begin",)).rows
-            days = {
-                row["begin"][:10]
-                for row in candles
-                if isinstance(row.get("begin"), str) and start <= row["begin"][:10] <= end
-            }
+            days = self.session_days(pair)
             verified = {
                 d: r
                 for d, r in read_supplement(self.inputs.root, near).items()
@@ -154,7 +137,6 @@ class ProofFunding:
     def _verify_perpetual_funding(
         self,
         pair: Mapping[str, str],
-        positive_days: set[str],
         funding_files: Sequence[Path],
         reasons: dict[str, str],
         through: str | None = None,
@@ -163,10 +145,8 @@ class ProofFunding:
         try:
             if not _file_exists(self.inputs.root, funding_files[0]):
                 raise W0Error("Нет локальных данных SWAPRATE.")
-            if not positive_days:
-                raise W0Error("Нет общих дней с положительным объёмом обеих ног.")
             book = self.timeline(pair)
-            needed = book.require(positive_days, through=cutoff)
+            needed = book.require(self.session_days(pair), through=cutoff)
             if not needed:
                 raise W0Error("Нет расчётных дат в выбранном периоде.")
         except (ValueError, OSError, KeyError, TypeError) as exc:
@@ -189,7 +169,6 @@ class ProofFunding:
     def statuses(
         self,
         pair: Mapping[str, str],
-        positive_days: set[str],
         price_files: Sequence[Path],
         funding_files: Sequence[Path],
         *,
@@ -204,7 +183,7 @@ class ProofFunding:
             elif any(not _file_exists(self.inputs.root, p) for p in files):
                 reasons[name] = "Нет локальных данных для выбранного интервала."
         if is_perp and len(reasons) < 2:
-            self._verify_perpetual_funding(pair, positive_days, funding_files, reasons, through)
+            self._verify_perpetual_funding(pair, funding_files, reasons, through)
         return {s: s not in reasons for s in ("mean_reversion", "funding_only")}, reasons
 
     def settlement_days(self, pair: Mapping[str, str]) -> set[str]:
@@ -221,7 +200,7 @@ class ProofFunding:
         book = self.timeline(pair)
         omitted = {
             d
-            for d in self._positive_volume_dates_fn(self.inputs, pair)
+            for d in self.session_days(pair)
             if d in book.marks and book.marks[d].kind == "no_clearing"
         }
         return FundingWindow(book, self.settlement_days(pair), share, omitted=omitted)

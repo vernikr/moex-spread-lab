@@ -55,7 +55,6 @@ class FundingStatuses(Protocol):
     def statuses(
         self,
         pair: Mapping[str, str],
-        positive_days: set[str],
         price_files: Sequence[Path],
         funding_files: Sequence[Path],
         *,
@@ -131,20 +130,15 @@ def _resolve_proof_availability(
     stats: tuple[set[str], int, str | None],
     file_sets: tuple[FileSet, FileSet],
 ) -> tuple[dict[str, bool], dict[str, str]]:
-    pos_days, obs, through = stats
+    _pos_days, obs, through = stats
     price_files, funding_files = file_sets
-    days: set[str] = (
-        pos_days
-        if pair["family"] == "perpetual_quarterly_same_asset" and spec.supports_funding_strategy
-        else set()
-    )
     proof_available: dict[str, bool]
     reasons: dict[str, str]
     if spec.supports_funding_strategy:
         proof_available, reasons = (
-            funding.statuses(pair, days, price_files, funding_files)
+            funding.statuses(pair, price_files, funding_files)
             if through is None
-            else funding.statuses(pair, days, price_files, funding_files, through=through)
+            else funding.statuses(pair, price_files, funding_files, through=through)
         )
     else:
         missing_price = next(

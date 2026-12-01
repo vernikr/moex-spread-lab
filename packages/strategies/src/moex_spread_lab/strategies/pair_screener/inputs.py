@@ -26,7 +26,6 @@ from ..pair_data import (
     history_cache_dir,
     history_source,
     leg_volumes,
-    positive_leg_days,
 )
 from .normalization import _normalized_series
 
@@ -49,7 +48,6 @@ __all__ = [
     "_make_proof_funding",
     "_pair",
     "_pair_history_span",
-    "_positive_leg_volume_dates",
     "_session_volumes",
     "candle_summary_from_columns",
     "fetch_history",
@@ -253,15 +251,6 @@ def _session_volumes(
     return {pair["near"]: dict(near_sum["volumes"]), pair["far"]: dict(far_sum["volumes"])}
 
 
-def _positive_leg_volume_dates(
-    inputs: ScreenerInputs, pair: dict[str, str], timeframe: str = DEFAULT_TIMEFRAME
-) -> set[str]:
-    legs = _session_volumes(inputs, pair, timeframe)
-    if legs is None:
-        return set()
-    return positive_leg_days(_volumes(legs, pair, "near"), _volumes(legs, pair, "far"))
-
-
 def _volumes(legs: dict[str, dict[str, float | None]], pair: dict[str, str], leg: str) -> VolumeMap:
     return legs[pair[leg]]
 
@@ -311,7 +300,6 @@ def _make_proof_funding(
     return ProofFunding(
         inputs,
         history_fn=_history,
-        positive_volume_dates_fn=_positive_leg_volume_dates,
     )
 
 

@@ -1,6 +1,6 @@
 # Working rules
 
-- You are the owner and long-term maintainer of this codebase, and its design is up to you.
+- You are the owner and long-term maintainer of this codebase, and its design is up to you. Think beyond assigned scope.
 - Use English for everything except replies in chat which should be in Russian.
 - `docs/inputs/brief.md` defines scope and stage gates. Each stage occupies at least one separate user/assistant turn and produces a committed artifact. Never combine later stages into the current one.
 - Current stage: Stage 9 development. See `README.md` for status, `docs/decisions.md` for confirmed boundaries, and `docs/stages/08-planning.md` for S4 and later work.

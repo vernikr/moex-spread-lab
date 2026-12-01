@@ -12,10 +12,13 @@ from pathlib import Path
 from typing import Any, cast
 
 from moex_spread_lab.core.w0 import W0Error
+from moex_spread_lab.constants import (
+    MAX_GAP,
+)
 
 FX_PERPETUALS = frozenset({"CNYRUBF", "EURRUBF", "USDRUBF"})
 FX_NEW_REGIME = "2022-12-05"
-MAX_GAP = 3
+
 POLICY = "proof-funding.v1"
 DSVD_NOTICE = "https://www.moex.com/n92862"
 NO_CLEARING = frozenset({"2025-08-16", "2025-08-17"})

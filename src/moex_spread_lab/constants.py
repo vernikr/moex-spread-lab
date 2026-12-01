@@ -77,6 +77,15 @@ DATE_ISO_LEN = 10                    # why: length of an ISO YYYY-MM-DD date str
 ALLOCATION_EPSILON = 1e-9            # why: slack in the integer contract-size solver so a value just within budget is not rejected by float error.
 
 # ---------------------------------------------------------------------------
+# Strategies — calendar / pair intent boundaries
+# ---------------------------------------------------------------------------
+EXIT_BUFFER_DAYS = 2                 # why: calendar days kept as a buffer before a contract's last trading day when exiting; avoids illiquid expiry.
+MIN_H1_CALENDAR_OBSERVATIONS = 22    # why: minimum 1h observations a calendar spread needs before its edge is trusted; below this the estimate is unstable.
+DIVIDEND_SHARES_PER_CONTRACT = 100   # why: shares per contract used in dividend accrual for the ruonia carry model; instrument convention.
+MAX_GAP = 3                          # why: maximum allowed calendar gap (in sessions) between legs of a pair before the pair is rejected as non-comparable.
+REFERENCE_ROUND_TRIP_COST = 4 * 5.5 + 2 * 2.0  # why: reference round-trip cost (bps-equivalent): 4 legs at 5.5 commission each plus 2 entry/exit crossings at 2.0; baseline for the screener cost gate.
+
+# ---------------------------------------------------------------------------
 # Data — ISS HTTP fetch (timeouts/delays/page sizes; duplicated across call sites)
 # ---------------------------------------------------------------------------
 ISS_TIMEOUT_S = 20.0           # why: per-request timeout for a normal ISS endpoint; long enough for a heavy history pull, short enough to fail fast and retry.

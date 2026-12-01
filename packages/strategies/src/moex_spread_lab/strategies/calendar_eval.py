@@ -30,8 +30,11 @@ from .base import (
 )
 from .calendar_ruonia.engine import convergence_trades
 from .calendar_zscore.engine import zscore_trades
+from moex_spread_lab.constants import (
+    REFERENCE_ROUND_TRIP_COST,
+)
 
-REFERENCE_ROUND_TRIP_COST = 4 * 5.5 + 2 * 2.0
+
 SPREAD_MULTIPLIER = {"secid": "SR", "tariff_group": "stock", "tick_value": 1.0, "tick_size": 1.0}
 FILLS = CALENDAR_FILLS
 _ACCOUNT_OPTS = frozenset({"native_spread", "quantity", "benchmark_dates", "terms", "window_rows"})

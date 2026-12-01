@@ -9,15 +9,19 @@ from moex_spread_lab.core._fastcore_loader import load_fastcore
 from moex_spread_lab.core.contracts import EntryBandPoint
 
 from ..base import CALENDAR_EXIT_REASONS, calendar_row_buffers, make_calendar_trade
+from moex_spread_lab.constants import (
+    QUARTER_TRADING_DAYS as QUARTER_DAYS,
+    DIVIDEND_SHARES_PER_CONTRACT,
+)
 
-QUARTER_DAYS = 91
+
 SBER_EX_DATES: tuple[tuple[date, float], ...] = (
     (date(2023, 5, 9), 25.0),
     (date(2024, 7, 9), 33.3),
     (date(2025, 7, 16), 34.84),
     (date(2026, 7, 18), 37.64),
 )
-DIVIDEND_SHARES_PER_CONTRACT = 100
+
 _CONVERGENCE_EXTRA_OPTS = frozenset({"exit_days", "close_at_end", "z_cache", "z_cache_key"})
 
 

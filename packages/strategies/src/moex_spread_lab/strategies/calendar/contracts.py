@@ -38,6 +38,10 @@ from moex_spread_lab.data.universe.assets import (
 
 from ..base import ZSCORE_CALENDAR_OPTIONS
 from ..calendar_eval import FILLS
+from moex_spread_lab.constants import (
+    EXIT_BUFFER_DAYS,
+    MIN_H1_CALENDAR_OBSERVATIONS,
+)
 
 HISTORY_FIELDS = (
     "TRADEDATE",
@@ -50,13 +54,13 @@ HISTORY_FIELDS = (
     "VOLUME",
     "NUMTRADES",
 )
-EXIT_BUFFER_DAYS = 2
+
 HISTORY_FROM = "2022-06-01"
 ZSCORE_OPTIONS = ZSCORE_CALENDAR_OPTIONS
 STRATEGIES = ("convergence_to_ruonia", "zscore_mean_reversion")
 FILL_LABELS = tuple(label for label, _delay, _fill in FILLS)
 
-MIN_H1_CALENDAR_OBSERVATIONS = 22
+
 MIN_H1_NATIVE_SESSION_VOLUME = MIN_DAILY_VOLUME
 MIN_H1_PROXY_LEG_SESSION_VOLUME = MIN_DAILY_VOLUME
 

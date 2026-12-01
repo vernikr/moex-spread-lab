@@ -226,7 +226,6 @@ def test_entered_trade_can_later_have_an_unfundable_mark_never_a_zero_rate():
     assert len(proof["trades"]) == 1
     assert proof["summary"]["cash_shortfall_rows"] > 0
     proof["instrument"]["family"] = "quarterly_same_asset"
-    proof["window"]["tradable_every_day"] = True
     case = object.__new__(StudyWindow)
     case.settings = ResearchSettings()
     case.split = EvaluationSplit.from_dates(marks, 0)

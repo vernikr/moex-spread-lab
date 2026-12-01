@@ -151,7 +151,7 @@ def test_auto_sizing_lqdt_on_margin_reflects_margin_hurdle_not_reinvested_profit
     cum_net = [0.0, 0.0, 500.0, 500.0, 500.0, 500.0]
     proof = {
         "selection": {"sizing": AUTO_SIZING, "strategy": "mean_reversion"},
-        "window": {"passes_capital_screen": True, "tradable_every_day": True},
+        "window": {},
         "instrument": {"family": "quarterly_spread"},
         "provenance": {},
         "sizing": {"initial_capital_rub": 10000.0},
@@ -195,7 +195,7 @@ def test_measure_scalar_train_anchors_at_training_start_and_uses_margin_hurdle()
     marks = {start: 1.10, end: 1.21}
     proof = {
         "selection": {"sizing": AUTO_SIZING, "strategy": "funding_only"},
-        "window": {"passes_capital_screen": True, "tradable_every_day": True},
+        "window": {},
         "_scalar_train_summary": (
             30000.0,  # initial
             1.0,  # p0 at ledger[0]

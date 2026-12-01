@@ -49,7 +49,7 @@ def _funding_proof(days, ledger, *, trades: bool | list[dict[str, object]] = Tru
         trades = []
     proof = {
         "selection": {"strategy": "funding_only"},
-        "window": {"passes_capital_screen": True, "tradable_every_day": True},
+        "window": {},
         "ledger": [
             {"date": d, "cumulative_net_rub": x} for d, x in zip(days, ledger, strict=False)
         ],
@@ -418,7 +418,7 @@ def test_scalar_train_summary_anchors_both_legs_at_the_training_start(end_wealth
     initial, p0 = 30000.0, 1.0
     proof = {
         "selection": {"strategy": "funding_only"},
-        "window": {"passes_capital_screen": True, "tradable_every_day": True},
+        "window": {},
         "_scalar_train_summary": (
             initial,
             p0,

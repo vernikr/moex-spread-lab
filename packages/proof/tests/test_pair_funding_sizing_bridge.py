@@ -69,7 +69,7 @@ def setup(margin=5000, terminal=True):
         },
         "instrument": {"near": "N", "far": "F"},
         "contract": {},
-        "window": {"passes_capital_screen": True},
+        "window": {},
         "series": rows,
         "trades": [intent],
         "summary": {},

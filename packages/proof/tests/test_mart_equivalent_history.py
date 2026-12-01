@@ -95,3 +95,67 @@ def test_runtime_rechecks_the_bound_original_pages(workspace, monkeypatch, chang
     monkeypatch.setattr(reader, "history_pages", lambda: records)
     with pytest.raises(ValueError, match=r"invalid|incomplete"):
         read_mart_history_view(reader, view)
+
+
+def test_availability_recognizes_only_the_verified_view_entry(workspace):
+    from moex_spread_lab.strategies.mart_sources import mart_file_available
+
+    root, target, _ = workspace
+    directory = root / "data" / target["folder"]
+    name = f"{target['secid']}-{target['from']}-{target['till']}-0.json"
+    entry = directory / name
+    assert not entry.exists()
+    assert mart_file_available(root, entry) is True
+    for other in (
+        directory / name.replace("FAR-", "OTHER-"),
+        directory / name.replace(target["from"], "2022-04-25"),
+        directory / name.replace(target["till"], "2026-10-28"),
+        directory / name.replace("-0.json", "-100.json"),
+        root / "data/carry-history-cache" / name,
+        root.parent / name,
+    ):
+        assert mart_file_available(root, other) is False
+
+
+def test_status_preflight_accepts_a_readable_equivalent_query(workspace):
+    from types import SimpleNamespace
+
+    from moex_spread_lab.strategies.funding_carry.proof_funding import ProofFunding
+
+    root, target, _ = workspace
+    entry = (
+        root
+        / "data"
+        / target["folder"]
+        / (f"{target['secid']}-{target['from']}-{target['till']}-0.json")
+    )
+
+    # Isolate source presence: economic evidence remains a separate mandatory gate.
+    class Funding(ProofFunding):
+        def _verify_perpetual_funding(self, pair, funding_files, reasons, through):
+            reasons["mean_reversion"] = "missing published rate"
+
+    funding = Funding(SimpleNamespace(root=root))
+    available, reasons = funding.statuses(
+        {"family": "perpetual_quarterly_same_asset"}, [entry], [entry]
+    )
+    assert available == {"mean_reversion": False, "funding_only": True}
+    assert reasons == {"mean_reversion": "missing published rate"}
+
+
+def test_availability_rechecks_bound_source_evidence(workspace, monkeypatch):
+    from moex_spread_lab.strategies.mart_sources import active_mart_index, mart_file_available
+
+    root, target, view = workspace
+    index = active_mart_index(root)
+    records = index.reader.history_pages()
+    records[:] = [r for r in records if r["page"] != view["pages"][0]["path"]]
+    monkeypatch.setattr(index.reader, "history_pages", lambda: records)
+    entry = (
+        root
+        / "data"
+        / target["folder"]
+        / (f"{target['secid']}-{target['from']}-{target['till']}-0.json")
+    )
+    with pytest.raises(ValueError, match="invalid"):
+        mart_file_available(root, entry)

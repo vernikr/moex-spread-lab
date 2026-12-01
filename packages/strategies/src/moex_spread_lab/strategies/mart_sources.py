@@ -147,7 +147,22 @@ def mart_file_available(root: Path, path: Path) -> bool | None:
         return False
     if index.reader.source_available(rel):
         return True
-    return rel.name in index.pages_by_dir.get(rel.parent.as_posix(), {})
+    if rel.name in index.pages_by_dir.get(rel.parent.as_posix(), {}):
+        return True
+    # A verified equivalent query has no relabelled raw page on disk. Recognize
+    # only its exact logical entry point, then recheck the bound original pages
+    # just as the history reader does. Never grant a neighbouring query or page.
+    for view in index.reader.manifest.get("history_views", []):
+        target = view["target"]
+        entry = (
+            Path("data")
+            / target["folder"]
+            / (f"{target['secid']}-{target['from']}-{target['till']}-0.json")
+        )
+        if rel == entry:
+            read_mart_history_view(index.reader, view)
+            return True
+    return False
 
 
 def mart_cached_till_date(

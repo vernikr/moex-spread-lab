@@ -45,6 +45,14 @@ def scenario(browser):
         assert page.evaluate("window.leaves.get(window.leafId)?.enabled === true")
 
         expect(page.locator("#window-list [data-gate]")).to_have_count(0)
+        expect(page.locator("#pair-hint")).not_to_contain_text("маржа")
+        assert page.evaluate("""async () => {
+          const m = await import('/static/js/data-reasons.js');
+          return !Object.hasOwn(m.REASON_DICTIONARY, 'thin_leg') &&
+            m.shortReason({proof_strategies: {mean_reversion: true},
+              data_diagnostics: {code: 'no_local_file'}}, 'mean_reversion') ===
+              m.REASON_DICTIONARY.no_local_file.short;
+        }""")
 
         # 2. Timeframe 1d -> 1h -> 1d: shortfall banner + actions, no .json
         open_settings_modal(page)

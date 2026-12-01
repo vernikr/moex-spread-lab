@@ -516,7 +516,6 @@ def test_catalog_diagnostics_codes_conform_to_web_enum(tmp_path: Path) -> None:
         "h1_outside_known_paths",
         "invalid_data",
         "intraday_not_supported",
-        "thin_leg",
         "few_observations",
         "unknown",
     }

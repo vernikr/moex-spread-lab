@@ -1,11 +1,9 @@
 import {
   GROUP_BLUR_DELAY_MS,
   GROUP_EDIT_DELAY_MS,
-  MONEY_DECIMALS,
-  PERCENT_BASE,
   STRATEGY_SWITCH_DELAY_MS,
 } from './constants.js';
-import { $, bindBackdropClose, el, emit, fmt } from './dom.js';
+import { $, bindBackdropClose, el, emit } from './dom.js';
 import { bindLamp, hidePlateauTip, paintPlateaus, refreshGroupProfile, stopProfile } from './plateau-lamps.js';
 import {
   calendarStrategySupported,
@@ -48,8 +46,6 @@ const BUILTIN_AXIS_IDS = { entry_z: 'entry', exit_z: 'exit', lookback: 'lookback
 const CATSTATUS_RU = {
   local_inputs_available: 'локальные входы доступны',
   intake_required: 'нужна загрузка данных',
-  excluded_thin_leg: 'объём ниже порога',
-  proof_ready_thin_leg: 'данные есть, но нога тонкая',
 };
 const COHORT_FAMILY_VALUE = 'mr';
 const dirtyInputs = new WeakSet();
@@ -128,7 +124,7 @@ function syncPairHint() {
   const p = pairAvailability(currentPair());
   const reasonKey = pairCatalogSlot($('strategy').value);
   $('pair-hint').textContent = p
-    ? `${CATSTATUS_RU[p.status] || pairUnavailable(p, reasonKey)} · маржа ≈ ${p.max_pair_margin_rub != null ? fmt((p.max_pair_margin_rub / state.preferences.initial_capital_rub) * PERCENT_BASE, MONEY_DECIMALS) + '% капитала' : '—'}${p.expiry ? ' · экспирация дальней ноги ' + p.expiry : ''}`
+    ? `${CATSTATUS_RU[p.status] || pairUnavailable(p, reasonKey)}${p.expiry ? ' · экспирация дальней ноги ' + p.expiry : ''}`
     : '';
 }
 

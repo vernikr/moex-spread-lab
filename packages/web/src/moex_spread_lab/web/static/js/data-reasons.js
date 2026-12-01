@@ -31,11 +31,6 @@ export const REASON_DICTIONARY = {
     heading: diag => `Интервал не поддерживается для ${diag?.secid || 'инструмента'}`,
     body: () => 'Выбранная стратегия требует дневных расчётных данных.',
   },
-  thin_leg: {
-    short: 'объём ниже порога',
-    heading: diag => `Недостаточный объём торгов для ${diag?.secid || 'инструмента'}`,
-    body: () => 'Минимальный дневной объём одной из ног ниже установленного порога.',
-  },
   few_observations: {
     short: 'недостаточно наблюдений',
     heading: diag => `Недостаточно общих наблюдений для ${diag?.secid || 'инструмента'}`,
@@ -51,7 +46,6 @@ export const REASON_DICTIONARY = {
 export function diagnosticCode(pair) {
   const code = pair?.data_diagnostics?.code;
   if (code && Object.hasOwn(REASON_DICTIONARY, code)) return code;
-  if (pair?.status === 'excluded_thin_leg' || pair?.status === 'proof_ready_thin_leg') return 'thin_leg';
   return 'unknown';
 }
 
@@ -61,7 +55,6 @@ export function sanitizeReasonText(text) {
 }
 
 export function shortReason(pair, slot) {
-  if (pair?.proof_strategies?.[slot]) return 'не пройдена проверка на объём';
   const code = diagnosticCode(pair);
   if (code !== 'unknown') return REASON_DICTIONARY[code].short;
   const clean = sanitizeReasonText(pair?.data_reasons?.[slot]);

@@ -19,46 +19,9 @@ from .h1_candles import (
     select_h1_source_mode,
 )
 
-_H1_ROW_KEYS = "date timestamp session_date benchmark_mark_date spread open_spread spread_price spread_open_price near_close far_close near_price far_price near_open_price far_open_price near_open far_open near_volume far_volume spread_volume spread_trades spread_last_trade min_volume session_liquidity_volume liquidity_cumulative_before liquidity_cumulative prior_bar_volume volume_eligible signal_eligible has_open_quote dev_pp ruonia_rate ruonia_rate_date fx_rate_date days_to_near_expiry dividend_in_window margin mult near_price_raw far_price_raw spread_open"
-_H1_WINDOW_KEYS = "pair spread_instrument near far first_date last_date near_expiry rows observations min_spread_volume min_liquidity_volume max_pair_margin_rub timeframe price_source price_source_label native_fallback_reason has_native_spread_volume native_spread_order liquidity_source liquidity_gate liquidity_gate_unit liquidity_volume_label liquidity_rule tradable_every_day tradable_every_session session_count source_hashes"
+_H1_ROW_KEYS = "date timestamp session_date benchmark_mark_date spread open_spread spread_price spread_open_price near_close far_close near_price far_price near_open_price far_open_price near_open far_open near_volume far_volume spread_volume spread_trades spread_last_trade min_volume liquidity_cumulative_before liquidity_cumulative prior_bar_volume volume_eligible signal_eligible has_open_quote dev_pp ruonia_rate ruonia_rate_date fx_rate_date days_to_near_expiry dividend_in_window margin mult near_price_raw far_price_raw spread_open"
+_H1_WINDOW_KEYS = "pair spread_instrument near far first_date last_date near_expiry rows observations timeframe price_source price_source_label native_fallback_reason has_native_spread_volume native_spread_order liquidity_source liquidity_gate liquidity_gate_unit liquidity_volume_label liquidity_rule session_count source_hashes"
 _SOURCE_KEYS = "near_candles_sha256 far_candles_sha256"
-
-
-def _sum_session_volumes(
-    session_days: list[str], stamps: list[str], sources: tuple[dict[str, dict[str, Any]], ...]
-) -> tuple[list[dict[str, float]], set[str]]:
-    a = [dict.fromkeys(session_days, 0.0) for _ in sources]
-    unknown: set[str] = set()
-    for stamp in stamps:
-        b = [a[stamp].get("volume") for a in sources]
-        if any(a is None for a in b):
-            unknown.add(stamp[:10])
-        else:
-            for c, d in zip(a, b, strict=True):
-                c[stamp[:10]] += float(d or 0.0)
-    return a, unknown
-
-
-def _compute_h1_session_liquidity(
-    is_native: bool,
-    common: list[str],
-    native_common: list[str],
-    source_rows: dict[str, dict[str, Any]],
-    near_rows: dict[str, dict[str, Any]],
-    far_rows: dict[str, dict[str, Any]],
-    gate: float,
-) -> tuple[list[str], dict[str, float], float, bool]:
-    session_days = sorted({stamp[:10] for stamp in common})
-    sources = (source_rows,) if is_native else (near_rows, far_rows)
-    a, unknown = _sum_session_volumes(session_days, native_common if is_native else common, sources)
-    session_volume = a[0] if is_native else {b: min(a[0][b], a[1][b]) for b in session_days}
-    return (
-        session_days,
-        session_volume,
-        min(session_volume.values(), default=0.0),
-        bool(session_days)
-        and all(a not in unknown and session_volume.get(a, 0.0) >= gate for a in session_days),
-    )
 
 
 @dataclass
@@ -67,7 +30,6 @@ class _H1BuildState:
     source_rows: dict[str, dict[str, Any]]
     near_rows: dict[str, dict[str, Any]]
     far_rows: dict[str, dict[str, Any]]
-    session_volume: dict[str, float]
     gate: float
     terms: dict[str, Any]
     config: dict[str, Any]
@@ -174,7 +136,6 @@ def _build_single_h1_row(st: _H1BuildState, stamp: str) -> dict[str, Any] | None
             None,
             None,
             m,
-            st.session_volume.get(s_day, 0.0),
             u,
             n,
             v,
@@ -225,9 +186,6 @@ def build_intraday_window(
     native_rows: dict[str, Any] = b["rows"] if b else {}
     native_common = [a for a in common if a in native_rows]
     is_native, source_rows, m, gate, n, o, p = select_h1_source_mode(native_common, b, k)
-    session_days, q, g, h = _compute_h1_session_liquidity(
-        is_native, common, native_common, source_rows, near_rows, far_rows, gate
-    )
     i = daily_window["near_expiry"]
     expiry_date = date.fromisoformat(i)
     config = ASSETS[asset]
@@ -239,7 +197,6 @@ def build_intraday_window(
         source_rows=source_rows,
         near_rows=near_rows,
         far_rows=far_rows,
-        session_volume=q,
         gate=gate,
         terms=data["terms"][asset],
         config=config,
@@ -272,9 +229,6 @@ def build_intraday_window(
             i,
             a,
             len(a),
-            g if is_native else None,
-            g,
-            round(max(float(r["margin"]) for r in a), 2),
             "1h",
             "native_h1_spread" if is_native else "synthetic_leg_proxy",
             "Нативные часовые свечи календарного спреда"
@@ -288,9 +242,7 @@ def build_intraday_window(
             "контр./сессию",
             o,
             p,
-            h,
-            h,
-            len(session_days),
+            len({row["session_date"] for row in a}),
             j,
         ),
     )

@@ -56,14 +56,12 @@ from .study import (
     offline_loader,
     positive_spread_volume_rows,
     spread_id,
-    stress_ok,
 )
 from .study import run_calendar_study as _run_calendar_study
 
 # Legacy spellings the root backward-compatibility shim still re-exports; that shim is deleted by
 # the cross-package issue, so this is the only surviving private alias pair.
 _positive_spread_volume_rows = positive_spread_volume_rows
-_stress_ok = stress_ok
 
 
 def run_calendar_study(
@@ -371,7 +369,6 @@ __all__ = [
     "ZSCORE_OPTIONS",
     "CalendarData",
     "_positive_spread_volume_rows",
-    "_stress_ok",
     "account_trades",
     "build_windows",
     "cached_till_date",
@@ -382,5 +379,4 @@ __all__ = [
     "read_benchmark",
     "run_calendar_study",
     "spread_id",
-    "stress_ok",
 ]

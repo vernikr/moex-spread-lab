@@ -27,7 +27,7 @@ from moex_spread_lab.core.w0 import sha256_bytes as sha256_raw_bytes
 from moex_spread_lab.data.lake.io import atomic_write_json, writer_lock
 from moex_spread_lab.strategies.mart_sources import active_mart
 
-WINDOWS_CATALOG_SCHEMA = "msl.windows-catalog.v4"
+WINDOWS_CATALOG_SCHEMA = "msl.windows-catalog.v5"
 WINDOWS_CATALOG_REL = Path("data/analytics/windows-catalog.json")
 WINDOWS_CATALOG_LOCK_REL = Path("data/analytics/.windows-catalog.lock")
 MATERIALIZED_TIMEFRAMES = ("1d", "1h")

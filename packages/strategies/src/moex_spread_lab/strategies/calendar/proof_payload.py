@@ -66,7 +66,6 @@ def _base_proof_envelope(
         "near_expiry": window["near_expiry"],
         "near": window["near"],
         "far": window["far"],
-        "max_pair_margin_rub": window["max_pair_margin_rub"],
         "timeframe": window.get("timeframe", "1d"),
         "price_source": window.get("price_source", "native_daily_spread"),
         "observations": len(window["rows"]),
@@ -240,7 +239,6 @@ def build_proof_payload(
     ledger, summary = _accumulate_trades(ctx, trades, compact=False)
     payload["window"].update(
         {
-            "min_spread_volume": window.get("min_spread_volume"),
             "min_daily_volume_rule": window.get("liquidity_gate", MIN_DAILY_VOLUME),
             "excluded_volume_observations": sum(
                 not r.get("volume_eligible", (r.get("min_volume") or 0) > 0) for r in rows

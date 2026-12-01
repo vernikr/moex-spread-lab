@@ -4,6 +4,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 from typing import ClassVar
+from unittest.mock import patch
 
 from moex_spread_lab.accounting.costs import side_cost, tariff_profile
 from moex_spread_lab.core.contracts import WindowSnapshot
@@ -16,7 +17,6 @@ from moex_spread_lab.strategies.calendar.calendar_spreads import (
     build_windows,
     contract_chain,
     positive_spread_volume_rows,
-    stress_ok,
 )
 from moex_spread_lab.strategies.calendar.data_cache import slice_window_through
 from moex_spread_lab.strategies.calendar.intents import calendar_intent_trades
@@ -70,20 +70,23 @@ class CalendarSpreadTests(unittest.TestCase):
         self.assertEqual(first["spread"], 1000.0)
         self.assertEqual(first["open_spread"], 1010.0)
         self.assertAlmostEqual(first["margin"], 0.10 * max(30000, 31000))
-        self.assertEqual(window["min_spread_volume"], 500)
+        self.assertNotIn("min_spread_volume", window)
+        self.assertNotIn("max_pair_margin_rub", window)
         self.assertTrue(first["dividend_in_window"])
 
-    def test_one_thin_day_makes_the_window_ineligible_for_trading(self):
+    def test_one_thin_day_retains_window_without_a_preliminary_verdict(self):
         thin = _days(date(2022, 12, 12), date(2023, 3, 16))[10]
         window = build_windows(_histories(thin_day=thin), "SR", TERMS, RUONIA)[0]
-        self.assertEqual(window["min_spread_volume"], 5)
+        self.assertNotIn("min_spread_volume", window)
+        self.assertEqual(next(r for r in window["rows"] if r["date"] == thin)["min_volume"], 5)
 
     def test_zero_volume_is_retained_for_journal_but_excluded_from_analysis_and_gate(self):
         day = _days(date(2022, 12, 12), date(2023, 3, 16))[10]
         histories = _histories()
         histories["SRH3SRM3"][day]["VOLUME"] = 0
         window = build_windows(histories, "SR", TERMS, RUONIA)[0]
-        self.assertEqual(window["min_spread_volume"], 500)
+        self.assertNotIn("min_spread_volume", window)
+        self.assertNotIn("max_pair_margin_rub", window)
         row = next(r for r in window["rows"] if r["date"] == day)
         self.assertEqual(row["min_volume"], 0)
         eligible = positive_spread_volume_rows(window["rows"])
@@ -99,11 +102,6 @@ class CalendarSpreadTests(unittest.TestCase):
         self.assertEqual(separate["slippage"], 4.0)
         self.assertEqual(native["slippage"], 2.0)
         self.assertEqual(separate["exchange_clearing"], native["exchange_clearing"])
-
-    def test_capital_screen_uses_stress_multiples_and_buffers(self):
-        self.assertTrue(stress_ok(6000))
-        self.assertFalse(stress_ok(10500))
-        self.assertFalse(stress_ok(4000, quantity=3))
 
 
 def _proof_row(day: str, near: float, far: float, volume: int = 500) -> dict:
@@ -435,8 +433,6 @@ class ProofPayloadTests(unittest.TestCase):
             "timeframe": "1h",
             "liquidity_gate": 100,
             "has_native_spread_volume": True,
-            "tradable_every_session": False,
-            "tradable_every_day": False,
             "rows": [
                 {
                     "date": "2026-02-02T10:00:00",
@@ -465,8 +461,11 @@ class ProofPayloadTests(unittest.TestCase):
             ],
         }
         sliced = slice_window_through(unk_win, "2026-02-02T23:59:59")
-        self.assertFalse(sliced["tradable_every_session"])
-        self.assertFalse(sliced["tradable_every_day"])
+        self.assertNotIn("tradable_every_session", sliced)
+        self.assertNotIn("tradable_every_day", sliced)
+        self.assertEqual(len(sliced["rows"]), 2)
+        self.assertIsNone(sliced["rows"][1]["spread_volume"])
+        self.assertEqual(sliced["rows"][1]["liquidity_cumulative"], 150)
 
     def test_evaluate_variants_propagates_quantity_to_reference_flat_round_trip(self):
         rows = [
@@ -572,32 +571,33 @@ class ProofPayloadTests(unittest.TestCase):
             if v["strategy"] == "zscore_mean_reversion":
                 self.assertEqual(v["trades"], 0)
 
-        # Adding a skipped illiquid window 2 years later must not dilute annualization of the liquid window.
+        # Every complete window participates regardless of its observed volume magnitude.
         active_win = {**windows[0]}
-        active_win["rows"] = [
-            {
-                **r,
-                "spread": 100.0 if idx < 25 else 500.0,
-                "open_spread": 100.0 if idx < 25 else 500.0,
-            }
-            for idx, r in enumerate(active_win["rows"])
-        ]
-        illiquid_win = {
+        thin_win = {
             **active_win,
             "pair": "SRH5/SRM5",
             "spread_instrument": "SRH5SRM5",
-            "first_date": "2024-12-20",
-            "last_date": "2025-03-14",
-            "near_expiry": "2025-03-20",
-            "min_spread_volume": 5.0,
+            "rows": [{**r, "min_volume": 5.0} for r in active_win["rows"]],
         }
-        res_one = _evaluate_asset_study("SR", [active_win], bm, tariff_profile(1.0))
-        res_with_skipped = _evaluate_asset_study(
-            "SR", [active_win, illiquid_win], bm, tariff_profile(1.0)
+        with patch(
+            "moex_spread_lab.strategies.calendar.study.evaluate_variants", return_value=[]
+        ) as evaluate:
+            result = _evaluate_asset_study("SR", [active_win, thin_win], bm, tariff_profile(1.0))
+        self.assertEqual(set(evaluate.call_args.args[0]), {active_win["pair"], thin_win["pair"]})
+        self.assertEqual(
+            len(evaluate.call_args.args[0][thin_win["pair"]]),
+            len(positive_spread_volume_rows(thin_win["rows"])),
         )
-        one_pp = [v["excess_pp_per_year_on_allocation"] for v in res_one["variants"]]
-        skipped_pp = [v["excess_pp_per_year_on_allocation"] for v in res_with_skipped["variants"]]
-        self.assertEqual(one_pp, skipped_pp)
+        self.assertEqual(len(result["windows"]), 2)
+        for window in result["windows"]:
+            self.assertFalse(
+                {
+                    "min_spread_volume",
+                    "max_pair_margin_rub",
+                    "tradable_every_day",
+                    "passes_capital_screen",
+                }.intersection(window)
+            )
 
     def test_execute_calendar_proof_honors_threshold_pp_and_rejects_bad_params(self):
         days = [f"2026-01-{day:02d}" for day in range(1, 28)]

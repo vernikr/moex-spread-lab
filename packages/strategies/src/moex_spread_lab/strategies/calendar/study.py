@@ -7,7 +7,7 @@ from typing import Any
 
 from moex_spread_lab.accounting.costs import tariff_profile
 from moex_spread_lab.core.margin import pair_margin
-from moex_spread_lab.core.settings import DEFAULT_INITIAL_CAPITAL_RUB, MIN_DAILY_VOLUME
+from moex_spread_lab.core.settings import DEFAULT_INITIAL_CAPITAL_RUB
 
 from ..calendar_eval import evaluate_variants, read_benchmark, row_dict
 from ..calendar_ruonia.engine import implied_ruonia_deviation_pp, window_dividend_rub
@@ -32,7 +32,6 @@ from .contracts import (
     positive_spread_volume_rows,
     ruonia,
     spread_id,
-    stress_ok,
     terms,
     zscore_options,
 )
@@ -40,8 +39,8 @@ from .h1_candles import asof_before
 from .loaders import cached_till_date, fetch_inputs, offline_loader
 
 _DAILY_ROW_KEYS = "date spread open_spread near_close far_close dev_pp days_to_near_expiry dividend_in_window margin min_volume mult near_price far_price near_open_price far_open_price spread_price spread_open_price spread_last_trade spread_trades near_volume far_volume has_open_quote"
-_WINDOW_KEYS = "pair spread_instrument near far first_date last_date near_expiry rows min_spread_volume max_pair_margin_rub"
-_STUDY_WINDOW_KEYS = "pair spread_instrument from to observations min_spread_volume tradable_every_day max_pair_margin_rub passes_capital_screen"
+_WINDOW_KEYS = "pair spread_instrument near far first_date last_date near_expiry rows"
+_STUDY_WINDOW_KEYS = "pair spread_instrument from to observations"
 _SPAN_KEYS = "from to years"
 _ASSET_KEYS = "status name tariff_group span windows variants"
 _REPORT_KEYS = "schema_version release_state pricing execution volume_rule margin fx dividends benchmark assets"
@@ -145,7 +144,6 @@ def build_windows(
             )
             for d in g
         ]
-        u = min((float(a["min_volume"]) for a in positive_spread_volume_rows(j)), default=0.0)
         windows.append(
             row_dict(
                 _WINDOW_KEYS,
@@ -158,8 +156,6 @@ def build_windows(
                     g[-1],
                     d,
                     j,
-                    u,
-                    round(max(float(a["margin"]) for a in j), 2),
                 ),
             )
         )
@@ -173,16 +169,6 @@ def span_years(windows: list[dict[str, Any]]) -> float:
     ).days / 365
 
 
-def _evaluated_span_years(windows: list[dict[str, Any]], liquid: list[dict[str, Any]]) -> float:
-    if not liquid or len(liquid) == len(windows):
-        return span_years(windows)
-    days = sum(
-        (date.fromisoformat(a["near_expiry"]) - date.fromisoformat(a["first_date"])).days
-        for a in liquid
-    )
-    return max(days, 1) / 365
-
-
 def _evaluate_asset_study(
     asset: str,
     windows: list[dict[str, Any]],
@@ -192,10 +178,8 @@ def _evaluate_asset_study(
 ) -> dict[str, Any]:
     if not windows:
         return {"status": "no_complete_windows"}
-    liquid = [a for a in windows if a["min_spread_volume"] >= MIN_DAILY_VOLUME]
-    c = {a["pair"]: positive_spread_volume_rows(a["rows"]) for a in liquid}
+    c = {a["pair"]: positive_spread_volume_rows(a["rows"]) for a in windows}
     d = span_years(windows)
-    eval_years = _evaluated_span_years(windows, liquid)
     e = (
         evaluate_variants(
             c,
@@ -207,7 +191,7 @@ def _evaluate_asset_study(
             close_at_end=True,
             zscore_options=zscore_options(asset),
             terms=asset_terms,
-            window_rows={a["pair"]: a["rows"] for a in liquid},
+            window_rows={a["pair"]: a["rows"] for a in windows},
         )
         if c
         else []
@@ -223,10 +207,7 @@ def _evaluate_asset_study(
                 "windows_with_trades": len(by_window),
                 "windows_net_positive": sum(a > 0 for a in by_window.values()),
                 "excess_pp_per_year_on_allocation": round(
-                    b["excess_over_lqdt_on_margin_rub"]
-                    / DEFAULT_INITIAL_CAPITAL_RUB
-                    / eval_years
-                    * 100,
+                    b["excess_over_lqdt_on_margin_rub"] / DEFAULT_INITIAL_CAPITAL_RUB / d * 100,
                     3,
                 ),
             }
@@ -249,10 +230,6 @@ def _evaluate_asset_study(
                         a["first_date"],
                         a["last_date"],
                         len(a["rows"]),
-                        a["min_spread_volume"],
-                        a["min_spread_volume"] >= MIN_DAILY_VOLUME,
-                        a["max_pair_margin_rub"],
-                        stress_ok(a["max_pair_margin_rub"]),
                     ),
                 )
                 for a in windows
@@ -291,11 +268,11 @@ def run_calendar_study(
     return row_dict(
         _REPORT_KEYS,
         (
-            "calendar-spread-study.v2",
+            "calendar-spread-study.v3",
             "exploratory_inconclusive",
             "spread = far leg settlement minus near leg settlement (identical to the exchange spread settlement where published); opens are leg opens",
             "native spread order: tariff on both legs, slippage once per side; next_open is the primary fill",
-            f"every day of the front window needs at least {MIN_DAILY_VOLUME} contracts in the spread instrument",
+            "no whole-window volume pre-screen; positive-volume observations feed strategy analysis and per-session execution rules remain separate",
             "current margin-to-notional ratio of the live contract applied to historical settlements (fallback, A-05)",
             "USD- and CNY-quoted point values are rescaled by the front Si or CR settlement relative to today (approximation)",
             "SBER ex-dates from a third-party seed database, unverified; none for other stocks (convergence runs only for SR and GZ)",
@@ -331,7 +308,6 @@ __all__ = [
     "run_calendar_study",
     "ruonia",
     "spread_id",
-    "stress_ok",
     "terms",
     "zscore_options",
 ]

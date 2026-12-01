@@ -36,16 +36,12 @@ def build_h1_catalog(
                         "price_source_label": window["price_source_label"],
                         "native_fallback_reason": window["native_fallback_reason"],
                         "has_native_spread_volume": window["has_native_spread_volume"],
-                        "min_spread_volume": window["min_spread_volume"],
-                        "min_liquidity_volume": window["min_liquidity_volume"],
                         "liquidity_source": window["liquidity_source"],
                         "liquidity_gate": window["liquidity_gate"],
                         "liquidity_gate_unit": window["liquidity_gate_unit"],
                         "liquidity_volume_label": window["liquidity_volume_label"],
                         "liquidity_rule": window["liquidity_rule"],
                         "min_daily_volume_rule": window["liquidity_gate"],
-                        "tradable_every_day": window["tradable_every_day"],
-                        "tradable_every_session": window["tradable_every_session"],
                         "session_count": window["session_count"],
                     }
                     for window in windows
@@ -81,8 +77,6 @@ def build_1d_catalog(data: dict[str, Any]) -> dict[str, Any]:
                     "from": w["first_date"],
                     "to": w["last_date"],
                     "observations": len(w["rows"]),
-                    "min_spread_volume": w["min_spread_volume"],
-                    "tradable_every_day": w["min_spread_volume"] >= MIN_DAILY_VOLUME,
                 }
                 for w in windows
             ],
@@ -112,9 +106,6 @@ def enrich_proof_window_and_notes(
             ),
             "has_native_spread_volume": window.get("has_native_spread_volume", True),
             "observations": len(window["rows"]),
-            "min_liquidity_volume": window.get(
-                "min_liquidity_volume", window.get("min_spread_volume")
-            ),
             "liquidity_source": window.get("liquidity_source", "native_daily_spread_volume"),
             "liquidity_gate": window.get("liquidity_gate", MIN_DAILY_VOLUME),
             "liquidity_gate_unit": window.get("liquidity_gate_unit", "контр./день"),
@@ -125,7 +116,6 @@ def enrich_proof_window_and_notes(
                 "liquidity_rule",
                 f"Нативный spread-volume не менее {MIN_DAILY_VOLUME} контрактов в день.",
             ),
-            "min_spread_volume": window.get("min_spread_volume"),
             "native_fallback_reason": window.get("native_fallback_reason"),
             "session_count": window.get("session_count"),
         }

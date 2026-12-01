@@ -201,7 +201,7 @@ def assert_zero_volume_day_isolated(
             for side in ("entry", "exit")
         )
     )
-    testcase.assertEqual(proof["window"]["min_spread_volume"], 400)
+    testcase.assertNotIn("min_spread_volume", proof["window"])
 
 
 def assert_ledger_reconciliation(
@@ -228,7 +228,7 @@ def assert_h1_proxy_window(testcase: unittest.TestCase, proof: dict[str, Any]) -
     testcase.assertFalse(window["has_native_spread_volume"])
     testcase.assertEqual(window["liquidity_source"], "matched_near_far_session_volume")
     testcase.assertEqual(window["liquidity_gate_unit"], "контр./сессию")
-    testcase.assertEqual(window["min_liquidity_volume"], 240)
+    testcase.assertNotIn("min_liquidity_volume", window)
     testcase.assertNotIn("tradable_every_session", window)
     testcase.assertEqual(len(proof["series"]), 36)
     testcase.assertEqual(len({row["timestamp"] for row in proof["series"]}), 36)
@@ -279,7 +279,7 @@ class CalendarProofTests(unittest.TestCase):
         asset = next(a for a in catalog["assets"] if a["asset"] == "SR")
         window = asset["windows"][0]
         self.assertEqual(window["pair"], "SRH3/SRM3")
-        self.assertTrue(window["tradable_every_day"])
+        self.assertNotIn("tradable_every_day", window)
         self.assertNotIn("passes_capital_screen", window)
 
     def test_series_and_fills_spread_is_relative_to_far_price(self):
@@ -337,8 +337,9 @@ class CalendarProofTests(unittest.TestCase):
         self.assertTrue(window["native_spread_order"])
         self.assertEqual(window["liquidity_source"], "native_spread_session_volume")
         self.assertEqual(window["liquidity_gate"], 100)
-        self.assertEqual(window["min_liquidity_volume"], 60)
-        self.assertFalse(window["tradable_every_session"])
+        self.assertNotIn("min_liquidity_volume", window)
+        self.assertNotIn("tradable_every_session", window)
+        self.assertTrue(all(not r["signal_eligible"] for r in window["rows"]))
         self.assertEqual(window["rows"][0]["spread_volume"], 5)
         self.assertNotEqual(window["rows"][0]["spread_price"], 1000.0)
 

@@ -64,7 +64,7 @@ def test_windows_catalog_materializes_capital_invariant_schema_and_projects_fast
 
         cal_1h_win = artifact["timeframes"]["1h"]["calendar"]["assets"][0]["windows"][0]
         assert "max_pair_margin_rub" not in cal_1h_win
-        assert "min_liquidity_volume" in cal_1h_win
+        assert "min_liquidity_volume" not in cal_1h_win
         assert "passes_capital_screen" not in cal_1h_win
 
         pair_1d_entry = next(
@@ -271,5 +271,33 @@ def test_cold_checkout_without_mart_or_inputs_fails_closed_offline(
         assert "error" in cat
         assert "dataset_epoch" not in cat
         assert all(p["status"] == "intake_required" for p in cat["pair_screen"]["pairs"])
+    finally:
+        svc.close()
+
+
+def test_previous_screening_schema_is_not_reused(tmp_path: Path) -> None:
+    _setup_published_workspace(tmp_path)
+    svc = ProofService(tmp_path)
+    try:
+        svc.catalog(ResearchSettings(timeframe="1d"))
+        path = tmp_path / catalog_store.WINDOWS_CATALOG_REL
+        artifact = json.loads(path.read_text())
+        artifact["schema_version"] = "msl.windows-catalog.v4"
+        for asset in artifact["timeframes"]["1h"]["calendar"]["assets"]:
+            for window in asset["windows"]:
+                window.update(tradable_every_session=False, min_liquidity_volume=-1)
+        path.write_text(json.dumps(artifact))
+        result = svc.catalog(ResearchSettings(timeframe="1h"))
+        assert json.loads(path.read_text())["schema_version"] == "msl.windows-catalog.v5"
+        for asset in result["assets"]:
+            for window in asset["windows"]:
+                assert not {
+                    "tradable_every_session",
+                    "tradable_every_day",
+                    "min_liquidity_volume",
+                    "min_spread_volume",
+                    "max_pair_margin_rub",
+                    "passes_capital_screen",
+                }.intersection(window)
     finally:
         svc.close()

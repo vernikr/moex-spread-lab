@@ -48,6 +48,7 @@ def test_zero_turnover_does_not_remove_funding_sessions(funding_inputs, volume):
         {},
     )
     assert set(funding.carry_window(pair, 0).resolve().rates) == set(days)
+    assert len(requested) == 1
     assert all(secid == pair["near"] and columns == ("begin",) for secid, columns in requested)
 
 
@@ -85,8 +86,7 @@ def test_missing_far_settlement_is_not_hidden_by_zero_volume(funding_inputs):
             ]
         }
 
-    available, reasons = ProofFunding(inputs, history_fn=history).statuses(
-        pair, files[:1], files[1:]
-    )
+    funding = ProofFunding(inputs, history_fn=history)
+    available, reasons = funding.statuses(pair, files[:1], files[1:])
     assert not available["funding_only"]
     assert "funding_only" in reasons

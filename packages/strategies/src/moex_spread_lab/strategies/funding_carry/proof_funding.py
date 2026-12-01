@@ -64,6 +64,7 @@ class ProofFunding:
         self._history_fn = history_fn or _default_history_source
         self._sources: dict[tuple[Path, str, str, str], dict[str, Any]] = {}
         self._timelines: dict[tuple[Path, str, str, str], FundingTimeline] = {}
+        self._sessions: dict[tuple[Path, str, str, str], frozenset[str]] = {}
         self._market_dates: set[str] | None = None
 
     def source(self, pair_id: str, secid: str) -> dict[str, Any]:
@@ -74,13 +75,16 @@ class ProofFunding:
             self._sources[key] = self._history_fn(self.inputs, pair_id, secid)
         return self._sources[key]
 
-    def session_days(self, pair: Mapping[str, str]) -> set[str]:
+    def session_days(self, pair: Mapping[str, str]) -> frozenset[str]:
         pid, near = pair["pair_id"], pair["near"]
         start, end = HISTORY_WINDOWS[pid]
-        candles = self.inputs.bars(pid, near, columns=("begin",)).rows
-        days = {row["begin"][:10] for row in candles if isinstance(row.get("begin"), str)}
-        days.update(str(row["TRADEDATE"]) for row in self.source(pid, near)["rows"])
-        return {day for day in days if start <= day <= end}
+        key = (self.inputs.history_cache(pid), near, start, end)
+        if key not in self._sessions:
+            candles = self.inputs.bars(pid, near, columns=("begin",)).rows
+            days = {row["begin"][:10] for row in candles if isinstance(row.get("begin"), str)}
+            days.update(str(row["TRADEDATE"]) for row in self.source(pid, near)["rows"])
+            self._sessions[key] = frozenset(day for day in days if start <= day <= end)
+        return self._sessions[key]
 
     def timeline(self, pair: Mapping[str, str]) -> FundingTimeline:
         pid, near = pair["pair_id"], pair["near"]

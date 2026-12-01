@@ -258,3 +258,29 @@ def known_funding(rows):
         assert value is not None
         values.append(value)
     return values
+
+
+@pytest.mark.parametrize("leg", ["near_volume", "far_volume"])
+@pytest.mark.parametrize("z", [-2.0, 2.0])
+@pytest.mark.parametrize("turnover", [0, 1])
+def test_held_position_funding_ignores_turnover(leg, z, turnover):
+    series = funding_series(DATES)
+    for row in series["rows"]:
+        row.update(near_volume=10000, far_volume=10000)
+    options = {
+        "lookback": 2,
+        "entry_z": 1.5,
+        "exit_z": 0.5,
+        "quantity": 3,
+        "fill": "open",
+        "funding_swaprates": RATES,
+        "precomputed_z": [None, None, None, z, z],
+    }
+    baseline = run_mean_reversion_baseline(series, **options)
+    series["rows"][-1][leg] = turnover
+    candidate = run_mean_reversion_baseline(series, **options)
+    assert baseline["daily"][-1]["funding_rub"] != 0
+    assert [r["funding_rub"] for r in candidate["daily"]] == [
+        r["funding_rub"] for r in baseline["daily"]
+    ]
+    assert candidate["trades"][0]["funding_rub"] == baseline["trades"][0]["funding_rub"]

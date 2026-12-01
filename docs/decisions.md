@@ -92,7 +92,7 @@ Authoritative source boundaries:
 - [MOEX April 2026 guide](https://fs.moex.com/f/22748/faq-vechnye-fjuchersy-20082025.pdf), pp. 6 and 14: position size/direction at clearing, zero funding, and funding × lot in VM. A position closed before clearing does not pay/receive that event's funding.
 - [MOEX unified-session notice](https://www.moex.com/ru/derivatives/unified-trading-session): from **2026-03-23**, mark-to-market clearing moves to 23:50–00:30 with settlement on T+1. Current wall-clock times must not be projected onto earlier history. Daily replay is a session-level research model, not an audited intraday clearing/T+1 cash-settlement adapter; applying a daily rate to every hourly bar remains rejected.
 
-Published historical SWAPRATE and effective contract units are inputs, not rates recomputed from today's formula or limits. Exceptional no-clearing dates require explicit evidence. Further contract/calendar and real-account settlement validation is tracked in #412; these references do not claim that every supported historical event has been audited.
+Published historical SWAPRATE and effective contract units are inputs, not rates recomputed from today's formula or limits. Exceptional no-clearing dates require explicit evidence; a working Saturday is not an additional weekend session. The [daily funding contract](research/funding-clearing.md) records source units, supported instrument groups, historical boundaries, session distinctions and model limits. Further effective-dated contract/calendar and real-account settlement validation is tracked in #412; these references do not claim that every supported historical event has been audited.
 
 ## Retire window pre-screening (#413)
 

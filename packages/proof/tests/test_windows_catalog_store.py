@@ -86,6 +86,13 @@ def test_windows_catalog_materializes_capital_invariant_schema_and_projects_fast
                 elapsed_ms = (time.perf_counter() - t0) * 1000.0
                 assert elapsed_ms < 25.0  # generous CI guard; warm projection is ~0.35 ms
                 assert len(builds) == 2
+                assert all(
+                    "passes_capital_screen" not in window
+                    for asset in projected["assets"]
+                    for window in asset["windows"]
+                )
+                if tf == "1d":
+                    assert projected["assets"] == cat_hi["assets"]
 
                 # Compare byte-for-byte with fresh uncached build + dataset_epoch.
                 expected = orig_build(svc, settings)
@@ -129,8 +136,13 @@ def test_catalog_hit_performs_zero_walks_or_legacy_reads(
         res_1h = second.catalog(ResearchSettings(timeframe="1h", initial_capital_rub=900_000.0))
         assert res_1d["dataset_epoch"] == mart_sha
         assert res_1h["dataset_epoch"] == mart_sha
-        assert res_1d["assets"][0]["windows"][0]["passes_capital_screen"] is False
-        assert res_1h["assets"][0]["windows"][0]["passes_capital_screen"] is True
+        for payload, capital in ((res_1d, 10_000.0), (res_1h, 900_000.0)):
+            assert payload["initial_capital_rub"] == capital
+            assert all(
+                "passes_capital_screen" not in window
+                for asset in payload["assets"]
+                for window in asset["windows"]
+            )
     finally:
         second.close()
 

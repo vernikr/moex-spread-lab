@@ -210,7 +210,7 @@ class CapitalReplayTests(ProofWorkspaceCase):
                 if w["pair"] == CAL["pair"]
             )
             self.assertNotIn("passes_capital_screen", pair)
-            self.assertEqual(native["passes_capital_screen"], not excluded)
+            self.assertNotIn("passes_capital_screen", native)
             live = checked_plateau(self.service, req)
             self.assertEqual(len(live.get("excluded", [])), excluded)
             self.assertEqual(live["initial_capital_rub"], initial)

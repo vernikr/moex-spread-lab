@@ -274,14 +274,14 @@ class CalendarProofTests(unittest.TestCase):
         self.root = temporary_workspace(self, build_calendar_root)
         self.data = CalendarData(self.root)
 
-    def test_catalog_lists_window_with_volume_and_capital_flags(self):
+    def test_catalog_lists_window_without_preliminary_capital_verdict(self):
         catalog = self.data.catalog()
         self.assertEqual(catalog["till"], TILL)
         asset = next(a for a in catalog["assets"] if a["asset"] == "SR")
         window = asset["windows"][0]
         self.assertEqual(window["pair"], "SRH3/SRM3")
         self.assertTrue(window["tradable_every_day"])
-        self.assertTrue(window["passes_capital_screen"])
+        self.assertNotIn("passes_capital_screen", window)
 
     def test_series_and_fills_spread_is_relative_to_far_price(self):
         proof = self.data.proof(_zscore_request())

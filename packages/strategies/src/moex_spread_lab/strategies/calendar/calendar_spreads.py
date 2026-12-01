@@ -303,9 +303,7 @@ class CalendarData:
             self._h1_windows_sig[fkey] = (True,)
         return wins
 
-    def catalog(
-        self, *, initial_capital: float = DEFAULT_INITIAL_CAPITAL_RUB, timeframe: str = "1d"
-    ) -> dict[str, Any]:
+    def catalog(self, *, timeframe: str = "1d") -> dict[str, Any]:
         if timeframe == "1h":
             loaded = self._load()
             by_asset = {
@@ -313,12 +311,10 @@ class CalendarData:
                 for a in ASSETS
             }
             all_wins = [w for wins in by_asset.values() for w in wins]
-            return build_h1_catalog(
-                by_asset, resolve_intraday_till(self.root, all_wins), initial_capital
-            )
+            return build_h1_catalog(by_asset, resolve_intraday_till(self.root, all_wins))
         if timeframe != "1d":
             raise W0Error("unsupported calendar timeframe")
-        return build_1d_catalog(self._load(), initial_capital)
+        return build_1d_catalog(self._load())
 
     def window(self, asset: str, pair: str, timeframe: str = "1d") -> dict[str, Any]:
         if timeframe == "1h":

@@ -6,13 +6,12 @@ from typing import Any
 
 from moex_spread_lab.core.settings import MIN_DAILY_VOLUME
 
-from .contracts import ASSETS, FILL_LABELS, STRATEGIES, stress_ok
+from .contracts import ASSETS, FILL_LABELS, STRATEGIES
 
 
 def build_h1_catalog(
     intraday_windows_by_asset: dict[str, list[dict[str, Any]]],
     till: str | None,
-    initial_capital: float,
 ) -> dict[str, Any]:
     assets: list[dict[str, Any]] = []
     for asset in ASSETS:
@@ -49,9 +48,6 @@ def build_h1_catalog(
                         "tradable_every_session": window["tradable_every_session"],
                         "session_count": window["session_count"],
                         "max_pair_margin_rub": window["max_pair_margin_rub"],
-                        "passes_capital_screen": stress_ok(
-                            window["max_pair_margin_rub"], initial_capital=initial_capital
-                        ),
                     }
                     for window in windows
                 ],
@@ -72,7 +68,7 @@ def build_h1_catalog(
     }
 
 
-def build_1d_catalog(data: dict[str, Any], initial_capital: float) -> dict[str, Any]:
+def build_1d_catalog(data: dict[str, Any]) -> dict[str, Any]:
     assets = [
         {
             "asset": asset,
@@ -89,9 +85,6 @@ def build_1d_catalog(data: dict[str, Any], initial_capital: float) -> dict[str, 
                     "min_spread_volume": w["min_spread_volume"],
                     "tradable_every_day": w["min_spread_volume"] >= MIN_DAILY_VOLUME,
                     "max_pair_margin_rub": w["max_pair_margin_rub"],
-                    "passes_capital_screen": stress_ok(
-                        w["max_pair_margin_rub"], initial_capital=initial_capital
-                    ),
                 }
                 for w in windows
             ],

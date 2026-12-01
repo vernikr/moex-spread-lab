@@ -25,10 +25,9 @@ from moex_spread_lab.core.universe import CALENDAR_UNIVERSE, PAIR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error, canonical_bytes
 from moex_spread_lab.core.w0 import sha256_bytes as sha256_raw_bytes
 from moex_spread_lab.data.lake.io import atomic_write_json, writer_lock
-from moex_spread_lab.strategies.calendar.contracts import stress_ok
 from moex_spread_lab.strategies.mart_sources import active_mart
 
-WINDOWS_CATALOG_SCHEMA = "msl.windows-catalog.v2"
+WINDOWS_CATALOG_SCHEMA = "msl.windows-catalog.v3"
 WINDOWS_CATALOG_REL = Path("data/analytics/windows-catalog.json")
 WINDOWS_CATALOG_LOCK_REL = Path("data/analytics/.windows-catalog.lock")
 MATERIALIZED_TIMEFRAMES = ("1d", "1h")
@@ -138,9 +137,7 @@ def build_catalog(service: CatalogService, settings: ResearchSettings) -> dict[s
             raise W0Error(
                 f"{spec.label}: календарный proof не поддерживается на выбранном интервале."
             )
-        calendar = service.calendar_data.catalog(
-            initial_capital=settings.initial_capital_rub, timeframe=settings.timeframe
-        )
+        calendar = service.calendar_data.catalog(timeframe=settings.timeframe)
     except (W0Error, OSError) as exc:
         calendar = {
             "till": None,
@@ -167,34 +164,11 @@ def build_catalog(service: CatalogService, settings: ResearchSettings) -> dict[s
     }
 
 
-def _strip_capital_fields(built: dict[str, Any]) -> dict[str, Any]:
+def _base_catalog_parts(built: dict[str, Any]) -> dict[str, Any]:
     calendar_base = {k: deepcopy(v) for k, v in built.items() if k not in _TOP_OVERRIDE_KEYS}
-    for asset_block in calendar_base.get("assets", []):
-        for win in asset_block.get("windows", []):
-            win.pop("passes_capital_screen", None)
     pair_base = deepcopy(built["pair_screen"])
     pair_base.pop("proof_plugins", None)
     return {"calendar": calendar_base, "pair_screen": pair_base}
-
-
-def _project_calendar(cal_base: dict[str, Any], initial_capital: float) -> dict[str, Any]:
-    projected = {k: v for k, v in cal_base.items() if k != "assets"}
-    projected["assets"] = [
-        {
-            **asset_block,
-            "windows": [
-                {
-                    **win,
-                    "passes_capital_screen": stress_ok(
-                        win["max_pair_margin_rub"], initial_capital=initial_capital
-                    ),
-                }
-                for win in asset_block.get("windows", [])
-            ],
-        }
-        for asset_block in cal_base.get("assets", [])
-    ]
-    return projected
 
 
 def _project_pair_screen(pair_base: dict[str, Any], timeframe: str) -> dict[str, Any]:
@@ -206,7 +180,7 @@ def project_base_catalog(
 ) -> dict[str, Any]:
     """Project capital-invariant ``base_doc`` for ``settings`` in < 5 ms."""
     tf_entry = cast("dict[str, Any]", base_doc["timeframes"][settings.timeframe])
-    calendar = _project_calendar(tf_entry["calendar"], settings.initial_capital_rub)
+    calendar = tf_entry["calendar"]
     pair = _project_pair_screen(tf_entry["pair_screen"], settings.timeframe)
     payload = {
         **calendar,
@@ -281,7 +255,7 @@ def _materialize_base_catalog(
     build_fn: BuildCatalogFn,
 ) -> dict[str, Any]:
     tf_map = {
-        tf: _strip_capital_fields(
+        tf: _base_catalog_parts(
             build_fn(
                 service,
                 ResearchSettings(timeframe=tf, initial_capital_rub=DEFAULT_INITIAL_CAPITAL_RUB),

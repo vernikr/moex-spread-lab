@@ -25,8 +25,18 @@ export const el = (tag, clsName, text) => {
   return n;
 };
 
-export const fmt = (v, d = 0) =>
-  v == null ? '—' : Number(v).toLocaleString('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d });
+// Reuse locale formatters across ledger cells and chart labels. Constructing one
+// for every number dominates rendering long intraday histories in Chromium.
+const fixedFormatters = new Map();
+function fixedFormatter(d) {
+  if (!fixedFormatters.has(d)) {
+    fixedFormatters.set(d, new Intl.NumberFormat('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d }));
+  }
+  return fixedFormatters.get(d);
+}
+const percentFormatter = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: PCT_MAX_FRACTION_DIGITS });
+
+export const fmt = (v, d = 0) => v == null ? '—' : fixedFormatter(d).format(Number(v));
 
 export const rub = (v, d = 0) => (v == null ? '—' : `${v > 0 ? '+' : ''}${fmt(v, d)} ₽`);
 export const px = v =>
@@ -42,7 +52,7 @@ export const px = v =>
       );
 export const cls = v => (v > 0 ? 'pos' : v < 0 ? 'neg' : '');
 export const signed = v => (v == null ? '—' : `${v > 0 ? '+' : ''}${fmt(v, 2)}`);
-export const pct = v => Number(v).toLocaleString('ru-RU', { maximumFractionDigits: PCT_MAX_FRACTION_DIGITS }) + '%';
+export const pct = v => percentFormatter.format(Number(v)) + '%';
 export const pp = v => (v == null ? 'нет оценки' : `${signed(v)} п.п./год`);
 
 export const FILL_RU = {

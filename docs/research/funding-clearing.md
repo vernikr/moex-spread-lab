@@ -31,6 +31,14 @@ Lots come from validated contract inputs, not a second hardcoded production tabl
 
 Changes to funding-formula parameters are reflected in published historical SWAPRATE; this model does not recalculate that rate from today's K1/K2. Retrospective midpoint estimates are a separately disclosed research policy, not an exchange rate-determination rule or an observed strategy signal.
 
+## Temporary supported FX calculation scope (#423)
+
+`fx-funding-support.v1` supports CNYRUBF, USDRUBF and EURRUBF calculations only from **2022-12-05 inclusive**. Source query windows and raw history remain unchanged. An overlapping calculation window is explicitly clipped before any signal warm-up, position or basis/P&L accumulation; the effective window starts flat. Wholly excluded windows are `historical_fx_swap_unsupported`, not an instruction to redownload data or assume zero charges. Explicit unsupported calculation dates/prefix requests fail. Minimum observations, strategy warm-up and settlement checks still apply to the supported suffix.
+
+Catalog and result provenance distinguish original source/request coverage from effective calculation coverage and name the policy. Calculation-code digests invalidate persisted catalogs/results when this policy changes. Price-only warm-up outside the effective window is not used. Normalization and carry studies retain original hashes, not fabricated shortened query identities.
+
+Manual refresh retains the original candle requirements (including old prices) and exact history query identities for supported windows, reporting affected calculation ranges separately. Funding-history requirements used only by wholly unsupported pair windows are omitted from the plan; retained raw pages are not deleted. Shared queries needed by supported suffixes still retain their original full source ranges. Every published funding row inside supported scope must have a finite numerical rate; null/non-finite values block publication, whereas explicit zero passes. Pre-boundary nulls remain null and are retained only as source history, not as supported charge evidence. Cursor/receipt/identity verification and all-or-nothing activation are unchanged; no catch-all error-to-exclusion fallback is allowed. This temporary boundary does not solve unrelated interior candle gaps (#422), prove complete independent session calendars, or authorize TODTOM reconstruction. Removing it requires verified historical charges and effective contract/settlement rules.
+
 ## Sessions are not weekdays
 
 The [weekend-session launch notice](https://www.moex.com/n92862) and [SPECTRA documentation](https://ftp.moex.com/pub/ClientsAPI/Spectra/Docs/p2gate_ru.html) distinguish additional weekend sessions from independent cleared trading days: no separate funding/clearing is performed in the additional session, which belongs to the next trading day.

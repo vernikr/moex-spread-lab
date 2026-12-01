@@ -9,6 +9,11 @@ from typing import Any
 from urllib.request import urlopen
 
 from moex_spread_lab.core.constants import ISS_DELAY_S, ISS_SLOW_TIMEOUT_S
+from moex_spread_lab.core.history_support import (
+    require_supported_days,
+    support_metadata,
+    supported_day,
+)
 from moex_spread_lab.core.w0 import load_contracts
 from moex_spread_lab.data.iss.catalog import (
     HISTORY_FIELDS,
@@ -284,9 +289,14 @@ def build_carry_study(
         contracts_path, near, far
     )
     near_contract, far_contract = contracts[near], contracts[far]
-    common_dates = sorted((set(near_rows) & set(far_rows)) - set(no_clearing_dates))
+    original_dates = (set(near_rows) & set(far_rows)) - set(no_clearing_dates)
+    support = support_metadata(near, original_dates)
+    common_dates = sorted(d for d in original_dates if supported_day(near, d))
     if through is not None:
+        require_supported_days(near, [through])
         common_dates = [d for d in common_dates if d <= through]
+    if not common_dates:
+        require_supported_days(near, original_dates)
     if len(common_dates) < 2:
         raise CarryError("fewer than two common EOD settlement dates")
     near_mult = float(near_contract["tick_value"]) / float(near_contract["tick_size"])
@@ -353,6 +363,7 @@ def build_carry_study(
             "funding_regimes": list(regimes),
         },
         "provenance": {
+            **({"history_support": support} if support else {}),
             "near_history": near_provenance,
             "far_history": far_provenance,
             "contracts_sha256": contracts_hash,

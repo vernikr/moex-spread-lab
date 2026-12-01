@@ -7,6 +7,13 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Protocol, cast
 
+from moex_spread_lab.core.history_support import (
+    UNSUPPORTED_REASON,
+    support_metadata,
+    support_range,
+    supported_day,
+    unsupported_message,
+)
 from moex_spread_lab.core.timeframes import DEFAULT_TIMEFRAME, TimeframeSpec, get_timeframe
 from moex_spread_lab.core.w0 import W0Error, validate_contract_terms
 from moex_spread_lab.data import universe as _catalog
@@ -16,7 +23,7 @@ from moex_spread_lab.strategies.registry import builtin_pair_strategies
 
 from ..funding_carry.study import fetch_history
 from ..mart_sources import active_mart, mart_instruments
-from .inputs import ScreenerInputs, _make_proof_funding
+from .inputs import ProofFunding, ScreenerInputs, _make_proof_funding
 
 # Typed aliases of the core research registry: same objects, precise static types.
 HISTORY_WINDOWS: dict[str, tuple[str, str]] = _catalog.HISTORY_WINDOWS
@@ -99,7 +106,9 @@ def _pair_bar_stats(
         far_sum = inputs.summary(pair_id, far, timeframe, through=through)
     except (W0Error, DataLakeError):
         return None, None, 0
-    common_ts = near_sum["timestamps"] & far_sum["timestamps"]
+    common_ts = {
+        d for d in near_sum["timestamps"] & far_sum["timestamps"] if supported_day(near, d)
+    }
     history_from, history_to, obs = (
         (min(common_ts)[:10], max(common_ts)[:10], len(common_ts)) if common_ts else (None, None, 0)
     )
@@ -277,6 +286,11 @@ def _catalog_pair_entry(
     proof_available, reasons = _resolve_proof_availability(
         inputs, pair, spec, funding, (obs, through), (price_files, funding_files)
     )
+    expiry = instruments.get(far, {}).get("expiry")
+    if isinstance(expiry, str) and not supported_day(near, expiry):
+        proof_available.update(mean_reversion=False, funding_only=False)
+        reasons = {name: unsupported_message(near) for name in proof_available}
+    support = support_range(near, start, min(end, expiry) if isinstance(expiry, str) else end)
     absent_terms: InstrumentRow = {}
     status = "local_inputs_available" if any(proof_available.values()) else "intake_required"
     diagnostics = _build_data_diagnostics(
@@ -290,6 +304,7 @@ def _catalog_pair_entry(
     )
     entry: PairEntry = {
         "id": pair_id,
+        "history_support": support,
         "timeframe": timeframe,
         "near": near,
         "far": far,
@@ -304,6 +319,20 @@ def _catalog_pair_entry(
         "data_diagnostics": diagnostics,
         "status": status,
     }
+    if reasons and all(UNSUPPORTED_REASON in r for r in reasons.values()):
+        entry["status"] = "unsupported_history"
+        entry["data_diagnostics"] = {
+            "code": UNSUPPORTED_REASON,
+            "secid": near,
+            "timeframe": timeframe,
+            "action": "select_supported_window",
+        }
+    if support and spec.supports_funding_strategy and isinstance(funding, ProofFunding):
+        entry["effective_strategy_windows"] = {
+            name: support_metadata(near, funding.coverage_days(pair, name, apply_support=False))
+            for name in ("mean_reversion", "funding_only")
+            if proof_available.get(name)
+        }
     return entry
 
 

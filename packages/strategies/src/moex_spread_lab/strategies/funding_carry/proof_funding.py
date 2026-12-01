@@ -12,6 +12,11 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from moex_spread_lab.core.history_support import (
+    require_supported_days,
+    support_metadata,
+    supported_day,
+)
 from moex_spread_lab.core.settings import EvaluationSplit
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.data import universe as _catalog
@@ -86,7 +91,9 @@ class ProofFunding:
             self._sessions[key] = frozenset(day for day in days if start <= day <= end)
         return self._sessions[key]
 
-    def coverage_days(self, pair: Mapping[str, str], strategy: str) -> frozenset[str]:
+    def coverage_days(
+        self, pair: Mapping[str, str], strategy: str, *, apply_support: bool = True
+    ) -> frozenset[str]:
         """Potential pair span, not the perpetual's lifetime or positive-turnover dates.
 
         Candle strategies and settlement-based carry have different input spans.
@@ -104,7 +111,11 @@ class ProofFunding:
                 return frozenset()
             spans.append((min(days), max(days)))
         start, end = max(a for a, _ in spans), min(b for _, b in spans)
-        return frozenset(d for d in self.session_days(pair) if start <= d <= end)
+        return frozenset(
+            d
+            for d in self.session_days(pair)
+            if start <= d <= end and (not apply_support or supported_day(pair["near"], d))
+        )
 
     def timeline(self, pair: Mapping[str, str]) -> FundingTimeline:
         pid, near = pair["pair_id"], pair["near"]
@@ -166,7 +177,14 @@ class ProofFunding:
     ) -> None:
         cutoff = through[:10] if through is not None else None
         book = self.timeline(pair)
-        needed = book.require(self.coverage_days(pair, strategy), through=cutoff)
+        days = self.coverage_days(pair, strategy)
+        if cutoff is not None:
+            require_supported_days(pair["near"], [cutoff])
+        if not days:
+            require_supported_days(
+                pair["near"], self.coverage_days(pair, strategy, apply_support=False)
+            )
+        needed = book.require(days, through=cutoff)
         if not needed:
             raise W0Error("Нет расчётных дат в выбранном периоде.")
         if strategy == "funding_only":
@@ -226,13 +244,22 @@ class ProofFunding:
     def carry_window(self, pair: Mapping[str, str], share: float) -> FundingWindow:
         book = self.timeline(pair)
         coverage = self.coverage_days(pair, "funding_only")
+        if not coverage:
+            require_supported_days(
+                pair["near"], self.coverage_days(pair, "funding_only", apply_support=False)
+            )
         omitted = {d for d in coverage if d in book.marks and book.marks[d].kind == "no_clearing"}
+        metadata = support_metadata(
+            pair["near"],
+            self.coverage_days(pair, "funding_only", apply_support=False),
+        )
         return FundingWindow(
             book,
             coverage - omitted,
             share,
             omitted=omitted,
             settlement_days=self.settlement_days(pair),
+            support=metadata,
         )
 
 
@@ -247,7 +274,10 @@ class FundingWindow:
         *,
         omitted: Iterable[str] = (),
         settlement_days: Iterable[str] | None = None,
+        support: dict[str, Any] | None = None,
     ) -> None:
+        require_supported_days(book.secid, days := tuple(days))
+        self.support = support or {}
         self.settlement_days = None if settlement_days is None else frozenset(settlement_days)
         self.book = book
         self.days = tuple(sorted(days))
@@ -260,6 +290,8 @@ class FundingWindow:
         self.resolve = cache(self._resolve)
 
     def _resolve(self, through: str | None = None) -> FundingEvidence:
+        if through is not None:
+            require_supported_days(self.book.secid, [through])
         marks = self.book.require(self.days, through=through, training_end=self.training_end)
         if not marks:
             raise W0Error("Нет расчётных дат в выбранном периоде.")
@@ -268,6 +300,8 @@ class FundingWindow:
             if absent := sorted(required - self.settlement_days):
                 raise W0Error(f"Нет расчётной цены одной из ног за {absent[0]}.")
         detail = self.book.provenance(marks)
+        if self.support:
+            detail["history_support"] = self.support
         omitted = [d for d in self.omitted if through is None or d <= through]
         if omitted:
             detail = {

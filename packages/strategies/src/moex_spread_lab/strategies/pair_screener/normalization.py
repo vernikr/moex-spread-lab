@@ -10,6 +10,11 @@ from pathlib import Path
 from typing import Any
 
 from moex_spread_lab.core.derived_cache import HashedJSONCache
+from moex_spread_lab.core.history_support import (
+    require_supported_days,
+    support_metadata,
+    supported_day,
+)
 from moex_spread_lab.core.timeframes import get_timeframe, timeframe_for_interval
 from moex_spread_lab.core.w0 import W0Error, read_hashed_json
 from moex_spread_lab.data.lake import BarSeries
@@ -72,6 +77,18 @@ def _rows_by_ts(series: BarSeries) -> dict[str, dict[str, Any]]:
     }
     _NORMALIZED_BY_TS_CACHE.put(series.cache_key, mapped)
     return mapped
+
+
+def _supported_price_map(rows: dict[str, dict[str, Any]], near: str) -> dict[str, dict[str, Any]]:
+    """Both legs share the position-bearing near contract's support boundary."""
+    return {day: row for day, row in rows.items() if supported_day(near, day)}
+
+
+def _require_pair_rows(rows: list[dict[str, Any]], near: str, far: str, original: set[str]) -> None:
+    if not rows:
+        require_supported_days(near, original)
+    if len(rows) < 2:
+        raise ScreenError(f"fewer than two normalized common rows for {near}/{far}")
 
 
 def _resolve_benchmark_mark(
@@ -192,17 +209,18 @@ def _normalized_series(
     near_mult = float(near_c["tick_value"]) / float(near_c["tick_size"])
     far_mult = float(far_c["tick_value"]) / float(far_c["tick_size"])
     common_tick_rub = max(float(near_c["tick_value"]), float(far_c["tick_value"]), 1.0)
+    near_rows, far_rows = _rows_by_ts(near_series), _rows_by_ts(far_series)
+    support = support_metadata(near, set(near_rows) & set(far_rows))
     rows = _build_normalized_rows(
-        _rows_by_ts(near_series),
-        _rows_by_ts(far_series),
+        _supported_price_map(near_rows, near),
+        _supported_price_map(far_rows, near),
         benchmark,
         intraday=spec.intraday,
         prior_dates=prior_dates,
         multipliers=(near_mult, far_mult),
         common_tick_rub=common_tick_rub,
     )
-    if len(rows) < 2:
-        raise ScreenError(f"fewer than two normalized common rows for {near}/{far}")
+    _require_pair_rows(rows, near, far, set(near_rows) & set(far_rows))
     return {
         "schema_version": "analytical-series.v1",
         "near": near,
@@ -215,6 +233,7 @@ def _normalized_series(
         "rows": rows,
         "contracts": contracts,
         "provenance": {
+            **({"history_support": support} if support else {}),
             "near_candles_sha256": near_series.source_sha256,
             "far_candles_sha256": far_series.source_sha256,
             "benchmark_sha256": benchmark_hash,

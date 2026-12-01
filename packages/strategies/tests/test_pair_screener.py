@@ -199,8 +199,8 @@ def test_build_result_branches_preserve_deterministic_run_ids(tmp_path: Path) ->
         {"pair": "CNYRUBF/CRZ6", "strategy": "mean_reversion", "slippage_ticks": 1.0},
     )
     assert (
-        mr["run_id"] == "7a8a67724b90280f"
-    )  # re-recorded for #272 (effective_validation_percent in payload)
+        mr["run_id"] == "9673f70fd1be975a"
+    )  # re-recorded for #423 (explicit history-support policy in provenance)
     assert mr["metrics_scope"] == "full_history"
 
     mr_through = build_result(
@@ -226,7 +226,7 @@ def test_build_result_branches_preserve_deterministic_run_ids(tmp_path: Path) ->
         },
         validation_share=20.0,
     )
-    assert carry_cny["run_id"] == "6afd4666c3ee2448"  # re-recorded for #258: causal row carry fees
+    assert carry_cny["run_id"] == "aa2aa8c8a181ca22"  # #423: support policy provenance
     assert all("Non-CNY" not in note for note in carry_cny["notes"])
 
     carry_gld = build_result(

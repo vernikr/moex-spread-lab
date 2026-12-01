@@ -14,10 +14,9 @@ from typing import Any, cast
 from moex_spread_lab.core.constants import (
     MAX_GAP,
 )
+from moex_spread_lab.core.history_support import FX_PERPETUALS
+from moex_spread_lab.core.history_support import FX_SUPPORTED_FROM as FX_NEW_REGIME
 from moex_spread_lab.core.w0 import W0Error
-
-FX_PERPETUALS = frozenset({"CNYRUBF", "EURRUBF", "USDRUBF"})
-FX_NEW_REGIME = "2022-12-05"
 
 POLICY = "proof-funding.v1"
 DSVD_NOTICE = "https://www.moex.com/n92862"

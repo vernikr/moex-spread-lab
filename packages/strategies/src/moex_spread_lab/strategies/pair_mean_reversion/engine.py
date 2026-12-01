@@ -365,6 +365,9 @@ def _apply_row_funding(ctx: SimContext, state: _SimState, date_key: str, lot_siz
 
 def run_mean_reversion_baseline(series: dict[str, Any], **options: Any) -> dict[str, Any]:
     """Run the delayed z-score control."""
+    from moex_spread_lab.core.history_support import require_supported_days
+
+    require_supported_days(str(series.get("near", "")), (r["date"] for r in series.get("rows", [])))
     params = parse_baseline_params(options)
     ctx = build_sim_context(series, params)
     rows = series.get("rows", [])

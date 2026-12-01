@@ -4,6 +4,7 @@ let controller = null;
 let refreshBlocked = true;
 let statusRequest = 0;
 const REASONS = {
+  historical_fx_swap_unsupported: 'Временно поддерживается расчёт с 2022-12-05: ранние своп-пункты не подтверждены. Ценовая история сохраняется.',
   tls_error: 'Не удалось проверить сертификат MOEX. Проверьте системное хранилище доверенных сертификатов; проверка TLS не отключается.',
   retryable: 'MOEX временно недоступна или ограничила частоту запросов. Автоматические повторы исчерпаны. Можно повторить загрузку недостающих данных позже.',
   source_refused: 'MOEX отказала в доступе к данным.',
@@ -26,7 +27,7 @@ function renderReport(report) {
   const details = $('refresh-data-report');
   if (!list || !details) return;
   const failed = (report?.segments || []).filter(item => !item.obtained);
-  const excluded = [...(report?.excluded_nature || []), ...(report?.excluded_no_data || [])];
+  const excluded = [...(report?.excluded_nature || []), ...(report?.excluded_no_data || []), ...(report?.excluded_history_support || [])];
   const warnings = (report?.segments || []).filter(item => item.obtained && item.reason_code);
   const rows = [...failed, ...excluded, ...warnings];
   if (report?.reason_code) rows.unshift({ id: 'Применение', reason_code: report.reason_code });

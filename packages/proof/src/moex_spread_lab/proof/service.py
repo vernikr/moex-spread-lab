@@ -358,11 +358,28 @@ class ProofService:
         if book is None:
             return series, rows, None, {}
         p = cast(dict[str, Any], pair)
-        window = FundingWindow(book, (r["date"] for r in rows), validation_percent)
+        window = FundingWindow(
+            book,
+            (r["date"] for r in rows),
+            validation_percent,
+            support=series["provenance"].get("history_support"),
+        )
         hashes = cast(dict[str, Any], funding.source(p["pair_id"], p["near"])["source"])[
             "raw_response_sha256"
         ]
-        return series, rows, window, {"near_funding_history_sha256": hashes}
+        return (
+            series,
+            rows,
+            window,
+            {
+                "near_funding_history_sha256": hashes,
+                **(
+                    {"history_support": series["provenance"]["history_support"]}
+                    if "history_support" in series["provenance"]
+                    else {}
+                ),
+            },
+        )
 
     def _funding_inputs(
         self, inputs: Any, pair: Any, funding: Any, validation_percent: float

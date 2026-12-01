@@ -133,7 +133,12 @@ def _run_mean_reversion_branch(req: _BranchReq) -> StrategyRunOutcome:
     if book is not None and not req.spec.intraday:
         funding_source = req.funding.source(pair_id, near)
         requested_dates = [row["date"] for row in series["rows"]]
-        evidence = FundingWindow(book, requested_dates, req.share).resolve(req.through)
+        evidence = FundingWindow(
+            book,
+            requested_dates,
+            req.share,
+            support=cast(dict[str, Any], series["provenance"]).get("history_support"),
+        ).resolve(req.through)
         funding_swaprates = evidence.rates
     report = run_mean_reversion_baseline(
         series,

@@ -22,6 +22,7 @@ from moex_spread_lab.core.constants import (
     REFRESH_PCT_REQUIRED_READY,
     REFRESH_PCT_VALIDATING,
 )
+from moex_spread_lab.core.history_support import FX_SUPPORTED_FROM, support_range
 from moex_spread_lab.core.w0 import canonical_bytes, sha256_bytes
 from moex_spread_lab.data import universe as _universe
 
@@ -85,6 +86,15 @@ def read_last_refresh_report(root: Path) -> dict[str, Any] | None:
     return cast(dict[str, Any], raw) if isinstance(raw, dict) else None
 
 
+def _support_exclusion(
+    pair: dict[str, str], start: str | None, end: str | None
+) -> list[dict[str, Any]]:
+    support = support_range(pair["near"], start or "", end or "")
+    if support and start and start < FX_SUPPORTED_FROM:
+        return [{"id": pair["pair_id"], **support}]
+    return []
+
+
 def required_inputs(
     root: Path,
     *,
@@ -98,9 +108,11 @@ def required_inputs(
         "required": [],
         "excluded_nature": [],
         "excluded_no_data": [],
+        "excluded_history_support": [],
     }
     for pair in sorted(registry, key=lambda item: item["pair_id"]):
         start, end, expiry = pair_window(pair, instruments, as_of)
+        plan["excluded_history_support"].extend(_support_exclusion(pair, start, end))
         for tf in timeframes:
             seg = {
                 **pair,
@@ -288,6 +300,7 @@ def _run(
         "segments": reports,
         "excluded_nature": plan["excluded_nature"],
         "excluded_no_data": plan["excluded_no_data"],
+        "excluded_history_support": plan["excluded_history_support"],
         "total_required": total,
         "total_required_history": len(required_history(plan["required"]))
         if getattr(fetcher, "prepare_history", None) is not None
@@ -350,7 +363,13 @@ def _run(
             "status": "unchanged" if unchanged else "applied",
             "applied": applied,
             "unchanged": unchanged,
-            "message": message,
+            "message": message
+            + (
+                f". Валютные вечные фьючерсы: расчёт с {FX_SUPPORTED_FROM}; "
+                "ранние периоды исключены из расчёта, исходная история сохранена"
+                if plan["excluded_history_support"]
+                else ""
+            ),
             "manifest_sha256": digest,
         },
     )

@@ -17,6 +17,13 @@ from .timeline import DSVD_NOTICE, published_rates, read_supplement, supplement_
 
 def format_evidence_notes(provenance: dict[str, object]) -> list[str]:
     notes: list[str] = []
+    raw_support = provenance.get("history_support")
+    support = cast(dict[str, Any], raw_support) if isinstance(raw_support, dict) else {}
+    if support.get("excluded_dates"):
+        notes.append(
+            f"Временное ограничение истории: расчёт {support.get('secid')} с {support.get('effective_from')}; "
+            "ранние даты исключены из расчёта. Начальная позиция нулевая, прогрев только внутри поддерживаемого окна."
+        )
     if days := provenance.get("funding_estimated_dates"):
         assert isinstance(days, list)
         days = cast(list[str], days)

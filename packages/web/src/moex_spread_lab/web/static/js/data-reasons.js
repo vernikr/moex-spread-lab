@@ -1,6 +1,11 @@
 import { el } from './dom.js';
 
 export const REASON_DICTIONARY = {
+  historical_fx_swap_unsupported: {
+    short: 'исторический период не поддерживается',
+    heading: () => 'Нет подтверждённых исторических своп-пунктов',
+    body: () => 'Для валютных вечных фьючерсов временно поддерживается расчёт с 2022-12-05. Выберите более поздний период; повторная загрузка не снимает это ограничение.',
+  },
   no_local_file: {
     short: 'нужна загрузка данных',
     heading: diag => `Нет локальных данных для ${diag?.secid || 'инструмента'}`,
@@ -84,7 +89,7 @@ export function buildShortfallBanner(pair, { onSwitchToDaily, onHowToLoad } = {}
     btnDaily.addEventListener('click', () => onSwitchToDaily());
     actions.append(btnDaily);
   }
-  if (onHowToLoad) {
+  if (onHowToLoad && diag.code !== 'historical_fx_swap_unsupported') {
     const btnLoad = Object.assign(el('button', 'ghost', 'Как загрузить'), { type: 'button' });
     btnLoad.dataset.action = 'how-to-load';
     btnLoad.addEventListener('click', () => onHowToLoad(diag));

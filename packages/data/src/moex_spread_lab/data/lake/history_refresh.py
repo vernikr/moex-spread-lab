@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import math
 import shutil
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 from typing import Any, cast
 
+from moex_spread_lab.core.history_support import support_range, supported_day
 from moex_spread_lab.core.w0 import canonical_bytes, sha256_bytes
 from moex_spread_lab.data import universe
 from moex_spread_lab.data.iss.iss_http import (
@@ -40,6 +42,10 @@ def required_history(segments: list[dict[str, Any]]) -> list[dict[str, Any]]:
     queries: dict[tuple[str, str, str, str], dict[str, Any]] = {}
     for seg in segments:
         if seg["near"] not in universe.PERPETUAL_HISTORY_STARTS:
+            continue
+        # Raw prices may still be retained, but a wholly unsupported pair must
+        # not require an otherwise unused funding-history query for refresh.
+        if seg.get("window_till") and not supported_day(seg["near"], seg["window_till"]):
             continue
         first, last = universe.HISTORY_WINDOWS[seg["pair_id"]]
         folder = universe.pair_history_folder(seg["pair_id"])
@@ -85,6 +91,10 @@ def _validate_rows(result: dict[str, Any], query: dict[str, Any]) -> None:
             or (query["funding"] and "SWAPRATE" not in row)
         ):
             raise DataLakeError("invalid required history row")
+        if query["funding"] and supported_day(query["secid"], day):
+            rate = row.get("SWAPRATE")
+            if rate is None or isinstance(rate, bool) or not math.isfinite(float(rate)):
+                raise DataLakeError("missing or invalid required supported funding rate")
         previous = day
     if not result["rows"]:
         raise DataLakeError("empty required instrument history")
@@ -203,7 +213,8 @@ def prepare_history(
                     "rows": result["row_count"],
                     "pages": len(result["page_cache"]),
                     "page_cache": result["page_cache"],
-                    "validation_scope": "complete_source_response",
+                    "validation_scope": "complete_source_response_and_supported_funding",
+                    "history_support": support_range(query["secid"], query["from"], query["till"]),
                     "equivalent_source": view,
                     "published_zero_rows": sum(row.get("SWAPRATE") == 0 for row in result["rows"])
                     if query["funding"]

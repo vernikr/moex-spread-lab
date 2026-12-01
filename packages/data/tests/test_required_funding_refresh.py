@@ -128,14 +128,15 @@ def test_incomplete_empty_or_missing_funding_field_blocks_apply(tmp_path, option
     assert before == file_snapshot(tmp_path)
 
 
-def test_null_and_published_zero_are_not_conflated(tmp_path, options):
+def test_null_supported_rate_blocks_publication_but_published_zero_passes(tmp_path, options):
     report = _refresh(tmp_path, options, [], rate=None)
+    assert report["status"] == "failed"
+    assert not (tmp_path / "data/mart").exists()
+    report = _refresh(tmp_path, options, [], rate=0.0)
     assert report["applied"], report
-    near = next(r for r in _history_reports(report) if r["funding"])
-    assert near["missing_rate_rows"] == 1
     reader = MartReader(tmp_path)
     near_page = next(p for p in reader.history_pages() if PAIR["near"] in p["page"])
-    assert [r["SWAPRATE"] for r in reader.history_rows(near_page["page"])] == [None, 0.0]
+    assert [r["SWAPRATE"] for r in reader.history_rows(near_page["page"])] == [0.0, 0.0]
 
 
 def test_publication_failure_preserves_all_serving_files(tmp_path, options, monkeypatch):
@@ -300,3 +301,43 @@ def test_equivalent_calendar_query_is_published_as_a_view_not_fake_raw_page(
     assert hashes == ["a" * 64]
     assert all("SWAPRATE" not in r for r in rows)
     assert _refresh(tmp_path, options, [])["unchanged"]
+
+
+def test_old_fx_null_is_retained_but_modern_null_is_not_supported():
+    from moex_spread_lab.data.lake.history_refresh import _validate_rows
+
+    query = {"secid": "CNYRUBF", "from": "2022-12-02", "till": "2022-12-06", "funding": True}
+    rows = [
+        {"SECID": "CNYRUBF", "TRADEDATE": "2022-12-02", "SETTLEPRICE": 10, "SWAPRATE": None},
+        {"SECID": "CNYRUBF", "TRADEDATE": "2022-12-05", "SETTLEPRICE": 10, "SWAPRATE": 0},
+    ]
+    _validate_rows({"rows": rows}, query)
+    assert rows[0]["SWAPRATE"] is None
+    rows[1]["SWAPRATE"] = None
+    with pytest.raises(ValueError, match="supported funding"):
+        _validate_rows({"rows": rows}, query)
+
+
+def test_manual_plan_reports_support_exclusion_without_relabelling_source_windows(
+    tmp_path, monkeypatch
+):
+    from moex_spread_lab.data.lake import refresh_orchestrator
+
+    pair = {"pair_id": "CNYRUBF/CRU3", "near": "CNYRUBF", "far": "CRU3"}
+    monkeypatch.setattr(refresh_orchestrator, "load_contracts", lambda _: {})
+    monkeypatch.setattr(
+        refresh_orchestrator, "pair_window", lambda *a: ("2022-11-02", "2023-09-21", "2023-09-21")
+    )
+    plan = refresh_orchestrator.required_inputs(tmp_path, registry=(pair,), timeframes=("1d",))
+    assert plan["required"][0]["window_from"] == "2022-11-02"
+    exclusion = plan["excluded_history_support"][0]
+    assert exclusion["effective_from"] == "2022-12-05"
+    assert exclusion["reason_code"] == "historical_fx_swap_unsupported"
+    assert "excluded_dates" not in exclusion  # No invented session count from endpoints.
+
+
+def test_wholly_unsupported_pair_does_not_require_funding_history():
+    old = {**PAIR, "window_from": "2022-04-26", "window_till": "2022-09-15"}
+    assert required_history([old]) == []
+    crossing = {**old, "window_till": "2022-12-15"}
+    assert len(required_history([crossing])) == 2

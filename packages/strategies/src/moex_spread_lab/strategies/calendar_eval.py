@@ -29,7 +29,7 @@ from .base import (
     PRICE_FILLS,
     ZSCORE_CALENDAR_OPTIONS,
     calendar_price,
-    check_calendar_liquidity,
+    check_calendar_observations,
     validate_parameter_map,
 )
 from .calendar_ruonia.engine import convergence_trades
@@ -114,7 +114,6 @@ def calendar_parameters(
 
 def calendar_compatibility(
     window: WindowSnapshot,
-    settings: Any = None,
     *,
     precheck: Callable[[Any], CompatibilityVerdict | None] | None = None,
     series_usable: Callable[[list[dict[str, Any]]], bool] | None = None,
@@ -126,7 +125,7 @@ def calendar_compatibility(
         a = precheck(window)
         if a is not None:
             return a
-    a, b = check_calendar_liquidity(window, settings)
+    a, b = check_calendar_observations(window)
     if a is not None:
         return a
     if series_usable is not None and not series_usable(b):

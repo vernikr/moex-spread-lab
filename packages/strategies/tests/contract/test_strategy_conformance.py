@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, ClassVar
@@ -37,6 +38,7 @@ from moex_spread_lab.core.contracts import (
     StrategyPlugin,
     WindowSnapshot,
 )
+from moex_spread_lab.core.settings import ResearchSettings
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.strategies import discover_strategies
 from moex_spread_lab.strategies.conformance import assert_causal_conformance
@@ -373,3 +375,51 @@ def test_conformance_helper_rejects_nondeterministic_intents():
         assert_causal_conformance(
             _FixturePlugin(nondeterministic=True), window, rows, {}, cutoffs=(4,)
         )
+
+
+@pytest.mark.parametrize(
+    ("strategy_id", "timeframe"),
+    [
+        ("mean_reversion", "1d"),
+        ("mean_reversion", "1h"),
+        ("funding_only", "1d"),
+        ("zscore_mean_reversion", "1d"),
+        ("zscore_mean_reversion", "1h"),
+        ("convergence_to_ruonia", "1d"),
+        ("convergence_to_ruonia", "1h"),
+    ],
+)
+@pytest.mark.parametrize("share", [0, 25])
+def test_builtin_compatibility_has_no_window_volume_screen(tmp_path, strategy_id, timeframe, share):
+    plugin = discover_strategies().get(strategy_id)
+    snapshot, _ = builtin_fixture(strategy_id, tmp_path)
+    assert plugin.check_compatibility(snapshot).compatible
+    low_rows = [
+        {**row, "near_volume": 1, "far_volume": 1, "min_volume": 1} for row in snapshot.rows
+    ]
+    study = snapshot.carry_study
+    if study is not None:
+        study = {
+            **study,
+            "rows": [{**row, "near_volume": 1, "far_volume": 1} for row in study["rows"]],
+        }
+    low_volume = replace(
+        snapshot,
+        timeframe=timeframe,
+        rows=low_rows,
+        carry_study=study,
+        extra={**snapshot.extra, "tradable_every_session": False, "tradable_every_day": False},
+    )
+    for allow_volume in (False, True):
+        settings = ResearchSettings(
+            timeframe=timeframe,
+            validation_percent=share,
+            allow_failed_volume=allow_volume,
+            allow_failed_capital=False,
+            initial_capital_rub=0.01,
+        )
+        assert plugin.check_compatibility(low_volume, settings).compatible
+
+    missing_study = {**study, "rows": []} if study is not None else None
+    missing = replace(low_volume, rows=(), carry_study=missing_study)
+    assert not plugin.check_compatibility(missing, settings).compatible

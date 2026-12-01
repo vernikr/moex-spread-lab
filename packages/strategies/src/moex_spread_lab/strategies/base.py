@@ -17,7 +17,6 @@ from moex_spread_lab.core.contracts import (
     StrategyPlugin,
     WindowSnapshot,
 )
-from moex_spread_lab.core.settings import MIN_DAILY_VOLUME, ResearchSettings
 from moex_spread_lab.core.w0 import W0Error
 
 from .registry import (
@@ -148,10 +147,10 @@ def calendar_row_buffers(
     return _build_calendar_buffers(rows)
 
 
-def check_calendar_liquidity(
-    window: WindowSnapshot, settings: ResearchSettings | None
+def check_calendar_observations(
+    window: WindowSnapshot,
 ) -> tuple[CompatibilityVerdict | None, list[dict[str, Any]]]:
-    """Shared 1h/1d calendar window liquidity check for calendar plugins."""
+    """Require enough eligible observations, without a window-wide volume threshold."""
     hourly = window.timeframe == "1h"
     if hourly:
         eligible = [
@@ -163,14 +162,6 @@ def check_calendar_liquidity(
         too_few = "fewer than two positive-volume calendar-spread observations"
     if len(eligible) < 2:
         return CompatibilityVerdict(False, too_few), []
-    if settings is not None and not settings.allow_failed_volume:
-        failed_volume = (
-            not window.extra.get("tradable_every_session", True)
-            if hourly
-            else min(float(r["min_volume"]) for r in eligible) < MIN_DAILY_VOLUME
-        )
-        if failed_volume:
-            return CompatibilityVerdict(False, "Не пройдено правило ликвидности на обучении."), []
     return None, eligible
 
 
@@ -360,7 +351,7 @@ __all__ = [
     "calendar_proof_plugin_ids",
     "calendar_row_buffers",
     "carry_proof_plugin_ids",
-    "check_calendar_liquidity",
+    "check_calendar_observations",
     "daily_pair_proof_plugin_ids",
     "discover_strategies",
     "elapsed_calendar_days",

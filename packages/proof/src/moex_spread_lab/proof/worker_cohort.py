@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from moex_spread_lab.core.universe import CALENDAR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.strategies.calendar.calendar_spreads import CalendarData
 from moex_spread_lab.strategies.funding_carry.study import CarryStrategyError
@@ -76,12 +75,6 @@ def worker_init_cohort(
     results: list[tuple[int, str, _Obj]] = []
     for idx, target, native, checked in items:
         try:
-            if checked and target["universe"] == CALENDAR_UNIVERSE:
-                calendar.check_training_liquidity(
-                    target["asset"],
-                    target["pair"],
-                    settings,
-                )
             case = _prepare_worker_case(svc, native, settings, benchmark, calendar)
             reason = case.admission()
             if reason:

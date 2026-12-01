@@ -24,7 +24,6 @@ from .data_cache import (
     scan_cache_json_sigs,
     slice_window_through,
     stat_extras,
-    validate_training_liquidity,
 )
 from .h1_candles import read_h1_candles
 from .h1_windows import (
@@ -327,9 +326,6 @@ class CalendarData:
         if window is None:
             raise W0Error("Нет полного календарного окна с локальными данными этого таймфрейма.")
         return window
-
-    def check_training_liquidity(self, asset: str, pair: str, settings: Any) -> None:
-        validate_training_liquidity(self.window, asset, pair, settings)
 
     def proof(
         self,

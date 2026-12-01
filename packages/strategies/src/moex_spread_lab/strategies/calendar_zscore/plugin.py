@@ -46,7 +46,7 @@ def _validate(self: Any, raw: Any, context: Any = None) -> Any:
 
 def _check(self: Any, window: Any, settings: Any = None) -> Any:
     del self
-    return ce.calendar_compatibility(window, settings)
+    return ce.calendar_compatibility(window)
 
 
 def _evaluate(self: Any, window: Any, params: Any, fill: str) -> Any:

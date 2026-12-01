@@ -43,7 +43,6 @@ def _check(self: Any, window: Any, settings: Any = None) -> Any:
     del self
     return ce.calendar_compatibility(
         window,
-        settings,
         precheck=_precheck,
         series_usable=_series_usable,
         unavailable_reason="RUONIA deviation series is unavailable",

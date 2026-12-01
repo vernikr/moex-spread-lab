@@ -10,7 +10,6 @@ from typing import Any
 
 from moex_spread_lab.core.constants import MAX_QUANTITY
 from moex_spread_lab.core.contracts import plugin_proof_adapter
-from moex_spread_lab.core.settings import MIN_DAILY_VOLUME, EvaluationSplit
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.data.iss.history_eligibility import history_page_is_eligible
 from moex_spread_lab.data.iss.iss_http import HISTORY_PAGE_SIZE
@@ -203,28 +202,6 @@ def slice_window_through(window: dict[str, Any], day: str) -> dict[str, Any]:
         "min_spread_volume": min(float(r["min_volume"]) for r in eligible),
         "max_pair_margin_rub": round(max(float(r["margin"]) for r in rows), 2),
     }
-
-
-def validate_training_liquidity(window_fn: Any, asset: str, pair: str, settings: Any) -> None:
-    if settings.allow_failed_volume:
-        return
-    timeframe = getattr(settings, "timeframe", "1d")
-    window = window_fn(asset, pair, timeframe)
-    if settings.validation_percent:
-        observations = (
-            [r["date"] for r in window["rows"] if r.get("signal_eligible")]
-            if timeframe == "1h"
-            else [r["date"] for r in positive_spread_volume_rows(window["rows"])]
-        )
-        cutoff = EvaluationSplit.from_dates(observations, settings.validation_percent).training[-1]
-        window = slice_window_through(window, cutoff)
-    vol_ok = (
-        window["tradable_every_session"]
-        if timeframe == "1h"
-        else window["min_spread_volume"] >= MIN_DAILY_VOLUME
-    )
-    if not vol_ok:
-        raise W0Error("Не пройдено правило ликвидности на обучении.")
 
 
 def _validate_proof_selection(

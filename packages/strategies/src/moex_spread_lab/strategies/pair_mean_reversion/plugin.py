@@ -15,7 +15,7 @@ from moex_spread_lab.core.contracts import (
     StrategyIntentRun,
     WindowSnapshot,
 )
-from moex_spread_lab.core.settings import MIN_DAILY_VOLUME, ResearchSettings
+from moex_spread_lab.core.settings import ResearchSettings
 from moex_spread_lab.core.universe import PAIR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error
 
@@ -67,10 +67,6 @@ class PairMeanReversionPlugin:
         ]
         if len(positive) < 2:
             return CompatibilityVerdict(False, "fewer than two positive-volume common observations")
-        if settings is not None and not settings.allow_failed_volume:
-            min_vol = min(min(float(r["near_volume"]), float(r["far_volume"])) for r in positive)
-            if min_vol < MIN_DAILY_VOLUME:
-                return CompatibilityVerdict(False, "Не пройдено правило ликвидности на обучении.")
         return CompatibilityVerdict(True)
 
     def evaluate_intents(

@@ -400,7 +400,7 @@ class CarryTests(unittest.TestCase):
             run = carry_plugin.evaluate_intents(snap, {"lookback": lb}, "same_day_settlement")
             self.assertEqual(run.intents, ())
 
-    def test_carry_plugin_and_engine_respect_zero_volume_sessions(self):
+    def test_carry_compatibility_is_separate_from_zero_volume_execution(self):
         contracts_path = write_near_far_contracts(
             self.root / "contracts_vol.json",
             near={"secid": "CNYRUBF"},
@@ -439,7 +439,7 @@ class CarryTests(unittest.TestCase):
             extra={"contracts_path": contracts_path, "transaction_cost_scenario": "tariff"},
         )
         strict = ResearchSettings(allow_failed_volume=False, allow_failed_capital=True)
-        self.assertFalse(carry_plugin.check_compatibility(snap, strict).compatible)
+        self.assertTrue(carry_plugin.check_compatibility(snap, strict).compatible)
         self.assertEqual(carry_settlement_intents(carry_plugin, snap, {"lookback": 5}), [])
 
         class _StaticCarryPlugin(FundingCarryPlugin):

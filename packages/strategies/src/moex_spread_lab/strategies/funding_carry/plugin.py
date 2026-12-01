@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
@@ -16,7 +15,7 @@ from moex_spread_lab.core.contracts import (
     StrategyIntentRun,
     WindowSnapshot,
 )
-from moex_spread_lab.core.settings import MIN_DAILY_VOLUME, ResearchSettings
+from moex_spread_lab.core.settings import ResearchSettings
 from moex_spread_lab.core.timeframes import get_timeframe
 from moex_spread_lab.core.universe import PAIR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error
@@ -63,12 +62,6 @@ class FundingCarryPlugin:
         study = window.carry_study
         if not study or not isinstance(study.get("rows"), list) or len(study["rows"]) < 2:
             return CompatibilityVerdict(False, "carry study rows are unavailable")
-        if (
-            settings is not None
-            and not settings.allow_failed_volume
-            and any(_row_min_volume(r) < MIN_DAILY_VOLUME for r in study["rows"])
-        ):
-            return CompatibilityVerdict(False, "Не пройдено правило ликвидности на обучении.")
         return CompatibilityVerdict(True)
 
     def evaluate_intents(
@@ -149,21 +142,6 @@ class FundingCarryPlugin:
         """Funding entries come from the rate history, so only dates are bandable."""
         self.validate_parameters(params)
         return [EntryBandPoint(date=str(row.get("date", ""))) for row in series]
-
-
-def _row_min_volume(row: Mapping[str, Any]) -> float:
-    near, far = row.get("near_volume"), row.get("far_volume")
-    if (
-        isinstance(near, bool)
-        or isinstance(far, bool)
-        or not isinstance(near, (int, float))
-        or not isinstance(far, (int, float))
-    ):
-        return 0.0
-    nf, ff = float(near), float(far)
-    if not (math.isfinite(nf) and math.isfinite(ff)):
-        return 0.0
-    return min(nf, ff)
 
 
 PLUGIN = FundingCarryPlugin()

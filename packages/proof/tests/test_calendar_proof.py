@@ -12,7 +12,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from moex_spread_lab.core.settings import ResearchSettings
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.proof.proof_search import research_run
 from moex_spread_lab.proof.service import ProofService
@@ -363,45 +362,6 @@ class CalendarProofTests(unittest.TestCase):
             }
         )
         assert_h1_convergence_to_ruonia(self, convergence)
-
-    def test_h1_training_gate_uses_only_the_training_prefix(self):
-        _write_h1_candles(
-            self.root, "candles", "SRH3", _h1_rows("near", 20, first_session_volume=5)
-        )
-        _write_h1_candles(self.root, "candles", "SRM3", _h1_rows("far", 20, first_session_volume=5))
-        strict = ResearchSettings(
-            validation_percent=25,
-            allow_failed_volume=False,
-            allow_failed_capital=True,
-            initial_capital_rub=100000.0,
-            timeframe="1h",
-        )
-        with self.assertRaisesRegex(W0Error, "ликвидности на обучении"):
-            self.data.check_training_liquidity("SR", "SRH3/SRM3", strict)
-        permissive = ResearchSettings(
-            validation_percent=25,
-            allow_failed_volume=True,
-            allow_failed_capital=True,
-            initial_capital_rub=100000.0,
-            timeframe="1h",
-        )
-        self.data.check_training_liquidity("SR", "SRH3/SRM3", permissive)
-
-    def test_training_liquidity_does_not_apply_a_capital_screen(self):
-        _write_h1_candles(self.root, "candles", "SRH3", _h1_rows("near", 500))
-        _write_h1_candles(self.root, "candles", "SRM3", _h1_rows("far", 500))
-        for timeframe in ("1d", "1h"):
-            for share in (0, 25):
-                for allow_volume in (False, True):
-                    with self.subTest(timeframe=timeframe, share=share, allow_volume=allow_volume):
-                        settings = ResearchSettings(
-                            validation_percent=share,
-                            allow_failed_volume=allow_volume,
-                            allow_failed_capital=False,
-                            initial_capital_rub=0.01,
-                            timeframe=timeframe,
-                        )
-                        self.data.check_training_liquidity("SR", "SRH3/SRM3", settings)
 
     def test_service_h1_catalog_and_proof_route(self):
         _write_h1_candles(self.root, "candles", "SRH3", _h1_rows("near", 20))

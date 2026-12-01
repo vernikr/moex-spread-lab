@@ -108,7 +108,7 @@ class ScreenerInputs:
         target = self.candles(pair_id, secid, timeframe)
         mart = active_mart(self.root)
         if mart is not None:
-            return mart.read(target)
+            return mart.read(target, columns=columns)
         return self.bar_store.read(target, columns=columns)
 
     def history_cache(self, pair_id: str) -> Path:

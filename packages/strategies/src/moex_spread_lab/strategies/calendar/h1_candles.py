@@ -208,7 +208,9 @@ def _read_mart_h1_candles(
     if path is None:
         miss = (None, "no_local_h1_file" if allow_fetch else "no_local_file")
         return True, miss
-    result = _decode_bar_series(mart.read(path), secid)
+    result = _decode_bar_series(
+        mart.read(path, columns=("begin", "open", "close", "volume")), secid
+    )
     cache[secid] = key, result
     return True, result
 

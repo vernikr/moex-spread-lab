@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from collections.abc import Iterable
-from dataclasses import replace
 from pathlib import Path
 from threading import Lock
 from typing import Any, cast
@@ -19,7 +18,7 @@ from moex_spread_lab.core.constants import (
 from .bar_types import BarSeries, DataLakeError
 from .io import dataset_lock
 from .mart_benchmark import benchmark_marks
-from .mart_candles import candle_series
+from .mart_candles import candle_series, project_candle_rows
 from .mart_manifest import verify_mart
 from .mart_ruonia import RUONIA_TABLE
 
@@ -75,7 +74,7 @@ class MartReader:
         self.series: dict[str, dict[str, Any]] = {
             r["path"]: r for r in self.manifest["candle_series"]
         }
-        self._cache: OrderedDict[tuple[str, str], Any] = OrderedDict()
+        self._cache: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
         self._cache_lock = Lock()
         page_rows = _rows(self._tables["history-pages.parquet"])
         self._pages = {row["page"]: row for row in page_rows}
@@ -87,14 +86,14 @@ class MartReader:
     def _table(self, name: str) -> pa.Table:
         return self._tables[name]
 
-    def _cached(self, key: tuple[str, str]) -> Any:
+    def _cached(self, key: tuple[Any, ...]) -> Any:
         with self._cache_lock:
             value = self._cache.get(key)
             if value is not None:
                 self._cache.move_to_end(key)
             return value
 
-    def _remember(self, key: tuple[str, str], value: Any) -> None:
+    def _remember(self, key: tuple[Any, ...], value: Any) -> None:
         with self._cache_lock:
             self._cache[key] = value
             self._cache.move_to_end(key)
@@ -123,33 +122,27 @@ class MartReader:
         record = self.series.get(relative)
         if record is None:
             raise DataLakeError(f"candle series not registered in mart: {relative}")
-        key = ("candles", relative)
-        result: BarSeries | None = self._cached(key)
-        if result is None:
+        requested = None if columns is None else tuple(columns)
+        key = ("candles", relative, requested)
+        cached: BarSeries | None = self._cached(key)
+        if cached is not None:
+            return cached
+        table = cast(
+            "pa.Table",
+            cast(Any, self._table("candles.parquet")).slice(*self._candle_ranges[relative]),
+        )
+        if requested is None:
+            result = candle_series(self.root, record, _rows(table), self.digest)
+        else:
             result = candle_series(
                 self.root,
                 record,
-                _rows(
-                    cast(
-                        "pa.Table",
-                        cast(Any, self._table("candles.parquet")).slice(
-                            *self._candle_ranges[relative]
-                        ),
-                    )
-                ),
+                project_candle_rows(table, requested),
                 self.digest,
+                projected=requested,
             )
-            self._remember(key, result)
-        if columns is None:
-            return result
-        requested = tuple(columns)
-        rows: list[dict[str, Any]] = []
-        for row in result.rows:
-            selected = {name: row[name] for name in requested if name in row}
-            if "price_proxy_kind" in row:
-                selected["price_proxy_kind"] = row["price_proxy_kind"]
-            rows.append(selected)
-        return replace(result, rows=tuple(rows), cache_key=(*result.cache_key, requested))
+        self._remember(key, result)
+        return result
 
     def history_pages(self) -> list[dict[str, Any]]:
         return list(self._pages.values())

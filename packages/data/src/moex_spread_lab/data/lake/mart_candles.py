@@ -178,19 +178,75 @@ def restore_candle_row(row: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _projected_value(columns: dict[str, list[Any]], name: str, index: int) -> Any:
+    value = columns[name][index]
+    if name == "price_proxy" and columns["price_proxy_text"][index] is not None:
+        return columns["price_proxy_text"][index]
+    return value
+
+
+def _projected_source(columns: dict[str, list[Any]], index: int) -> dict[str, Any] | None:
+    source_keys = columns["source_present"][index]
+    if source_keys is None:
+        return None
+    return {key: columns[f"source_{key}"][index] for key in source_keys}
+
+
+def project_candle_rows(table: pa.Table, requested: tuple[str, ...]) -> list[dict[str, Any]]:
+    """Rebuild rows holding only ``requested`` sparse keys without full-record conversion.
+
+    Mirrors ``{name: row[name] for name in requested if name in row}`` over
+    ``restore_candle_row`` output, including the ``price_proxy_kind`` carry-over,
+    while materializing solely the value columns the caller asked for.
+    """
+    want = tuple(dict.fromkeys(requested))
+    keep = tuple(name for name in want if name != "source" and name in CANDLE_FIELDS)
+    want_source = "source" in want
+    fetch: set[str] = set(keep) | {"price_proxy_kind"}
+    if "price_proxy" in fetch:
+        fetch.add("price_proxy_text")
+    if want_source:
+        fetch.update(("source_present", *(f"source_{name}" for name in SOURCE_FIELDS)))
+    columns = {name: table.column(name).to_pylist() for name in sorted(fetch)}
+    presents = cast("list[list[str]]", table.column("present").to_pylist())
+    rows: list[dict[str, Any]] = []
+    for index, present in enumerate(presents):
+        key_set = set(present)
+        selected = {
+            name: _projected_value(columns, name, index) for name in keep if name in key_set
+        }
+        if want_source and "source" in key_set:
+            selected["source"] = _projected_source(columns, index)
+        if "price_proxy_kind" in key_set:
+            selected["price_proxy_kind"] = columns["price_proxy_kind"][index]
+        rows.append(selected)
+    return rows
+
+
 def candle_series(
-    root: Path, record: dict[str, Any], rows: list[dict[str, Any]], digest: str
+    root: Path,
+    record: dict[str, Any],
+    rows: list[dict[str, Any]],
+    digest: str,
+    *,
+    projected: tuple[str, ...] | None = None,
 ) -> BarSeries:
     meta = record["metadata"]
+    cache_key: tuple[Any, ...] = ("mart", digest, record["path"])
+    if projected is None:
+        restored = tuple(restore_candle_row(row) for row in rows)
+    else:
+        restored = tuple(rows)
+        cache_key = (*cache_key, projected)
     return BarSeries(
         schema_version=meta["schema_version"],
         secid=meta.get("secid"),
         interval=meta.get("interval"),
         timeframe=meta.get("timeframe"),
-        rows=tuple(restore_candle_row(row) for row in rows),
+        rows=restored,
         source_path=str(root / record["path"]),
         source_sha256=record["sha256"],
         backend="mart",
-        cache_key=("mart", digest, record["path"]),
+        cache_key=cache_key,
         metadata=meta,
     )

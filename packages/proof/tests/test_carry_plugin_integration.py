@@ -84,7 +84,9 @@ def _carry_fail_closed_and_mutation(service):
             {**request("funding_only"), "strategy": "demo_carry"},
             settings=ResearchSettings(timeframe="1h"),
         )
-    low = ResearchSettings(initial_capital_rub=1000, allow_failed_capital=True)
+    low = ResearchSettings(
+        initial_capital_rub=1000,
+    )
     small_native = {**request("funding_only"), "sizing": "max_affordable"}
     small_native.pop("quantity")
     small_plugin = {**small_native, "strategy": "demo_carry"}

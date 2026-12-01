@@ -139,8 +139,6 @@ class GlobalPeriodTests(unittest.TestCase):
                 read_settings(root),
                 {
                     "validation_percent": 0,
-                    "allow_failed_volume": True,
-                    "allow_failed_capital": True,
                     "slippage_ticks": 1.0,
                     "initial_capital_rub": 30000.0,
                     "timeframe": "1d",
@@ -186,8 +184,6 @@ class ResearchSettingsBoundaryTests(unittest.TestCase):
             {"initial_capital_rub": 0},
             {"timeframe": "fortnight"},
             {"price_fill": "same_tick"},
-            {"allow_failed_volume": "yes"},
-            {"allow_failed_capital": 1},
             {"random_seed": -1},
             {"random_seed": 2_147_483_648},
             {"random_seed": 1.5},
@@ -203,7 +199,7 @@ class ResearchSettingsBoundaryTests(unittest.TestCase):
 
     def test_metadata_carries_schema_marker_and_survives_roundtrip(self):
         settings = ResearchSettings()
-        self.assertEqual(settings.metadata()["schema"], "research-settings.v1")
+        self.assertEqual(settings.metadata()["schema"], "research-settings.v2")
         for key in ResearchSettings.__dataclass_fields__:
             self.assertIn(key, settings.metadata())
 
@@ -241,3 +237,55 @@ def test_failed_atomic_replace_preserves_settings_and_removes_temp(tmp_path, mon
         save_settings(tmp_path, {"validation_percent": 10})
     assert read_settings(tmp_path) == saved
     assert sorted(path.parent.iterdir()) == sorted([path, path.with_name(path.name + ".lock")])
+
+
+@pytest.mark.parametrize("schema", [None, "research-settings.v1"])
+@pytest.mark.parametrize(
+    "volume,capital", [(False, False), (False, True), (True, False), (True, True)]
+)
+def test_retired_screen_preferences_migrate_without_losing_active_settings(
+    tmp_path, schema, volume, capital
+):
+    import json
+
+    legacy = {
+        "validation_percent": 17.5,
+        "slippage_ticks": 2.5,
+        "initial_capital_rub": 12345.67,
+        "timeframe": "1h",
+        "price_fill": "next_open",
+        "random_seed": 41,
+        "allow_failed_volume": volume,
+        "allow_failed_capital": capital,
+    }
+    if schema:
+        legacy["schema"] = schema
+    path = settings_path(tmp_path)
+    path.parent.mkdir(parents=True)
+    raw = json.dumps(legacy) + "\n"
+    path.write_text(raw)
+    snapshot = ResearchSettings.load(tmp_path)
+    assert path.read_text() == raw
+    metadata = snapshot.metadata()
+    assert metadata["schema"] == "research-settings.v2"
+    assert not {"allow_failed_volume", "allow_failed_capital"}.intersection(metadata)
+    for key, value in legacy.items():
+        if key not in {"schema", "allow_failed_volume", "allow_failed_capital"}:
+            assert metadata[key] == value
+    saved = save_settings(tmp_path, {"random_seed": 42})
+    assert saved == read_settings(tmp_path) == json.loads(path.read_text())
+    assert saved["validation_percent"] == 17.5 and saved["initial_capital_rub"] == 12345.67
+    assert saved["random_seed"] == 42
+    assert not {"allow_failed_volume", "allow_failed_capital"}.intersection(saved)
+
+
+def test_retired_settings_are_not_constructor_or_override_arguments(tmp_path):
+    from moex_spread_lab.core.settings import settings_with_override
+
+    for field in ("allow_failed_volume", "allow_failed_capital"):
+        with pytest.raises(TypeError):
+            ResearchSettings(**{field: False})
+        with pytest.raises(W0Error):
+            settings_with_override(tmp_path, {field: False})
+    with pytest.raises(W0Error):
+        save_settings(tmp_path, {"schema": "research-settings.v1", "validation_percent": 25})

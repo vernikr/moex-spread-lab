@@ -113,8 +113,6 @@ def _proof_suite(root: Path) -> dict[str, bytes]:
             root,
             {
                 "timeframe": tf,
-                "allow_failed_volume": True,
-                "allow_failed_capital": True,
                 "initial_capital_rub": 500_000.0,
             },
         )

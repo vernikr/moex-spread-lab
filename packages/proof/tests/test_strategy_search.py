@@ -69,7 +69,7 @@ def test_cross_family_tie_retains_current_and_only_winner_gets_a_report(service)
 
 
 def test_holdout_changes_do_not_choose_a_different_strategy_or_trial_sequence(service, funded_root):
-    save_settings(funded_root, {"validation_percent": 25, "allow_failed_volume": False})
+    save_settings(funded_root, {"validation_percent": 25})
     before = search(service)
     path = funded_root / "data/w1/candles/CRZ6_1d.json"
     data = json.loads(path.read_text())
@@ -111,7 +111,17 @@ def test_legacy_screen_permissions_do_not_gate_the_fixed_cohort(
         (True, False),
         (False, False),
     ):
-        save_settings(root, {"allow_failed_volume": volume, "allow_failed_capital": capital})
+        path = root / "data/analytics/research-settings.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps(
+                {
+                    "validation_percent": 0,
+                    "allow_failed_volume": volume,
+                    "allow_failed_capital": capital,
+                }
+            )
+        )
         result = search(screens, targets=TARGETS)
         assert result["status"] == "maximum_found"
         assert result.get("excluded", []) == []

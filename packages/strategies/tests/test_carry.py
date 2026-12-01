@@ -438,7 +438,7 @@ class CarryTests(unittest.TestCase):
             benchmark=bench_path,
             extra={"contracts_path": contracts_path, "transaction_cost_scenario": "tariff"},
         )
-        strict = ResearchSettings(allow_failed_volume=False, allow_failed_capital=True)
+        strict = ResearchSettings()
         self.assertTrue(carry_plugin.check_compatibility(snap, strict).compatible)
         self.assertEqual(carry_settlement_intents(carry_plugin, snap, {"lookback": 5}), [])
 

@@ -210,7 +210,12 @@ def test_one_maximum_across_disjoint_training_windows_and_both_native_spellings(
 
 def test_only_holdout_liquidity_changes_neither_trials_nor_winner_or_lamps(service, batch_root):
     root = batch_root
-    save_settings(root, {"validation_percent": 25, "allow_failed_volume": False})
+    save_settings(
+        root,
+        {
+            "validation_percent": 25,
+        },
+    )
     before = search(service, targets=[P, C])
     path = root / "data/w1/candles/CRZ6_1d.json"
     data = json.loads(path.read_text())

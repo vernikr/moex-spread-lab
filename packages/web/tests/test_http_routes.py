@@ -309,6 +309,40 @@ class WebHttpRoutesTests(unittest.TestCase):
         hdrs = {"Host": host, **({"Origin": origin} if origin is not None else {})}
         return self._request("GET", "/", headers=hdrs)[0]
 
+    def test_settings_api_migrates_old_files_but_rejects_retired_fields_on_write(self) -> None:
+        path = self.root / "data/analytics/research-settings.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        legacy = json.dumps(
+            {
+                "schema": "research-settings.v1",
+                "validation_percent": 25,
+                "random_seed": 41,
+                "allow_failed_volume": False,
+                "allow_failed_capital": True,
+            }
+        )
+        path.write_text(legacy)
+        status, _, raw = self._request("GET", "/api/settings")
+        self.assertEqual(status, 200)
+        preferences = json.loads(raw)
+        self.assertEqual(preferences["random_seed"], 41)
+        self.assertFalse({"allow_failed_volume", "allow_failed_capital"}.intersection(preferences))
+        self.assertEqual(path.read_text(), legacy)
+        for key in ("allow_failed_volume", "allow_failed_capital"):
+            for value in (True, False):
+                status, _, _ = self._request(
+                    "POST", "/api/settings", body={"validation_percent": 0, key: value}
+                )
+                self.assertEqual(status, 400)
+                self.assertEqual(path.read_text(), legacy)
+        status, _, raw = self._request("POST", "/api/settings", body={"random_seed": 42})
+        self.assertEqual(status, 200)
+        saved = json.loads(raw)
+        self.assertEqual(saved["validation_percent"], 25)
+        self.assertEqual(saved["random_seed"], 42)
+        self.assertFalse({"allow_failed_volume", "allow_failed_capital"}.intersection(saved))
+        self.assertEqual(json.loads(path.read_text()), saved)
+
     def test_static_html_css_js_and_csp_headers(self) -> None:
         for html_route in ("/", "/proof", "/static/index.html"):
             status, headers, raw = self._request("GET", html_route)
@@ -542,8 +576,6 @@ class WebHttpRoutesTests(unittest.TestCase):
             "/api/settings",
             body={
                 "validation_percent": 30,
-                "allow_failed_volume": False,
-                "allow_failed_capital": False,
                 "slippage_ticks": 1.0,
                 "initial_capital_rub": 1_000_000.0,
                 "timeframe": "1h",

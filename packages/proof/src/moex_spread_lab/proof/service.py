@@ -10,7 +10,7 @@ from moex_spread_lab.accounting.position_sizing import (
     automatic,
     size_proof,
 )
-from moex_spread_lab.core.settings import STRICT_SCREENS, ResearchSettings
+from moex_spread_lab.core.settings import DEFAULT_RESEARCH_SETTINGS, ResearchSettings
 from moex_spread_lab.core.timeframes import get_timeframe
 from moex_spread_lab.core.universe import (
     CALENDAR_UNIVERSE as CALENDAR_UNIVERSE,
@@ -266,16 +266,7 @@ class ProofService:
 
     def proof(self, selection: dict[str, Any]) -> dict[str, Any]:
         saved = ResearchSettings.load(self.root)
-        strict = ResearchSettings(
-            validation_percent=saved.validation_percent,
-            allow_failed_volume=False,
-            allow_failed_capital=False,
-            slippage_ticks=saved.slippage_ticks,
-            initial_capital_rub=saved.initial_capital_rub,
-            timeframe=saved.timeframe,
-            price_fill=saved.price_fill,
-        )
-        result = self.prepare(selection, calendar=self.calendar_data, settings=strict)(selection)
+        result = self.prepare(selection, calendar=self.calendar_data, settings=saved)(selection)
         from moex_spread_lab.data.lake.inputs_manifest import read_inputs_manifest
         from moex_spread_lab.strategies.mart_sources import active_mart
 
@@ -295,7 +286,7 @@ class ProofService:
         selection: Any,
         *,
         calendar: Any = None,
-        settings: ResearchSettings = STRICT_SCREENS,
+        settings: ResearchSettings = DEFAULT_RESEARCH_SETTINGS,
     ) -> Callable[..., dict[str, Any]]:
         if not isinstance(selection, dict):
             raise W0Error("выбор должен быть объектом")
@@ -316,7 +307,7 @@ class ProofService:
         selection: dict[str, Any],
         *,
         calendar: Any = None,
-        settings: ResearchSettings = STRICT_SCREENS,
+        settings: ResearchSettings = DEFAULT_RESEARCH_SETTINGS,
     ) -> Callable[..., dict[str, Any]]:
         """Prepare a built-in-engine replay, bypassing adapter routing."""
         return prepare_native(self, selection, calendar=calendar, settings=settings)
@@ -336,7 +327,7 @@ class ProofService:
         selection: Any,
         *,
         calendar: Any = None,
-        settings: ResearchSettings = STRICT_SCREENS,
+        settings: ResearchSettings = DEFAULT_RESEARCH_SETTINGS,
         sizing_intents: bool = False,
     ) -> Callable[..., dict[str, Any]]:
         return prepare_fixed(self, selection, calendar, settings, sizing_intents)

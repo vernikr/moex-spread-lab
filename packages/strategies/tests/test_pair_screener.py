@@ -358,8 +358,6 @@ def test_mean_reversion_screener_skips_zero_volume_and_missing_open_bars(
             "timeframe": "1h",
             "initial_capital_rub": 30000.0,
             "validation_percent": 0,
-            "allow_failed_volume": False,
-            "allow_failed_capital": False,
         },
     )
     pair = next(p for p in PAIRS if p["family"] != "perpetual_quarterly_same_asset")

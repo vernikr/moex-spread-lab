@@ -118,8 +118,6 @@ def _proof_settings(service: ProofService) -> ResearchSettings:
     saved = ResearchSettings.load(service.root)
     return ResearchSettings(
         validation_percent=saved.validation_percent,
-        allow_failed_volume=False,
-        allow_failed_capital=False,
         slippage_ticks=saved.slippage_ticks,
         initial_capital_rub=saved.initial_capital_rub,
         timeframe=saved.timeframe,

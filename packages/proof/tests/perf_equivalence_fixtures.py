@@ -366,8 +366,6 @@ def _build_pool_test_workspace(root: Path) -> None:
         {
             "timeframe": "1h",
             "validation_percent": 20,
-            "allow_failed_volume": True,
-            "allow_failed_capital": True,
             "initial_capital_rub": 100000.0,
             # A fixed seed keeps two runs comparable; seed 0 would draw a new one.
             "random_seed": 41,

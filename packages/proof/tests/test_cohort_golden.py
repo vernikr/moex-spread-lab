@@ -48,10 +48,12 @@ BYTE_EXACT_PLATFORM = "Linux"
 # Re-recorded for #392: owner-approved 10% larger-leg margin changes sizing, cash paths and method metadata.
 # Re-recorded for #413: retired proof V/C verdict and failed-screen metadata removed.
 # Baseline/current normalized payloads are identical after stripping only those retired keys.
-BYTE_EXACT_RUN_ID = "ede67371feff6ade"
-BYTE_EXACT_DIGEST = "2bb532f79e6dce9b21f1e9cae51393bfb4d30ec42bae1f32884d0d4de7f6cf2a"
+# Re-recorded for #413: research-settings.v2 removes the retired waiver preferences.
+# Baseline/current normalized results differ only in those fields and the schema marker.
+BYTE_EXACT_RUN_ID = "124891b636e16722"
+BYTE_EXACT_DIGEST = "a8bb3cbce0e902eaebae8e05307f545153b0b5a1119e1c03ce9906bb58653b1c"
 # Platform-independent: floats rounded to 9 decimals, generated ids replaced.
-NUMERIC_DIGEST = "544af1073a0718cb20ae73701ecdd6027720be99f86f2d7fb862e8c5c1e8b41d"
+NUMERIC_DIGEST = "b92ef3b6c5a1a0f804fc22e9ef1a210837b27f354d7029e767ef3d77df252233"
 ROUND_DIGITS = 9
 
 

@@ -156,7 +156,11 @@ def run(page):
     page.on("request", record)
     # Keep this UI-state fixture funded without depending on retired stress reserves.
     # At 30k, max-affordable sizing leaves too little headroom for a later adverse mark.
-    apply_settings(page, global_fill="next_open", global_capital=6000, allow_failed_capital=False)
+    apply_settings(
+        page,
+        global_fill="next_open",
+        global_capital=6000,
+    )
     focus_steps(page, profiles, runs, searches)
     stale_profile_steps(page)
     tuning_steps(page, profiles)

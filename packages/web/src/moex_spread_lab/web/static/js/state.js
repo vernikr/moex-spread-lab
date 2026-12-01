@@ -33,8 +33,6 @@ export const state = {
   selectedTimeframe: '1d',
   preferences: {
     validation_percent: 0,
-    allow_failed_volume: true,
-    allow_failed_capital: true,
     slippage_ticks: 1,
     initial_capital_rub: DEFAULT_INITIAL_CAPITAL_RUB,
     timeframe: '1d',
@@ -146,8 +144,6 @@ export const timeframeLabel = id => timeframeOption(id)?.label || id || '1 де�
 export const settingsKey = (x = state.preferences) =>
   JSON.stringify([
     x.validation_percent,
-    x.allow_failed_volume,
-    x.allow_failed_capital,
     x.slippage_ticks,
     x.initial_capital_rub,
     x.timeframe,
@@ -176,11 +172,10 @@ export function calendarStrategySupported(assetObj, name) {
     .every(([flag, v]) => !String(meta.family_id).startsWith(flag) || v);
 }
 
-export function pairStrategyAvailable(p, name, proof = false) {
+export function pairStrategyAvailable(p, name) {
   const meta = getStrategyMeta(name);
   if (!meta?.proof_enabled || !meta.supported_universes?.includes('pair_screen') || !timeframeSupported(meta)) return false;
-  const useProof = proof || state.preferences.validation_percent || state.preferences.allow_failed_volume;
-  return !!(useProof ? p?.proof_strategies : p?.strategies)?.[pairCatalogSlot(name)];
+  return !!p?.proof_strategies?.[pairCatalogSlot(name)];
 }
 
 export function strategyFill(name) {

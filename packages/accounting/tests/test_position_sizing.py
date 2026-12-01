@@ -205,7 +205,7 @@ class FundedSizingTests(unittest.TestCase):
 
     def test_sizing_does_not_publish_retired_stress_reserves(self):
         proof, marks, contracts = unit_proof()
-        sized = size_proof(proof, marks, ResearchSettings(allow_failed_capital=False), contracts)
+        sized = size_proof(proof, marks, ResearchSettings(), contracts)
         self.assertNotIn("stress_reserve_enforced", sized["sizing"])
         self.assertNotIn("uncertainty_buffer_basis", sized["sizing"])
         self.assertTrue(
@@ -312,34 +312,28 @@ class FundedSizingTests(unittest.TestCase):
         self.assertGreaterEqual(proof["summary"]["max_excess_drawdown_rub"], 10000)
         self.assert_reconciles(proof)
 
-    def test_retired_stress_preference_does_not_change_size(self):
+    def test_retired_stress_reserves_do_not_reduce_size(self):
         unit, marks, contracts = unit_proof()
-        proof = replay(unit, marks, contracts, ResearchSettings(allow_failed_capital=False))
+        proof = replay(unit, marks, contracts, ResearchSettings())
         self.assertNotIn("passes_capital_screen", proof["window"])
         self.assertEqual([t["quantity"] for t in proof["trades"]], [5, 4])
         self.assert_reconciles(proof)
 
-    def test_legacy_capital_flag_is_inert_in_python_and_native_metrics_sizing(self):
+    def test_python_and_native_metrics_sizing_match_without_screen_settings(self):
         pair, marks, contracts = unit_proof()
         native, native_marks = native_proof()
         for unit, bm, terms in ((pair, marks, contracts), (native, native_marks, {})):
-            results = []
-            for allowed in (False, True):
-                settings = ResearchSettings(allow_failed_capital=allowed)
-                full = size_proof(deepcopy(unit), bm, settings, terms)
-                compact = size_proof(deepcopy(unit), bm, settings, terms, metrics_only=True)
-                self.assertEqual(
-                    [t["quantity"] for t in full["trades"]],
-                    [t["quantity"] for t in compact["trades"]],
-                )
-                self.assertEqual(
-                    full["ledger"][-1]["cumulative_net_rub"],
-                    compact["ledger"][-1]["cumulative_net_rub"],
-                )
-                self.assert_reconciles(full)
-                results.append(full)
-            for field in ("series", "ledger", "trades", "summary", "sizing"):
-                self.assertEqual(results[0][field], results[1][field])
+            settings = ResearchSettings()
+            full = size_proof(deepcopy(unit), bm, settings, terms)
+            compact = size_proof(deepcopy(unit), bm, settings, terms, metrics_only=True)
+            self.assertEqual(
+                [t["quantity"] for t in full["trades"]], [t["quantity"] for t in compact["trades"]]
+            )
+            self.assertEqual(
+                full["ledger"][-1]["cumulative_net_rub"],
+                compact["ledger"][-1]["cumulative_net_rub"],
+            )
+            self.assert_reconciles(full)
 
     def test_native_slippage_uses_actual_tick_value_once_per_side(self):
         unit, marks = native_proof()
@@ -603,7 +597,7 @@ class SizingSettingsTests(unittest.TestCase):
             self.assertEqual(path.read_text(), legacy)
             save_settings(root, {"slippage_ticks": 2.5})
             self.assertEqual(read_settings(root)["validation_percent"], 12.5)
-            self.assertFalse(read_settings(root)["allow_failed_volume"])
+            self.assertNotIn("allow_failed_volume", read_settings(root))
             for value in (True, False, None, "1", -0.1, 10.1, math.inf, math.nan):
                 with self.subTest(value=value), self.assertRaises(W0Error):
                     save_settings(root, {"slippage_ticks": value})

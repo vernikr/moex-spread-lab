@@ -139,7 +139,6 @@ def test_mean_at_center_and_every_neighbour_precedes_the_stability_ratio(service
 
 
 def test_no_focus_order_or_holdout_leak_and_exact_winner_profile(service):
-    save_settings(service.root, {"allow_failed_volume": False})
     before = profile(service)
     assert before == profile(service, **P)
     assert before == profile(service, **C, targets=[P, C])

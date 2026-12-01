@@ -410,15 +410,12 @@ def test_builtin_compatibility_has_no_window_volume_screen(tmp_path, strategy_id
         carry_study=study,
         extra={**snapshot.extra, "tradable_every_session": False, "tradable_every_day": False},
     )
-    for allow_volume in (False, True):
-        settings = ResearchSettings(
-            timeframe=timeframe,
-            validation_percent=share,
-            allow_failed_volume=allow_volume,
-            allow_failed_capital=False,
-            initial_capital_rub=0.01,
-        )
-        assert plugin.check_compatibility(low_volume, settings).compatible
+    settings = ResearchSettings(
+        timeframe=timeframe,
+        validation_percent=share,
+        initial_capital_rub=0.01,
+    )
+    assert plugin.check_compatibility(low_volume, settings).compatible
 
     missing_study = {**study, "rows": []} if study is not None else None
     missing = replace(low_volume, rows=(), carry_study=missing_study)

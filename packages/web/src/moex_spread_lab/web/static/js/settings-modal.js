@@ -64,8 +64,6 @@ export function setPreferences(x) {
   const changed = settingsKey() !== settingsKey(x);
   state.preferences = {
     validation_percent: x.validation_percent,
-    allow_failed_volume: x.allow_failed_volume,
-    allow_failed_capital: x.allow_failed_capital,
     slippage_ticks: x.slippage_ticks,
     initial_capital_rub: x.initial_capital_rub,
     timeframe: x.timeframe || '1d',
@@ -197,8 +195,6 @@ export function bindSettings(runShow) {
     seed.value = p.random_seed;
     setSegmentedTimeframe(p.timeframe);
     fill.value = p.price_fill;
-    $('allow-failed-volume').checked = p.allow_failed_volume;
-    $('allow-failed-capital').checked = p.allow_failed_capital;
     $('settings-error').textContent = '';
     previewSplit();
     void syncRefreshButtonStatus();
@@ -233,8 +229,6 @@ export function bindSettings(runShow) {
     try {
       const x = await api('/api/settings', {
         validation_percent: n.valueAsNumber,
-        allow_failed_volume: $('allow-failed-volume').checked,
-        allow_failed_capital: $('allow-failed-capital').checked,
         slippage_ticks: slip.valueAsNumber,
         initial_capital_rub: capital.valueAsNumber,
         timeframe: state.selectedTimeframe,

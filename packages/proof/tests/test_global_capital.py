@@ -198,7 +198,9 @@ class CapitalReplayTests(ProofWorkspaceCase):
         for initial in (12000, 60000):
             save_settings(
                 self.root,
-                {"initial_capital_rub": initial, "allow_failed_capital": False},
+                {
+                    "initial_capital_rub": initial,
+                },
             )
             data = self.service.catalog()
             pair = next(p for p in data["pair_screen"]["pairs"] if p["id"] == PAIR["pair"])

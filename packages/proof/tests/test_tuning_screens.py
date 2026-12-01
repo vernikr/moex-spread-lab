@@ -46,6 +46,7 @@ def _assert_member_lamps(
 ) -> None:
     evaluation = member["evaluation"]
     assert "failed_screens" not in evaluation
+    assert not {"allow_failed_volume", "allow_failed_capital"}.intersection(evaluation)
     assert evaluation["validation_percent"] == share
     rerun = research_run(svc, member["selection"], optimize=False)
     assert rerun["evaluation"] == evaluation
@@ -61,8 +62,6 @@ def test_migration_partial_writes_and_last_snapshot(tmp_path: Path):
     path.write_text(legacy)
     assert read_settings(root) == {
         "validation_percent": 17.5,
-        "allow_failed_volume": True,
-        "allow_failed_capital": True,
         "slippage_ticks": 1.0,
         "initial_capital_rub": 30000.0,
         "timeframe": "1d",
@@ -71,18 +70,16 @@ def test_migration_partial_writes_and_last_snapshot(tmp_path: Path):
         "margin_method": "constant_10pct_larger_leg",
     }
     assert path.read_text() == legacy
-    save_settings(root, {"allow_failed_volume": False})
+    save_settings(root, {"slippage_ticks": 2.0})
     save_settings(root, {"validation_percent": 31.5})
-    latest = save_settings(root, {"allow_failed_capital": False})
+    latest = save_settings(root, {"random_seed": 41})
     assert latest == {
-        "allow_failed_volume": False,
-        "allow_failed_capital": False,
         "validation_percent": 31.5,
-        "slippage_ticks": 1.0,
+        "slippage_ticks": 2.0,
         "initial_capital_rub": 30000.0,
         "timeframe": "1d",
         "price_fill": "reference_same_bar",
-        "random_seed": 0,
+        "random_seed": 41,
         "margin_method": "constant_10pct_larger_leg",
     }
 
@@ -94,14 +91,14 @@ def test_migration_partial_writes_and_last_snapshot(tmp_path: Path):
 )
 @pytest.mark.parametrize(
     "bad",
-    [None, "false", 1, 0, [], {}],
-    ids=["none", "str", "one", "zero", "list", "dict"],
+    [None, "false", 1, 0, [], {}, True, False],
+    ids=["none", "str", "one", "zero", "list", "dict", "true", "false"],
 )
-def test_boolean_settings_rejected_without_partial_writes(tmp_path: Path, key, bad):
+def test_retired_settings_rejected_without_partial_writes(tmp_path: Path, key, bad):
     root = tmp_path
-    save_settings(root, {"allow_failed_volume": False})
+    save_settings(root, {"slippage_ticks": 2.0})
     save_settings(root, {"validation_percent": 31.5})
-    latest = save_settings(root, {"allow_failed_capital": False})
+    latest = save_settings(root, {"random_seed": 41})
     with pytest.raises(W0Error):
         save_settings(root, {key: bad, "validation_percent": 0})
     assert read_settings(root) == latest
@@ -128,14 +125,17 @@ def test_legacy_screen_settings_do_not_exclude_windows_from_search(
     screen_failures(root, thin_calendar=thin_calendar)
     svc = ProofService(root)
     req = {**ACTIVE, "targets": [P, C]}
-    cfg = save_settings(
-        root,
-        {
-            "validation_percent": share,
-            "allow_failed_volume": allow_volume,
-            "allow_failed_capital": allow_capital,
-        },
-    )
+    path = settings_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    legacy = {
+        "schema": "research-settings.v1",
+        "validation_percent": share,
+        "allow_failed_volume": allow_volume,
+        "allow_failed_capital": allow_capital,
+    }
+    path.write_text(json.dumps(legacy))
+    cfg = read_settings(root)
+    assert not {"allow_failed_volume", "allow_failed_capital"}.intersection(cfg)
     preview = checked_plateau(svc, req)
     result = research_run(svc, req, optimize=True)
     assert preview["member_count"] == 2
@@ -156,8 +156,6 @@ def test_mid_search_settings_change_only_affects_next_request(tmp_path_factory):
         save_settings(
             root,
             {
-                "allow_failed_volume": False,
-                "allow_failed_capital": False,
                 "validation_percent": 50,
             },
         )
@@ -173,8 +171,7 @@ def test_mid_search_settings_change_only_affects_next_request(tmp_path_factory):
     assert next_["status"] == "maximum_found"
     assert next_.get("excluded", []) == []
     assert next_["group"]["validation_percent"] == 50
-    assert not next_["group"]["allow_failed_volume"]
-    assert not next_["group"]["allow_failed_capital"]
+    assert not {"allow_failed_volume", "allow_failed_capital"}.intersection(next_["group"])
 
 
 def test_no_free_margin_new_data_or_risk_override(tmp_path_factory):
@@ -211,10 +208,10 @@ def test_no_free_margin_new_data_or_risk_override(tmp_path_factory):
     assert [x["target"] for x in r["excluded"]] == [P]
     assert "локальных данных" in r["excluded"][0]["reason"]
     assert r["trial_count"] == 0
-    save_settings(root, {"allow_failed_volume": False})
+    save_settings(root, {"slippage_ticks": 2.0})
     r = checked_plateau(svc, {**ACTIVE, "targets": [C], "allow_failed_volume": True})
     assert r["plateau"] is not None
-    assert not r["allow_failed_volume"]
+    assert "allow_failed_volume" not in r
 
 
 def _search_request() -> dict:
@@ -259,7 +256,17 @@ def test_two_failed_screens_on_one_carry_window_still_allow_the_search(tmp_path_
 def test_legacy_screen_flags_do_not_prevent_carry_search(tmp_path_factory, volume, capital):
     root, svc = _volume_anomaly(tmp_path_factory, "waive-both")
     req = _search_request()
-    save_settings(root, {"allow_failed_capital": capital, "allow_failed_volume": volume})
+    path = settings_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "validation_percent": 0,
+                "allow_failed_volume": volume,
+                "allow_failed_capital": capital,
+            }
+        )
+    )
     r = research_run(svc, req, optimize=True)
     assert r["status"] == "maximum_found"
     assert r["trial_count"] == TRIALS

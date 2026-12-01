@@ -138,7 +138,7 @@ export function fillStrategy(preferred) {
     const ok = pairStrategyAvailable(p, meta.id);
     const o = Object.assign(
       el('option', '', `${meta.label}${ok ? '' : ' · ' + (tfOk ? pairUnavailable(p, meta.id) : 'интервал не поддерживается')}`),
-      { value: meta.id, disabled: !tfOk || (!pairStrategyAvailable(p, meta.id, true) && pairHasLocalData(p)) },
+      { value: meta.id, disabled: !tfOk || (!pairStrategyAvailable(p, meta.id) && pairHasLocalData(p)) },
     );
     s.append(o);
   }

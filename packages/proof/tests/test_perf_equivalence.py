@@ -49,8 +49,6 @@ def research_settings(*, timeframe: str, initial_capital_rub: float) -> Research
     return ResearchSettings(
         timeframe=timeframe,
         validation_percent=20,
-        allow_failed_volume=True,
-        allow_failed_capital=True,
         initial_capital_rub=initial_capital_rub,
         random_seed=41,
     )
@@ -163,8 +161,6 @@ class ProofPerfEquivalenceTests(H1WorkspaceCase):
                 {
                     "timeframe": "1h",
                     "validation_percent": 0,
-                    "allow_failed_volume": True,
-                    "allow_failed_capital": True,
                     "initial_capital_rub": 100000.0,
                 },
             )

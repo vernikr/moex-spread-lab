@@ -19,7 +19,7 @@ from moex_spread_lab.core.contracts import (
     WindowSnapshot,
     plugin_is_builtin,
 )
-from moex_spread_lab.core.settings import STRICT_SCREENS, ResearchSettings
+from moex_spread_lab.core.settings import DEFAULT_RESEARCH_SETTINGS, ResearchSettings
 from moex_spread_lab.core.timeframes import get_timeframe
 from moex_spread_lab.core.universe import PAIR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error
@@ -59,7 +59,7 @@ def prepare_native(
     selection: dict[str, Any],
     *,
     calendar: Any = None,
-    settings: ResearchSettings = STRICT_SCREENS,
+    settings: ResearchSettings = DEFAULT_RESEARCH_SETTINGS,
 ) -> Callable[..., dict[str, Any]]:
     """Prepare a built-in replay without the plugin-route request translation."""
     check_sizing_request(selection)

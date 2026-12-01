@@ -48,7 +48,7 @@ VALID_PRICE_FILLS = ("next_open", "next_close", "reference_same_bar")
 
 # Schema marker embedded in ResearchSettings.metadata() so stored run identities are
 # self-describing when fields are added; older readers ignore unknown top-level keys.
-RESEARCH_SETTINGS_SCHEMA = "research-settings.v1"
+RESEARCH_SETTINGS_SCHEMA = "research-settings.v2"
 
 
 def validation_percent(value: object) -> float:
@@ -116,12 +116,6 @@ def _validated_margin_method(value: object) -> str:
     return MARGIN_METHOD
 
 
-def _validated_bool(key: str, value: object) -> bool:
-    if type(value) is not bool:
-        raise W0Error(f"{key}: укажите true или false.")
-    return value
-
-
 # One process-wide lock guards the read-modify-write cycle inside save_settings;
 # a sidecar flock covers other processes (e.g. a second web worker). Readers need no
 # lock: the temp-file + os.replace publish is atomic.
@@ -145,8 +139,6 @@ _VALIDATORS: dict[str, Callable[[object], object]] = {
     "timeframe": _validated_timeframe,
     "price_fill": _validated_price_fill,
     "slippage_ticks": _validated_slippage,
-    "allow_failed_volume": lambda value: _validated_bool("allow_failed_volume", value),
-    "allow_failed_capital": lambda value: _validated_bool("allow_failed_capital", value),
     "random_seed": random_seed,
     "margin_method": _validated_margin_method,
 }
@@ -157,8 +149,6 @@ class ResearchSettings:
     """One immutable snapshot for all search members, probes and result-period replays."""
 
     validation_percent: float = DEFAULT_VALIDATION_PERCENT
-    allow_failed_volume: bool = True
-    allow_failed_capital: bool = True
     slippage_ticks: float = DEFAULT_SLIPPAGE_TICKS
     initial_capital_rub: float = DEFAULT_INITIAL_CAPITAL_RUB
     timeframe: str = DEFAULT_TIMEFRAME
@@ -181,11 +171,10 @@ class ResearchSettings:
         return cls(**cast(dict[str, Any], stored))
 
 
-# Direct, non-tuning proof consumers do not implicitly opt into the research exceptions.
-STRICT_SCREENS = ResearchSettings(allow_failed_volume=False, allow_failed_capital=False)
+DEFAULT_RESEARCH_SETTINGS = ResearchSettings()
 
 
-def _validated_patch(value: object) -> dict[str, object]:
+def _validated_patch(value: object, *, stored: bool = False) -> dict[str, object]:
     if not isinstance(value, dict):
         raise W0Error("Неизвестные или пустые настройки расчёта.")
     mapping = dict(cast(dict[str, object], value))
@@ -193,8 +182,12 @@ def _validated_patch(value: object) -> dict[str, object]:
     if type(rate) not in (int, float) or rate != MARGIN_RATE:
         raise W0Error("Ставка ГО фиксирована: 10%.")
     schema = mapping.pop("schema", RESEARCH_SETTINGS_SCHEMA)
-    if schema != RESEARCH_SETTINGS_SCHEMA:
+    if schema != RESEARCH_SETTINGS_SCHEMA and not (stored and schema == "research-settings.v1"):
         raise W0Error("Версия настроек расчёта не поддерживается.")
+    if stored:
+        # Read-only migration of retired v1 preferences; writes reject these unknown fields.
+        mapping.pop("allow_failed_volume", None)
+        mapping.pop("allow_failed_capital", None)
     if not mapping or mapping.keys() - _VALIDATORS.keys():
         raise W0Error("Неизвестные или пустые настройки расчёта.")
     return {key: _VALIDATORS[key](item) for key, item in mapping.items()}
@@ -217,7 +210,8 @@ def settings_path(root: Path) -> Path:
 def read_settings(root: Path) -> dict[str, float | bool | str]:
     try:
         stored = _validated_patch(
-            load_object(settings_path(root), label="research settings", error=W0Error)
+            load_object(settings_path(root), label="research settings", error=W0Error),
+            stored=True,
         )
         if "validation_percent" not in stored:
             raise W0Error("В настройках отсутствует доля проверки.")

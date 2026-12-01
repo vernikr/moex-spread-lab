@@ -159,8 +159,6 @@ def _write_h1_http_prereqs(root: Path) -> None:
         json.dumps(
             {
                 "validation_percent": 0,
-                "allow_failed_volume": False,
-                "allow_failed_capital": False,
                 "slippage_ticks": 1.0,
                 "initial_capital_rub": 100000.0,
                 "timeframe": "1h",

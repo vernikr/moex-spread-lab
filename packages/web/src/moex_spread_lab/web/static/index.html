@@ -59,11 +59,6 @@
         <label for="global-seed">Сид случайности</label>
         <div class="settings-value"><input id="global-seed" type="number" min="0" max="2147483647" step="1" required aria-describedby="seed-help"><span>0 — новый при каждом запуске</span></div>
         <p id="seed-help">От него считаются все случайные величины проекта: подбор параметров Optuna. Ненулевое значение делает каждый запуск воспроизводимым — тот же сид даёт тот же результат. При 0 каждый запуск берёт новый сид, и повторный запуск может дать другой результат.</p>
-        <fieldset class="screen-options">
-          <legend>При подборе параметров позволять учитывать спреды, не прошедшие проверку:</legend>
-          <label><input id="allow-failed-volume" type="checkbox" checked> на объём</label>
-          <label><input id="allow-failed-capital" type="checkbox" checked> на капитал</label>
-        </fieldset>
         <fieldset class="screen-options" id="data-refresh-section">
           <legend>Локальные рыночные данные</legend>
           <div class="shortfall-actions">

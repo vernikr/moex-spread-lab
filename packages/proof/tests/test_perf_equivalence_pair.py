@@ -31,8 +31,6 @@ class ProofPerfEquivalencePairTests(H1WorkspaceCase):
         settings = ResearchSettings(
             timeframe="1h",
             validation_percent=25,
-            allow_failed_volume=True,
-            allow_failed_capital=False,
             initial_capital_rub=30000.0,
             # Fixed seed: this test compares two runs, which must stay comparable.
             random_seed=41,

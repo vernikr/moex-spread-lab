@@ -1,4 +1,6 @@
-"""Global preferences, validation split, automatic sizing and independent research screens."""
+"""Global preferences, validation split, automatic sizing and retired-screen migration."""
+
+import json
 
 from _harness import (
     CAL_URL,
@@ -194,20 +196,11 @@ def verify_preferences(page, other, original, requests):
     )
 
 
-def edit_screens(page, volume, capital, share=0):
+def edit_period(page, share):
     with expect_api_json(page, "/api/proof/plateau") as profile:
-        saved = apply_settings(
-            page,
-            rerun=False,
-            allow_failed_volume=volume,
-            allow_failed_capital=capital,
-            validation_percent=share,
-        )
-    assert (
-        saved["allow_failed_volume"],
-        saved["allow_failed_capital"],
-        saved["validation_percent"],
-    ) == (volume, capital, share)
+        saved = apply_settings(page, rerun=False, validation_percent=share)
+    assert saved["validation_percent"] == share
+    assert not {"allow_failed_volume", "allow_failed_capital"}.intersection(saved)
     assert page.evaluate("checked.size") == 2
     assert profile["data"]["status"] == "measured"
     return profile["data"]
@@ -225,39 +218,51 @@ def run_screens(page, url):
         expect(tab.locator("#flags")).not_to_contain_text("Скрининг капитала")
         expect(tab.locator("#flags")).not_to_contain_text("Ликвидность")
     open_settings_modal(page)
-    for name in ("volume", "capital"):
-        expect(page.locator("#allow-failed-" + name)).to_be_checked()
-    page.locator("#allow-failed-capital").uncheck()
-    page.locator("#cancel-settings").click()
-    open_settings_modal(page)
-    expect(page.locator("#allow-failed-capital")).to_be_checked()
+    expect(page.locator("#allow-failed-volume,#allow-failed-capital")).to_have_count(0)
     page.keyboard.press("Escape")
     page.locator('[data-leaf="pair_screen||CNYRUBF/CRZ6"] input').check()
     with expect_api_json(page, "/api/proof/plateau") as combined:
         page.locator('[data-branch="calendar_native|SR"] input').check()
     assert combined["data"]["status"] == "measured"
-    assert edit_screens(page, True, False).get("excluded", []) == []
+    assert edit_period(page, 25).get("excluded", []) == []
     expect(page.locator("#group-profile-state")).not_to_contain_text("из 2")
-    assert edit_screens(page, False, True).get("excluded", []) == []
+    assert edit_period(page, 0).get("excluded", []) == []
     expect(page.locator("#charts-empty")).to_have_count(0)
     expect(page.locator("#window-list [data-gate]")).to_have_count(0)
     other.reload()
     ready(other)
     open_settings_modal(other)
-    expect(other.locator("#allow-failed-volume")).not_to_be_checked()
-    expect(other.locator("#allow-failed-capital")).to_be_checked()
+    expect(other.locator("#allow-failed-volume,#allow-failed-capital")).to_have_count(0)
     other.keyboard.press("Escape")
-    assert edit_screens(page, False, False, 25).get("excluded", []) == []
+    assert edit_period(page, 25).get("excluded", []) == []
     expect(page.locator("#group-profile-state")).not_to_contain_text("из 2")
-    assert edit_screens(page, True, True, 25)["validation_percent"] == 25
+    assert not {"allow_failed_volume", "allow_failed_capital"}.intersection(
+        page.evaluate("payload.evaluation")
+    )
     ready(page, "validation")
+
+
+def legacy_screen_settings(root):
+    screen_failures(root)
+    path = root / "data/analytics/research-settings.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "schema": "research-settings.v1",
+                "validation_percent": 0,
+                "allow_failed_volume": False,
+                "allow_failed_capital": False,
+            }
+        )
+    )
 
 
 def scenario(browser):
     with temporary_root() as root:
         for name, builder, run in (
             ("settings", two_calendar_windows, run_preferences),
-            ("screens", screen_failures, run_screens),
+            ("screens", legacy_screen_settings, run_screens),
         ):
             workspace = root / name
             workspace.mkdir()

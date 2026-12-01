@@ -231,7 +231,7 @@ def test_validation_liquidity_failure_does_not_veto_calendar_training_plateau(ca
     save_settings(
         service.root,
         # A fixed seed keeps the two runs comparable; seed 0 would draw a new one.
-        {"validation_percent": 25, "allow_failed_volume": False, "random_seed": 41},
+        {"validation_percent": 25, "random_seed": 41},
     )
     req = {**CALENDAR, "strategy": "zscore_mean_reversion"}
     before = research_run(service, req, optimize=True)
@@ -279,7 +279,6 @@ def test_funding_and_both_calendar_strategies_use_only_active_fields(
 
 def test_legacy_capital_flag_does_not_gate_the_calendar_book(calendar_service):
     cal = calendar_service
-    save_settings(cal.root, {"allow_failed_capital": False})
     no_capital = research_run(cal, {**CALENDAR, "quantity": 3}, optimize=True)
     assert no_capital["status"] == "maximum_found"
     assert no_capital["trial_count"] == TRIALS

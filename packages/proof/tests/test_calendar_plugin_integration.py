@@ -34,8 +34,6 @@ def _calendar_hourly_parity(root, request, service_factory):
             "random_seed": 41,
             "timeframe": "1h",
             "validation_percent": 20,
-            "allow_failed_volume": True,
-            "allow_failed_capital": True,
             "initial_capital_rub": 100000,
         },
     )

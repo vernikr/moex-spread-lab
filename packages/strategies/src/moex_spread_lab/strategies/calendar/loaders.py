@@ -17,7 +17,7 @@ from typing import Any
 
 from moex_spread_lab.data.iss.catalog import IssHistoryError, fetch_history
 
-from ..mart_sources import active_mart_index, mart_cached_till_date, mart_fetch_history
+from ..mart_sources import active_mart_index, mart_cached_till_date, mart_history_batch
 from .contracts import ASSETS, FX_SOURCE, HISTORY_FIELDS, HISTORY_FROM, contract_chain, spread_id
 
 
@@ -74,8 +74,7 @@ def fetch_inputs(
     def load(secid: str) -> tuple[str, dict[str, dict[str, Any]] | None]:
         try:
             source = (
-                mart_fetch_history(
-                    mart_root,
+                read_history(
                     cache_dir,
                     secid,
                     HISTORY_FROM,
@@ -100,7 +99,8 @@ def fetch_inputs(
         return secid, {str(row["TRADEDATE"]): row for row in source["rows"]}
 
     if opener is not None:
-        return {secid: rows for secid in secids if (rows := load(secid)[1])}
+        with mart_history_batch(mart_root) as read_history:
+            return {secid: rows for secid in secids if (rows := load(secid)[1])}
     with ThreadPoolExecutor(max_workers=6) as pool:
         return {secid: rows for secid, rows in pool.map(load, secids) if rows}
 

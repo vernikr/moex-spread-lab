@@ -14,6 +14,8 @@ import math
 import re
 import threading
 from collections import OrderedDict
+from collections.abc import Callable, Generator
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -221,22 +223,61 @@ def mart_fetch_history(  # noqa: PLR0913 - mirrors fetch_history parameters
     index = active_mart_index(root)
     if index is None:
         return None
+    return _fetch_index_history(
+        index, cache_dir, _HistoryQuery(secid, from_date, till_date, fields, allow_empty, error)
+    )
+
+
+@contextmanager
+def mart_history_batch(root: Path | None) -> Generator[Callable[..., Any]]:
+    """Pin one verified generation under its shared publication lock for a bounded batch.
+
+    No validation is cached across batches. Publication cannot replace the generation
+    until the caller has finished reading all requested histories.
+    """
+    with dataset_lock(root.resolve()) if root is not None else nullcontext():
+        index = active_mart_index(root) if root is not None else None
+        owner, active = threading.get_ident(), True
+
+        def read(
+            cache_dir: Path,
+            secid: str,
+            from_date: str,
+            till_date: str,
+            *,
+            fields: tuple[str, ...] = HISTORY_FIELDS,
+        ) -> dict[str, Any] | None:
+            if not active or threading.get_ident() != owner:
+                raise RuntimeError("mart history batch must be read inside its owning context")
+            if index is None:
+                return None
+            query = _HistoryQuery(secid, from_date, till_date, fields, False, IssHistoryError)
+            return _fetch_index_history(index, cache_dir, query)
+
+        try:
+            yield read
+        finally:
+            active = False
+
+
+def _fetch_index_history(
+    index: MartIndex, cache_dir: Path, query: _HistoryQuery
+) -> dict[str, Any] | None:
     try:
         cache_rel = cache_dir.resolve().relative_to(index.reader.root).as_posix()
     except ValueError:
         return None
-    query = _HistoryQuery(secid, from_date, till_date, fields, allow_empty, error)
     pages = index.pages_by_dir.get(cache_rel, {})
     all_rows, hashes, page_count, page_cache = _paginate_mart_history(index, pages, query)
     deduped = {str(row["TRADEDATE"]): row for row in all_rows if row.get("TRADEDATE")}
     rows = [deduped[key] for key in sorted(deduped)]
-    if not rows and (not allow_empty or all_rows):
-        raise error(f"empty EOD history for {secid}")
+    if not rows and (not query.allow_empty or all_rows):
+        raise query.error(f"empty EOD history for {query.secid}")
     return {
         "schema_version": HISTORY_SCHEMA,
-        "secid": secid,
-        "from": from_date,
-        "till": till_date,
+        "secid": query.secid,
+        "from": query.from_date,
+        "till": query.till_date,
         "row_count": len(rows),
         "page_count": page_count,
         "page_cache": page_cache,

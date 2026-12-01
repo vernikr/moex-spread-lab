@@ -94,3 +94,8 @@ Pair catalogs describe input/proof availability, not window-wide liquidity or ca
 ### V/C residual metadata cleanup (#413)
 
 Windows-catalog v6 removes the obsolete top-level `min_daily_volume` catalog threshold from daily, hourly and error/fallback envelopes and rejects v5 artifacts. This is distinct from `liquidity_gate` and proof `min_daily_volume_rule`: those describe existing per-observation/per-fill execution rules (including causal hourly volume and requested quantity), not a whole-window suitability verdict, and remain unchanged. Unused browser stress-multiple, working-buffer and fallback-volume constants are deleted rather than retained as dormant policy.
+
+
+## Bounded calendar history reads (#400)
+
+Offline calendar EOD loading pins one verified Data Mart generation for the synchronous history batch under the shared dataset/publication lock. Per-page URL/eligibility, pagination, missing-data and provenance checks remain unchanged; the generation is revalidated for every new batch. This removes repeated generation-signature/index acquisition for each contract, not integrity checks. The batch reader cannot escape its context or cross threads. Publication may wait for this bounded read to finish; no lock is held across catalog simulation or optimization. Standalone history reads and legacy/offline fallback retain their existing behavior.

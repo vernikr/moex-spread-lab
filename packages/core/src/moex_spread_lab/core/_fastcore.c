@@ -132,7 +132,7 @@ static int require_nonneg_delay(Py_ssize_t delay) {
     if (delay < 0) { PyErr_SetString(PyExc_ValueError, "delay must be >= 0"); return -1; }
     return 0;
 }
-static int buf_kind_match(char fmt, int itemsize, BufKind kind) {
+static int buf_kind_match(char fmt, Py_ssize_t itemsize, BufKind kind) {
     if (kind == BUF_DOUBLE) return fmt == 'd' && itemsize == 8;
     if (kind == BUF_INT32) return (fmt == 'i' || fmt == 'l') && itemsize == 4;
     return (fmt == 'B' || fmt == 'b' || fmt == '?') && itemsize == 1;

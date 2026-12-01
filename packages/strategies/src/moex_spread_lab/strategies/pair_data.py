@@ -76,7 +76,7 @@ def daily_volumes_from_columns(begins: list[str | None], volumes: list[int | Non
 
 
 def history_cache_dir(root: Path, pair_id: str) -> Path:
-    folder = "carry-history-cache" if pair_id == "CNYRUBF/CRZ6" else "carry-screen-history-cache"
+    folder = _catalog.pair_history_folder(pair_id)
     return root / "data" / folder
 
 

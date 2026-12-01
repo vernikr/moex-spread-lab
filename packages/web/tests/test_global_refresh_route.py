@@ -47,6 +47,22 @@ def test_production_http_route_reaches_iss_and_publishes(tmp_path, monkeypatch):
 
     def transport(request, **_kwargs):
         calls.append(request.full_url)
+        if "/iss/history/" in request.full_url:
+            secid = request.full_url.rsplit("/", 1)[-1].split(".")[0]
+            return IssResponse(
+                json.dumps(
+                    {
+                        "history": {
+                            "columns": ["TRADEDATE", "SECID", "SETTLEPRICE", "SWAPRATE"],
+                            "data": [
+                                ["2026-06-01", secid, 100, 0.25],
+                                ["2026-06-02", secid, 101, 0.0],
+                            ],
+                        },
+                        "history.cursor": {"columns": ["INDEX", "TOTAL"], "data": [[0, 2]]},
+                    }
+                ).encode()
+            )
         if "/candles." not in request.full_url:
             secid = request.full_url.rsplit("/", 1)[-1].split(".")[0]
             if "/engines/" not in request.full_url:
@@ -95,7 +111,7 @@ def test_production_http_route_reaches_iss_and_publishes(tmp_path, monkeypatch):
         conn.request("POST", "/api/data/refresh", "{}", {"Content-Type": "application/json"})
         response = conn.getresponse()
         report = json.loads(response.read())
-        assert response.status == 200
+        assert response.status == 200, report
         assert report["applied"], report
         assert len(calls) > 2
         assert all(url.startswith("https://iss.moex.com/") for url in calls)

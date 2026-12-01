@@ -103,7 +103,9 @@ def _snapshots(directories: Iterable[Path]) -> Iterator[HistoryPageSnapshot]:
         raise DataLakeError(f"cannot read ISS history cache: {exc}") from exc
 
 
-def history_tables(root: Path, directories: Iterable[Path]) -> tuple[pa.Table, pa.Table]:
+def history_tables(
+    root: Path, directories: Iterable[Path], *, page_prefix: str = ""
+) -> tuple[pa.Table, pa.Table]:
     """Read cache pages once, keeping eligibility and row order for replay."""
     pages: list[dict[str, Any]] = []
     rows: list[dict[str, Any]] = []
@@ -111,7 +113,7 @@ def history_tables(root: Path, directories: Iterable[Path]) -> tuple[pa.Table, p
         columns, raw_rows = _history(snapshot.page, snapshot.path)
         for row in raw_rows:
             _validate_row(columns, row, snapshot.path)
-        relative = snapshot.path.relative_to(root).as_posix()
+        relative = page_prefix + snapshot.path.relative_to(root).as_posix()
         total = index = None
         try:
             url = snapshot.page.get("url")

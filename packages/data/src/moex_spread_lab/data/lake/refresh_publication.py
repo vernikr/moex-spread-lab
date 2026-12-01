@@ -13,6 +13,7 @@ from typing import Any
 
 from .bar_types import DataLakeError
 from .contract_refresh import validate_required_terms
+from .history_refresh import HISTORY_GENERATION, validate_required_history
 from .inputs_manifest import build_inputs_manifest, read_inputs_manifest
 from .io import atomic_write_json, dataset_lock
 from .mart_builder import build_mart
@@ -42,6 +43,13 @@ def _copy_inputs(root: Path, candidate: Path) -> None:
         shutil.copytree(source, target, ignore=shutil.ignore_patterns("mart"))
     else:
         target.mkdir(parents=True)
+    # Promote retained funding evidence into the atomic generation once. Never mutate
+    # the serving legacy cache while fetching or publish newly downloaded pages there.
+    for folder in ("carry-history-cache", "carry-screen-history-cache"):
+        source_cache = root / "data" / folder
+        generation_cache = candidate / HISTORY_GENERATION / folder
+        if source_cache.is_dir() and not generation_cache.exists():
+            shutil.copytree(source_cache, generation_cache)
 
 
 def _build_generation(
@@ -55,6 +63,9 @@ def _build_generation(
     options = dict(manifest_options)
     require_contracts = options.pop("require_contracts", False)
     options.pop("contract_segments", None)
+    history_queries = options.pop("history_queries", None)
+    if history_queries is not None:
+        validate_required_history(candidate, history_queries)
     manifest = build_inputs_manifest(candidate, **options)
     required = [
         entry
@@ -141,6 +152,8 @@ def _refresh_candidate(
         return _build_generation(root, candidate, files, options)
     if options.get("require_contracts"):
         validate_required_terms(root, options["contract_segments"])
+    if options.get("history_queries") is not None:
+        validate_required_history(root, options["history_queries"])
     _copy_inputs(root, candidate)
     return current
 

@@ -17,6 +17,7 @@ from moex_spread_lab.core.constants import (
     ISS_DELAY_S,
     ISS_TIMEOUT_S,
 )
+from moex_spread_lab.core.w0 import W0Error
 
 from ..iss.catalog import normalize_iss_payload
 from ..iss.contract_description import contract_record, description
@@ -24,10 +25,12 @@ from ..iss.iss_candles import fetch_candle_series
 from ..iss.iss_http import IssIntakeError, fetch_json_with_raw
 from .bar_types import DataLakeError
 from .contract_refresh import prepare_contracts
+from .history_refresh import prepare_history
 from .inputs_manifest import resolve_candle_source
 from .legacy_series import read_legacy_series
 from .refresh_merge import overlap_start, payload_watermark
 from .refresh_orchestrator import (
+    ProgressCallback,
     RefreshOptions,
     SegmentFetcher,
     SegmentFetchResult,
@@ -95,7 +98,7 @@ def _merge(
     }
 
 
-def _failure(exc: IssIntakeError) -> str:
+def _failure(exc: W0Error) -> str:
     text = str(exc).lower()
     if "certificate_verify_failed" in text or "certificate verify failed" in text:
         return "tls_error"
@@ -136,8 +139,10 @@ class IssRefreshFetcher:
         self.contract_catalog: list[dict[str, Any]] | None = None
         self.completed: dict[tuple[str, str], tuple[str, bytes]] = {}
 
-    def _open(self, request: urllib.request.Request, **kwargs: Any) -> Any:
+    def _open(self, request: urllib.request.Request | str, **kwargs: Any) -> Any:
         self.check_cancelled()
+        if isinstance(request, str):
+            request = urllib.request.Request(request)
         return self.opener(request, **kwargs)
 
     def _request(
@@ -250,6 +255,17 @@ class IssRefreshFetcher:
             self.options.max_retries,
             self.options.sleep_fn,
             self.options.base_delay,
+        )
+
+    def prepare_history(
+        self,
+        staging: Path,
+        segments: list[dict[str, Any]],
+        progress: ProgressCallback | None = None,
+    ) -> tuple[dict[str, bytes], list[dict[str, Any]]]:
+        self.check_cancelled()
+        return prepare_history(
+            self.root, staging, segments, self._open, self.check_cancelled, _failure, progress
         )
 
     def __call__(self, seg: dict[str, Any]) -> SegmentFetchResult:

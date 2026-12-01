@@ -51,6 +51,13 @@ _EXACT_POLICIES: dict[str, _Policy] = {
         ("pair screen", "coverage health", "data-verify"),
         "Deterministic offline coverage manifest (msl.inputs-manifest.v1).",
     ),
+    "w1/history-requirements.json": _Policy(
+        "w1/history-requirements",
+        "active_input",
+        "keep",
+        ("funding history validation",),
+        "Required exact queries are co-published with the verified funding generation.",
+    ),
     "w1/historical-contracts.json": _Policy(
         "w1/historical-contracts",
         "active_input",
@@ -61,6 +68,13 @@ _EXACT_POLICIES: dict[str, _Policy] = {
 }
 
 _PREFIX_POLICIES: tuple[_Policy, ...] = (
+    _Policy(
+        "w1/history",
+        "active_input",
+        "keep",
+        ("funding proof", "offline mart rebuild"),
+        "Original ISS responses are part of the atomic funding generation, not disposable cache.",
+    ),
     _Policy(
         "w1/candles/1h",
         "active_input",

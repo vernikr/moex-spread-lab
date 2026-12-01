@@ -1,0 +1,239 @@
+"""Funding history is a required atomic input, not an incidental legacy cache snapshot."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from urllib.parse import urlsplit
+from urllib.request import Request
+
+import pytest
+
+from mart_test_fixtures import add_mart_support
+from moex_spread_lab.data import universe
+from moex_spread_lab.data.iss import iss_http
+from moex_spread_lab.data.lake import refresh_publication
+from moex_spread_lab.data.lake.history_refresh import (
+    HISTORY_GENERATION,
+    HISTORY_REQUIREMENTS,
+    prepare_history,
+    required_history,
+    validate_required_history,
+)
+from moex_spread_lab.data.lake.iss_refresh import make_iss_fetcher
+from moex_spread_lab.data.lake.mart_reader import MartReader
+from moex_spread_lab.data.lake.refresh_orchestrator import RefreshOptions, run_refresh
+from test_global_refresh_live import JsonResponse, candle_transport, file_snapshot
+
+PAIR = universe.PAIRS[0]
+FIRST, LAST = "2026-06-01", "2026-06-02"
+
+
+@pytest.fixture
+def options(tmp_path, monkeypatch):
+    monkeypatch.delenv("MOEX_OFFLINE_ONLY", raising=False)
+    monkeypatch.setitem(universe.HISTORY_WINDOWS, PAIR["pair_id"], (FIRST, LAST))
+    monkeypatch.setattr(iss_http.time, "sleep", lambda _: None)
+    add_mart_support(tmp_path, (PAIR["near"], PAIR["far"]))
+    return RefreshOptions(registry=(PAIR,), timeframes=("1d",), sleep_fn=lambda _: None)
+
+
+def _transport(calls, *, fail=None, rate=0.25, total=2, missing_field=False):
+    candles = candle_transport(calls)
+
+    def open_response(request, **kwargs):
+        url = request.full_url
+        if "/iss/history/" not in url:
+            return candles(request, **kwargs)
+        calls.append(url)
+        secid = urlsplit(url).path.rsplit("/", 1)[-1].removesuffix(".json")
+        if secid == fail:
+            raise OSError("simulated unavailable instrument")
+        fields = ["TRADEDATE", "SECID", "SETTLEPRICE", "SWAPRATE"]
+        rows = [[FIRST, secid, 100, rate], [LAST, secid, 101, 0.0]]
+        if missing_field:
+            fields = fields[:-1]
+            rows = [r[:-1] for r in rows]
+        return JsonResponse(
+            json.dumps(
+                {
+                    "history": {"columns": fields, "data": rows if total else []},
+                    "history.cursor": {"columns": ["INDEX", "TOTAL"], "data": [[0, total]]},
+                }
+            ).encode()
+        )
+
+    return open_response
+
+
+def _refresh(root, options, calls, **kwargs):
+    return run_refresh(
+        root,
+        make_iss_fetcher(root, options=options, opener=_transport(calls, **kwargs)),
+        options=options,
+    )
+
+
+def _history_reports(report):
+    return [r for r in report["segments"] if r["id"].startswith("history:")]
+
+
+def test_plan_exact_consumer_windows_deduplicated_across_timeframes(options):
+    segments = [
+        {**PAIR, "timeframe": tf, "window_from": LAST, "window_till": LAST} for tf in ("1d", "1h")
+    ]
+    queries = required_history(segments)
+    assert len(queries) == 2
+    assert {q["secid"] for q in queries} == {PAIR["near"], PAIR["far"]}
+    assert all((q["from"], q["till"]) == (FIRST, LAST) for q in queries)
+    assert all(q["folder"] == universe.pair_history_folder(PAIR["pair_id"]) for q in queries)
+    assert required_history([]) == []
+
+
+def test_publishes_history_and_requirements_without_mutating_legacy_cache(tmp_path, options):
+    calls = []
+    report = _refresh(tmp_path, options, calls)
+    assert report["applied"], report
+    assert len(_history_reports(report)) == 2
+    assert all(r["obtained"] for r in _history_reports(report))
+    assert (tmp_path / HISTORY_REQUIREMENTS).is_file()
+    assert not list((tmp_path / "data/carry-history-cache").glob("*.json"))
+    validate_required_history(tmp_path)
+    reader = MartReader(tmp_path)
+    pages = reader.history_pages()
+    assert len(pages) == 2
+    assert all(p["page"].startswith("data/carry-history-cache/") for p in pages)
+    assert all(p["cursor_total"] == 2 for p in pages)
+    before = file_snapshot(tmp_path)
+    assert _refresh(tmp_path, options, [])["unchanged"]
+    assert before == file_snapshot(tmp_path)
+
+
+def test_missing_instrument_blocks_all_apply_then_retry_only_missing(tmp_path, options):
+    first = _refresh(tmp_path, options, [], fail=PAIR["near"])
+    assert first["status"] == "failed"
+    assert not (tmp_path / HISTORY_REQUIREMENTS).exists()
+    assert not (tmp_path / "data/w1/candles").exists()
+    calls = []
+    assert _refresh(tmp_path, options, calls)["applied"]
+    assert len(calls) == 1
+    assert PAIR["near"] in calls[0]
+
+
+@pytest.mark.parametrize("kwargs", [{"total": 101}, {"total": 0}, {"missing_field": True}])
+def test_incomplete_empty_or_missing_funding_field_blocks_apply(tmp_path, options, kwargs):
+    before = file_snapshot(tmp_path)
+    report = _refresh(tmp_path, options, [], **kwargs)
+    assert report["status"] == "failed", report
+    assert before == file_snapshot(tmp_path)
+
+
+def test_null_and_published_zero_are_not_conflated(tmp_path, options):
+    report = _refresh(tmp_path, options, [], rate=None)
+    assert report["applied"], report
+    near = next(r for r in _history_reports(report) if r["funding"])
+    assert near["missing_rate_rows"] == 1
+    reader = MartReader(tmp_path)
+    near_page = next(p for p in reader.history_pages() if PAIR["near"] in p["page"])
+    assert [r["SWAPRATE"] for r in reader.history_rows(near_page["page"])] == [None, 0.0]
+
+
+def test_publication_failure_preserves_all_serving_files(tmp_path, options, monkeypatch):
+    assert _refresh(tmp_path, options, [])["applied"]
+    before = file_snapshot(tmp_path)
+    # A changed explicit query forces new isolated history intake.
+    monkeypatch.setitem(universe.HISTORY_WINDOWS, PAIR["pair_id"], (FIRST, "2026-06-03"))
+
+    def fail(*_args):
+        raise OSError("atomic exchange unavailable")
+
+    monkeypatch.setattr(refresh_publication, "exchange_directories", fail)
+    report = _refresh(tmp_path, options, [])
+    assert not report["applied"]
+    assert before == file_snapshot(tmp_path)
+
+
+def test_final_barrier_rejects_tampered_required_page(tmp_path, options):
+    assert _refresh(tmp_path, options, [])["applied"]
+    next((tmp_path / HISTORY_GENERATION).rglob("*.json")).unlink()
+    with pytest.raises(ValueError, match="missing or unverified"):
+        validate_required_history(tmp_path)
+
+
+def test_corrupt_cached_cursor_is_refetched_in_same_attempt(tmp_path, options):
+    folder = tmp_path / "data/carry-history-cache"
+    name = f"{PAIR['near']}-{FIRST}-{LAST}-0.json"
+    (folder / name).write_text('{"payload": {}}')
+    assert _refresh(tmp_path, options, [])["applied"]
+
+
+def test_cancel_during_history_never_applies(tmp_path, options):
+    def cancel_transport(*_args, **_kwargs):
+        raise ConnectionAbortedError("cancelled")
+
+    with pytest.raises(ConnectionAbortedError):
+        prepare_history(
+            tmp_path,
+            tmp_path / "staging",
+            [PAIR],
+            cancel_transport,
+            lambda: None,
+            lambda _: "invalid_data",
+        )
+    assert not (tmp_path / HISTORY_REQUIREMENTS).exists()
+
+
+def test_offline_refresh_cannot_fetch(tmp_path, options, monkeypatch):
+    monkeypatch.setenv("MOEX_OFFLINE_ONLY", "1")
+    calls = []
+    assert _refresh(tmp_path, options, calls)["status"] == "offline_disabled"
+    assert calls == []
+
+
+def test_excluded_pairs_do_not_trigger_history_intake(tmp_path, options):
+    calls = []
+    report = _refresh(tmp_path, replace(options, trading_days=set()), calls)
+    assert report["applied"]
+    assert _history_reports(report) == []
+    assert calls == []
+
+
+def test_required_inventory_cannot_be_silently_reduced(tmp_path, options):
+    assert _refresh(tmp_path, options, [])["applied"]
+    path = tmp_path / HISTORY_REQUIREMENTS
+    document = json.loads(path.read_bytes())
+    expected = document["queries"]
+    document["queries"] = []
+    path.write_text(json.dumps(document))
+    with pytest.raises(ValueError, match="differs from refresh plan"):
+        validate_required_history(tmp_path, expected)
+    path.unlink()
+    with pytest.raises(ValueError, match="inventory missing"):
+        validate_required_history(tmp_path, expected)
+
+
+def test_verified_legacy_history_is_reused_and_promoted(tmp_path, options):
+    calls = []
+    opener = _transport(calls)
+    for secid in (PAIR["near"], PAIR["far"]):
+        iss_http.fetch_history(
+            secid,
+            FIRST,
+            LAST,
+            cache_dir=tmp_path / "data/carry-history-cache",
+            delay_seconds=0,
+            opener=lambda url, **kw: opener(Request(url), **kw),
+        )
+    calls.clear()
+    assert _refresh(tmp_path, options, calls)["applied"]
+    assert len(calls) == 2
+    assert all("/candles." in url for url in calls)
+
+
+def test_no_source_row_is_not_fabricated(tmp_path, options, monkeypatch):
+    monkeypatch.setitem(universe.HISTORY_WINDOWS, PAIR["pair_id"], (FIRST, "2026-06-03"))
+    # The source reports exactly two rows for a three-day requested interval.
+    assert _refresh(tmp_path, options, [])["applied"]
+    reader = MartReader(tmp_path)
+    for page in reader.history_pages():
+        assert [r["TRADEDATE"] for r in reader.history_rows(page["page"])] == [FIRST, LAST]

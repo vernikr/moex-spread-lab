@@ -82,4 +82,10 @@ __all__ = [
     "PERPETUAL_HISTORY_STARTS",
     "PERPETUAL_HISTORY_TILL",
     "SCREEN_PAIRS",
+    "pair_history_folder",
 ]
+
+
+def pair_history_folder(pair_id: str) -> str:
+    """Canonical legacy query namespace shared by intake and offline consumers."""
+    return "carry-history-cache" if pair_id == "CNYRUBF/CRZ6" else "carry-screen-history-cache"

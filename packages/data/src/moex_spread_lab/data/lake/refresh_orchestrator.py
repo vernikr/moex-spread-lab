@@ -25,6 +25,7 @@ from moex_spread_lab.core.constants import (
 from moex_spread_lab.core.w0 import canonical_bytes, sha256_bytes
 from moex_spread_lab.data import universe as _universe
 
+from .history_refresh import required_history
 from .inputs_manifest import load_contracts, pair_window
 from .io import atomic_write_json, writer_lock
 from .refresh_publication import publish_inputs
@@ -235,6 +236,11 @@ def _collect(
             contract_reports = [
                 {"id": "contract:all", "obtained": False, "reason_code": "invalid_data"}
             ]
+    prepare_history = getattr(fetcher, "prepare_history", None)
+    history_files: dict[str, bytes] = {}
+    if prepare_history is not None:
+        history_files, history_reports = prepare_history(staging, plan["required"], progress)
+        contract_reports.extend(history_reports)
     staged: dict[str, bytes] = {}
     if all(item["obtained"] for item in [*reports, *contract_reports]):
         if progress:
@@ -247,6 +253,7 @@ def _collect(
             )
         staged = inputs.validate(plan["required"], reports, cancelled)
     staged.update(contract_files)
+    staged.update(history_files)
     reports.extend(contract_reports)
     return staged, reports
 
@@ -282,6 +289,9 @@ def _run(
         "excluded_nature": plan["excluded_nature"],
         "excluded_no_data": plan["excluded_no_data"],
         "total_required": total,
+        "total_required_history": len(required_history(plan["required"]))
+        if getattr(fetcher, "prepare_history", None) is not None
+        else 0,
     }
     if failed:
         return _save_report(
@@ -310,6 +320,9 @@ def _run(
         "trading_days": options.trading_days,
         "require_contracts": prepare_contracts is not None,
         "contract_segments": plan["required"],
+        "history_queries": required_history(plan["required"])
+        if getattr(fetcher, "prepare_history", None) is not None
+        else None,
     }
     try:
         applied, unchanged, message, digest = publish_inputs(

@@ -69,3 +69,15 @@ def test_fast_inventory_and_missing_data(tmp_path):
     fast = build_data_inventory(tmp_path, inspect_json=False)
     assert fast["files"][0]["classification"] == "active_input"
     assert "metadata" not in fast["files"][0] and not fast["json_inspection"]
+
+
+def test_generation_funding_evidence_is_not_a_disposable_cache(tmp_path):
+    for path in (
+        "w1/history/carry-history-cache/CNYRUBF-page.json",
+        "w1/history/carry-screen-history-cache/SBERF-page.json",
+        "w1/history-requirements.json",
+    ):
+        write_json(tmp_path, path, {})
+    entries = build_data_inventory(tmp_path)["files"]
+    assert len(entries) == 3
+    assert all(entry["classification"] == "active_input" for entry in entries)

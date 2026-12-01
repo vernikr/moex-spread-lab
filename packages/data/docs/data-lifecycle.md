@@ -198,3 +198,42 @@ Marts built before cursor preservation must be rebuilt explicitly with
 This is an offline atomic rebuild from retained source caches, not a network
 refresh. If the retained pages themselves lack evidence or later pages, explicit
 online intake is required; no runtime reader repairs them silently.
+
+### Required published funding history in global refresh
+
+The explicit live provider derives exact history queries for both legs of funded
+perpetual pairs from `universe.HISTORY_WINDOWS` and `pair_history_folder`, the same
+query identity used by carry and proof readers. It deduplicates across pairs and
+timeframes; a candle lifetime intersection does not silently change the history
+URL expected by a consumer. This does not extend the frozen research horizon.
+Calendar-only history requirements remain a separate universe and are not inferred
+from this funding list.
+
+Each required query reuses only a verified complete closed-range response, or
+fetches missing pages into the refresh staging area. Cursor totals, indices, row
+identity, dates and required field presence are checked. An empty required
+instrument response or an incomplete response blocks the entire apply. Valid
+staged queries survive a failed attempt for the next explicit retry. Cancellation
+never activates a partial generation; there is no implicit runtime download.
+
+Raw funding responses are retained as **active inputs** under
+`data/w1/history/{carry-history-cache,carry-screen-history-cache}` together with
+`data/w1/history-requirements.json`. On first migration, existing legacy folder
+contents are copied into the candidate; the legacy serving folders are never
+modified by refresh. Candidate construction revalidates the exact required-query
+inventory against the refresh plan and the retained pages before building its
+mart. The whole `data/w1` directory is still activated in one atomic exchange.
+The mart retains the historical logical page names (`data/carry-*-cache/...`),
+so existing proof provenance and queries do not depend on a physical relocation.
+Once present, generation-owned funding pages take precedence during offline
+rebuilds and further refreshes; legacy external funding caches are not merged
+back over the generation.
+
+A report's `validation_scope=complete_source_response` means all source rows
+were retrieved, not that an independent clearing occurred on every calendar
+date. Published zeros and null rate values are retained separately and counted
+in the report; an absent source row is not fabricated. Funding calculations keep
+their missing-rate/session failures. This intake change neither fills missing
+rates nor proves clearing semantics, effective historical contract terms, or
+that every funded hourly route is supported (see #412). Those economic evidence
+checks must not be weakened to make refresh succeed.

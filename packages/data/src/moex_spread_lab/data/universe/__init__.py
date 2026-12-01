@@ -29,6 +29,7 @@ from .pairs import (
     PERPETUAL_HISTORY_STARTS,
     PERPETUAL_HISTORY_TILL,
     SCREEN_PAIRS,
+    pair_history_folder,
 )
 
 __all__ = [
@@ -52,4 +53,5 @@ __all__ = [
     "SCREEN_PAIRS",
     "SYNTHETIC_TRIANGLE_PAIRS",
     "contract_chain",
+    "pair_history_folder",
 ]

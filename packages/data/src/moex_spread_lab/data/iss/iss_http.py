@@ -348,6 +348,8 @@ def fetch_history_json(
         try:
             raw, _, _ = read_response(url, timeout=timeout, opener=opener)
             break
+        except ConnectionAbortedError:
+            raise
         except (OSError, http.client.HTTPException) as exc:
             if attempt == 3:
                 raise error(f"history request failed: {url}: {exc}") from exc

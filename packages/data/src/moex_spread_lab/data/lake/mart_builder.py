@@ -18,6 +18,11 @@ from moex_spread_lab.core.w0 import (
 
 from .bar_types import DataLakeError
 from .contract_refresh import CURRENT, HISTORICAL, read_terms
+from .history_refresh import (
+    HISTORY_GENERATION,
+    history_requirements_digest,
+    validate_required_history,
+)
 from .inputs_manifest import INPUTS_MANIFEST_SCHEMA, manifest_path, resolve_candle_source
 from .io import atomic_write_json
 from .mart_benchmark import benchmark_table
@@ -164,12 +169,19 @@ def build_mart(root: Path, destination: Path, *, shared_root: Path | None = None
     shared = root if shared_root is None else shared_root
     manifest = _load_manifest(root)
     contracts, contract_hashes = _contracts(root, manifest)
-    directories = [shared / "data" / name for name in HISTORY_DIRS]
-    if any(not path.is_dir() for path in directories):
-        raise DataLakeError("missing history cache directory")
+    validate_required_history(root)
     series, candles = candle_table(root, _candle_paths(root))
     _verify_pair_sources(root, manifest, series)
-    pages, history = history_tables(shared, directories)
+    parts: list[tuple[pa.Table, pa.Table]] = []
+    for name in HISTORY_DIRS:
+        generated = root / HISTORY_GENERATION
+        base, prefix = (generated, "data/") if (generated / name).is_dir() else (shared, "")
+        directory = generated / name if prefix else shared / "data" / name
+        if not directory.is_dir():
+            raise DataLakeError("missing history cache directory")
+        parts.append(history_tables(base, [directory], page_prefix=prefix))
+    pages = pa.concat_tables([part[0] for part in parts])
+    history = pa.concat_tables([part[1] for part in parts])
     benchmark_hash, benchmark = benchmark_table(shared / "data/benchmark/lqdt-lineage.json")
     ruonia_hash, ruonia = ruonia_table(shared / "data/benchmark-cache/CBR_RUONIA.json")
     destination.mkdir(parents=True, exist_ok=False)
@@ -185,6 +197,7 @@ def build_mart(root: Path, destination: Path, *, shared_root: Path | None = None
         "schema_version": MART_SCHEMA,
         "inputs_manifest_sha256": manifest["manifest_sha256"],
         "contract_input_sha256": contract_hashes,
+        "history_requirements_sha256": history_requirements_digest(root),
         "benchmark_input_sha256": benchmark_hash,
         "ruonia_input_sha256": ruonia_hash,
         "candle_series": series,

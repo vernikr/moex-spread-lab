@@ -11,6 +11,9 @@ from moex_spread_lab.core.w0 import W0Error
 
 from .account_risk import DEFAULT_STRESS_VM_BUFFER, DEFAULT_UNCERTAINTY_BUFFER
 from .costs import TAKER_RATE_PERCENT, side_cost, tariff_profile
+from moex_spread_lab.constants import (
+    ALLOCATION_EPSILON,
+)
 
 _COST_KEYS = ("exchange_clearing", "broker", "slippage")
 
@@ -73,10 +76,10 @@ def maximum_quantity(
 
     qty = max(0, math.floor((budget - fixed) / (required + 2 * sum(unit_costs.values()))))
     # Component rounding can move the exact boundary by a kopeck.
-    while qty and requirement(qty) > budget + 1e-9:
+    while qty and requirement(qty) > budget + ALLOCATION_EPSILON:
         qty -= 1
     cap = int(budget / required) + 2
-    while qty < cap and requirement(qty + 1) <= budget + 1e-9:
+    while qty < cap and requirement(qty + 1) <= budget + ALLOCATION_EPSILON:
         qty += 1
     return qty
 

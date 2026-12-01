@@ -60,6 +60,23 @@ DEFAULT_SLIPPAGE_TICKS = 1.0        # why: assumed execution slippage in ticks f
 MAX_SLIPPAGE_TICKS = 10             # why: upper sanity bound on per-leg slippage input; beyond this the user-supplied figure is treated as a data error.
 
 # ---------------------------------------------------------------------------
+# Accounting — costs & sizing (broker terms; unverified until evidenced)
+# ---------------------------------------------------------------------------
+# VTB taker commission as a fraction of notional per side, by asset group, per the
+# MOEX A-09 tariff (TARIFF_SOURCE). These are placeholder broker terms: once
+# `broker_fee_effective_to` passes they are unevidenced, so pricing fails closed.
+TAKER_RATE_CURRENCY = 0.00462        # why: taker commission, currency futures (% of notional per side).
+TAKER_RATE_INTEREST = 0.01650        # why: taker commission, interest-rate futures.
+TAKER_RATE_STOCK = 0.01980           # why: taker commission, stock futures.
+TAKER_RATE_INDEX = 0.00660           # why: taker commission, index futures.
+TAKER_RATE_COMMODITY = 0.01320       # why: taker commission, commodity futures.
+TAKER_RATE_PERPETUAL_STOCK = 0.03000 # why: taker commission, perpetual stock futures.
+TAKER_RATE_DIGITAL = 0.04000         # why: taker commission, digital-asset futures.
+TAKER_RATE_PERCENT_DENOMINATOR = 100 # why: the commission table is in percent of notional, so divide by 100 to get a fraction.
+DATE_ISO_LEN = 10                    # why: length of an ISO YYYY-MM-DD date string; used to slice timestamps down to the day.
+ALLOCATION_EPSILON = 1e-9            # why: slack in the integer contract-size solver so a value just within budget is not rejected by float error.
+
+# ---------------------------------------------------------------------------
 # Data — ISS HTTP fetch (timeouts/delays/page sizes; duplicated across call sites)
 # ---------------------------------------------------------------------------
 ISS_TIMEOUT_S = 20.0           # why: per-request timeout for a normal ISS endpoint; long enough for a heavy history pull, short enough to fail fast and retry.

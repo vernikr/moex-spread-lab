@@ -13,6 +13,18 @@ from datetime import date
 from typing import Any, NamedTuple, cast
 
 from moex_spread_lab.core.w0 import W0Error
+from moex_spread_lab.constants import (
+    TAKER_RATE_CURRENCY,
+    TAKER_RATE_INTEREST,
+    TAKER_RATE_STOCK,
+    TAKER_RATE_INDEX,
+    TAKER_RATE_COMMODITY,
+    TAKER_RATE_PERPETUAL_STOCK,
+    TAKER_RATE_DIGITAL,
+    TAKER_RATE_PERCENT_DENOMINATOR,
+    DEFAULT_SLIPPAGE_TICKS,
+    MAX_SLIPPAGE_TICKS,
+)
 
 COST_SCHEMA = "cost-profile.v2"
 COST_COMPONENTS = ("exchange_clearing", "broker", "slippage")
@@ -20,13 +32,13 @@ COST_COMPONENTS = ("exchange_clearing", "broker", "slippage")
 SHORTFALL_TOLERANCE = 1e-7
 TARIFF_SOURCE = "https://www.moex.com/s93 (fetched 2026-11-08); docs/inputs/moy_online_praym.pdf"
 TAKER_RATE_PERCENT = {
-    "currency": 0.00462,
-    "interest": 0.01650,
-    "stock": 0.01980,
-    "index": 0.00660,
-    "commodity": 0.01320,
-    "perpetual_stock": 0.03000,
-    "digital": 0.04000,
+    "currency": TAKER_RATE_CURRENCY,
+    "interest": TAKER_RATE_INTEREST,
+    "stock": TAKER_RATE_STOCK,
+    "index": TAKER_RATE_INDEX,
+    "commodity": TAKER_RATE_COMMODITY,
+    "perpetual_stock": TAKER_RATE_PERPETUAL_STOCK,
+    "digital": TAKER_RATE_DIGITAL,
 }
 # Base instrument code -> MOEX tariff group. Expiry codes are stripped before lookup so
 # a new quarterly series (SiH7, EuH7, MMH7, S2H7) never needs a code change.
@@ -65,7 +77,7 @@ def tariff_group(secid: str) -> str | None:
 
 
 def tariff_profile(
-    slippage_ticks: object = 1.0,
+    slippage_ticks: object = DEFAULT_SLIPPAGE_TICKS,
     *,
     broker_fee: object = 0.0,
     broker_fee_effective_to: object = "2026-12-31",
@@ -73,7 +85,7 @@ def tariff_profile(
     if (
         not isinstance(slippage_ticks, (int, float))
         or isinstance(slippage_ticks, bool)
-        or not 0 <= slippage_ticks <= 10
+        or not 0 <= slippage_ticks <= MAX_SLIPPAGE_TICKS
     ):
         raise W0Error("slippage must be 0–10 ticks per leg and side")
     if (
@@ -188,7 +200,7 @@ def side_cost(
             raise W0Error(f"no tariff group assigned for {secid}")
         if group not in rates:
             raise W0Error(f"cost profile has no taker rate for {group}")
-        exchange += leg_price * tick_value / tick_size * rates[group] / 100 * quantity
+        exchange += leg_price * tick_value / tick_size * rates[group] / TAKER_RATE_PERCENT_DENOMINATOR * quantity
         if not native_spread or position == 0:
             slippage += slippage_ticks * tick_value * quantity
     return {

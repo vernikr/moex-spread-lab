@@ -19,6 +19,9 @@ from .sizing_fast import (
     positive,
     size_proof_fast_c,
 )
+from moex_spread_lab.constants import (
+    DATE_ISO_LEN,
+)
 
 AUTO_SIZING = "max_affordable"
 SIZING_POLICY = "max-affordable.v2"
@@ -208,7 +211,7 @@ class _Replay:
             row["funding_contracts"] = funding_q
         ledger.update(
             timestamp=row.get("timestamp", day),
-            session_date=row.get("session_date", day[:10]),
+            session_date=row.get("session_date", day[:DATE_ISO_LEN]),
             benchmark_mark_date=row.get("benchmark_mark_date"),
             position=self.sign if self.position else 0,
             quantity=quantity,

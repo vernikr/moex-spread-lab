@@ -1,4 +1,4 @@
-"""Tuning exceptions waive two named screens only; they do not fund larger books."""
+"""Retired pre-screens do not gate search; data and account integrity still apply."""
 
 import json
 from pathlib import Path
@@ -20,26 +20,6 @@ from proof_fixtures import screen_failures
 from test_proof_batch import ACTIVE, C, P
 
 
-def _assert_excluded_members(
-    preview: dict,
-    result: dict,
-    excluded: set[str],
-    svc: ProofService,
-    req: dict,
-    remaining: dict,
-) -> None:
-    assert result["status"] == "selection_requires_confirmation"
-    assert result["trial_count"] == 0
-    assert result["remaining_count"] == 2 - len(excluded)
-    assert preview["plateau"] is None
-    assert preview["excluded"] == result["excluded"]
-    assert {x["target"]["pair"] for x in result["excluded"]} == excluded
-    # A rejected member does not imply the other, waived (but failing) gate is enforced.
-    if len(excluded) == 1:
-        single = research_run(svc, {**req, "targets": [remaining]}, optimize=True)
-        assert single["status"] == "maximum_found"
-
-
 def _assert_selected_book(
     result: dict,
     share: float,
@@ -57,12 +37,7 @@ def _assert_selected_book(
     )
     for member in result["group"]["members"]:
         _assert_member_lamps(member, thin, share, svc)
-    # The pair catalog no longer rejects a low-volume window before simulation.
-    if thin == P:
-        assert svc.proof(ACTIVE)["selection"]["pair"] == ACTIVE["pair"]
-    else:
-        with pytest.raises(W0Error):
-            svc.proof(ACTIVE)
+    assert svc.proof(ACTIVE)["selection"]["pair"] == ACTIVE["pair"]
 
 
 def _assert_member_lamps(
@@ -149,7 +124,7 @@ def test_boolean_settings_rejected_without_partial_writes(tmp_path: Path, key, b
     [(False, 0), (True, 25)],
     ids=["wide", "thin"],
 )
-def test_all_four_combinations_in_preflight_search_report_and_live_lamps(
+def test_legacy_screen_settings_do_not_exclude_windows_from_search(
     tmp_path_factory: pytest.TempPathFactory,
     thin_calendar,
     share,
@@ -160,7 +135,7 @@ def test_all_four_combinations_in_preflight_search_report_and_live_lamps(
     screen_failures(root, thin_calendar=thin_calendar)
     svc = ProofService(root)
     req = {**ACTIVE, "targets": [P, C]}
-    thin, capital = (C, P) if thin_calendar else (P, C)
+    thin = C if thin_calendar else P
     cfg = save_settings(
         root,
         {
@@ -169,22 +144,14 @@ def test_all_four_combinations_in_preflight_search_report_and_live_lamps(
             "allow_failed_capital": allow_capital,
         },
     )
-    excluded = {
-        target["pair"]
-        for target, allowed in ((thin, allow_volume), (capital, allow_capital))
-        if not allowed
-    }
     preview = checked_plateau(svc, req)
     result = research_run(svc, req, optimize=True)
     assert preview["member_count"] == 2
     for key, value in cfg.items():
         assert preview[key] == value
-    if excluded:
-        _assert_excluded_members(
-            preview, result, excluded, svc, req, thin if allow_volume else capital
-        )
-    else:
-        _assert_selected_book(result, share, svc, req, thin)
+    assert preview.get("excluded", []) == []
+    assert result.get("excluded", []) == []
+    _assert_selected_book(result, share, svc, req, thin)
 
 
 def test_mid_search_settings_change_only_affects_next_request(tmp_path_factory):
@@ -211,8 +178,11 @@ def test_mid_search_settings_change_only_affects_next_request(tmp_path_factory):
             assert e[k] == v
     assert r["group"]["result_mean_pp"] is not None
     next_ = research_run(svc, req, optimize=True)
-    assert next_["remaining_count"] == 0
-    assert next_["validation_percent"] == 50
+    assert next_["status"] == "maximum_found"
+    assert next_.get("excluded", []) == []
+    assert next_["group"]["validation_percent"] == 50
+    assert not next_["group"]["allow_failed_volume"]
+    assert not next_["group"]["allow_failed_capital"]
 
 
 def test_no_free_margin_new_data_or_risk_override(tmp_path_factory):
@@ -251,7 +221,7 @@ def test_no_free_margin_new_data_or_risk_override(tmp_path_factory):
     assert r["trial_count"] == 0
     save_settings(root, {"allow_failed_volume": False})
     r = checked_plateau(svc, {**ACTIVE, "targets": [C], "allow_failed_volume": True})
-    assert r["plateau"] is None
+    assert r["plateau"] is not None
     assert not r["allow_failed_volume"]
 
 
@@ -292,13 +262,14 @@ def test_two_failed_screens_on_one_carry_window_still_allow_the_search(tmp_path_
     [(False, True), (True, False), (False, False)],
     ids=["volume-denied", "capital-denied", "both-denied"],
 )
-def test_waiving_the_failed_screens_leaves_nothing_to_search(tmp_path_factory, volume, capital):
+def test_legacy_screen_flags_do_not_prevent_carry_search(tmp_path_factory, volume, capital):
     root, svc = _volume_anomaly(tmp_path_factory, "waive-both")
     req = _search_request()
     save_settings(root, {"allow_failed_capital": capital, "allow_failed_volume": volume})
     r = research_run(svc, req, optimize=True)
-    assert r["remaining_count"] == 0
-    assert r["trial_count"] == 0
+    assert r["status"] == "maximum_found"
+    assert r["trial_count"] == TRIALS
+    assert r.get("excluded", []) == []
 
 
 def test_no_volume_observations_leave_the_plateau_unavailable(tmp_path_factory):

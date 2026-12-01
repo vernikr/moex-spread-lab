@@ -191,11 +191,11 @@ class CapitalReplayTests(ProofWorkspaceCase):
                         if automatic:
                             self.assertEqual(p["ledger"][0]["account_value_rub"], initial)
 
-    def test_current_capital_changes_both_catalog_checks_and_strict_group_admission(
+    def test_current_capital_does_not_trigger_preliminary_catalog_or_group_rejection(
         self,
     ):
         req = {**PAIR, "targets": TARGETS}
-        for initial, excluded in ((12000, 2), (60000, 0)):
+        for initial in (12000, 60000):
             save_settings(
                 self.root,
                 {"initial_capital_rub": initial, "allow_failed_capital": False},
@@ -212,10 +212,10 @@ class CapitalReplayTests(ProofWorkspaceCase):
             self.assertNotIn("passes_capital_screen", pair)
             self.assertNotIn("passes_capital_screen", native)
             live = checked_plateau(self.service, req)
-            self.assertEqual(len(live.get("excluded", [])), excluded)
+            self.assertEqual(live.get("excluded", []), [])
             self.assertEqual(live["initial_capital_rub"], initial)
             self.assertEqual(live["member_count"], 2)
-            self.assertEqual(live["status"], "unavailable" if excluded else "measured")
+            self.assertEqual(live["status"], "measured")
 
     def test_compact_rows_match_the_current_chart_and_are_not_a_previous_capital(self):
         for initial in (15000, 60000):

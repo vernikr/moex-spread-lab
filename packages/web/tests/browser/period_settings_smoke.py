@@ -1,7 +1,5 @@
 """Global preferences, validation split, automatic sizing and independent research screens."""
 
-import re
-
 from _harness import (
     CAL_URL,
     apply_settings,
@@ -211,6 +209,7 @@ def edit_screens(page, volume, capital, share=0):
         saved["validation_percent"],
     ) == (volume, capital, share)
     assert page.evaluate("checked.size") == 2
+    assert profile["data"]["status"] == "measured"
     return profile["data"]
 
 
@@ -232,15 +231,9 @@ def run_screens(page, url):
     with expect_api_json(page, "/api/proof/plateau") as combined:
         page.locator('[data-branch="calendar_native|SR"] input').check()
     assert combined["data"]["status"] == "measured"
-    assert len(edit_screens(page, True, False)["excluded"]) == 1
-    expect(page.locator("#group-profile-state")).to_contain_text("1 из 2")
-    expect(other.locator("#window-list tr.current [data-metric=rate]")).to_have_attribute(
-        "title", re.compile("Не пройден стресс-тест капитала")
-    )
-    page.locator("#auto-tune").click()
-    expect(page.locator("#compatibility-list")).to_contain_text("SRH3/SRM3")
-    page.keyboard.press("Escape")
-    assert len(edit_screens(page, False, True)["excluded"]) == 1
+    assert edit_screens(page, True, False).get("excluded", []) == []
+    expect(page.locator("#group-profile-state")).not_to_contain_text("из 2")
+    assert edit_screens(page, False, True).get("excluded", []) == []
     expect(page.locator("#charts-empty")).to_have_count(0)
     expect(page.locator("#window-list [data-gate]")).to_have_count(0)
     other.reload()
@@ -249,8 +242,8 @@ def run_screens(page, url):
     expect(other.locator("#allow-failed-volume")).not_to_be_checked()
     expect(other.locator("#allow-failed-capital")).to_be_checked()
     other.keyboard.press("Escape")
-    assert len(edit_screens(page, False, False, 25)["excluded"]) == 2
-    expect(page.locator("#group-profile-state")).to_contain_text("2 из 2")
+    assert edit_screens(page, False, False, 25).get("excluded", []) == []
+    expect(page.locator("#group-profile-state")).not_to_contain_text("из 2")
     assert edit_screens(page, True, True, 25)["validation_percent"] == 25
     ready(page, "validation")
 

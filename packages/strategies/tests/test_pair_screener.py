@@ -279,6 +279,28 @@ def test_build_result_honors_initial_capital_across_branches_and_stress(tmp_path
     assert carry["metrics"]["lqdt_return_pct"] > 0
 
 
+@pytest.mark.parametrize("strategy", ["mean_reversion", "funding_only"])
+def test_retired_stress_screen_does_not_block_an_affordable_run(
+    tmp_path: Path, strategy: str
+) -> None:
+    _write_fixture(tmp_path)
+    save_settings(tmp_path, {"initial_capital_rub": 30000.0})
+    result = build_result(
+        ScreenerInputs(tmp_path),
+        {
+            "pair": "CNYRUBF/CRZ6",
+            "strategy": strategy,
+            "parameters": {"lookback": 10} if strategy == "funding_only" else {},
+            "quantity": 4,
+        },
+    )
+    assert result["daily"][0]["B"] == pytest.approx(30000.0)
+    assert result["metrics"]["stress_remaining_capital_rub"] < 0
+    assert result["metrics"]["current_pair_margin_rub"] < 30000
+    if strategy == "funding_only":
+        assert result["metrics"]["closed_trades"] + result["metrics"]["open_positions"] > 0
+
+
 def test_build_result_through_ignores_post_cutoff_thin_volume_and_funding_gaps(
     tmp_path: Path,
 ) -> None:

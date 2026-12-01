@@ -246,7 +246,7 @@ def test_validation_liquidity_failure_does_not_veto_calendar_training_plateau(ca
     after = research_run(service, req, optimize=True)
     for k in ("status", "selected_parameters", "candidates", "plateau"):
         assert before[k] == after[k]
-    assert "ликвидности" in after["evaluation"]["result"]["reason"]
+    assert before["evaluation"]["result"] == after["evaluation"]["result"]
 
 
 @pytest.mark.parametrize(
@@ -277,14 +277,14 @@ def test_funding_and_both_calendar_strategies_use_only_active_fields(
     assert all(set(t["parameters"]) == active for t in result["candidates"])
 
 
-def test_capital_screen_waiver_still_gates_the_calendar_book(calendar_service):
+def test_legacy_capital_flag_does_not_gate_the_calendar_book(calendar_service):
     cal = calendar_service
     save_settings(cal.root, {"allow_failed_capital": False})
     no_capital = research_run(cal, {**CALENDAR, "quantity": 3}, optimize=True)
-    assert no_capital["status"] == "unavailable"
-    assert no_capital["trial_count"] == 0
-    assert no_capital["selected_parameters"] is None
-    assert all(f["score"] is None for f in no_capital["plateau"]["fields"].values())
+    assert no_capital["status"] == "maximum_found"
+    assert no_capital["trial_count"] == TRIALS
+    assert no_capital["selected_parameters"] is not None
+    assert no_capital.get("excluded", []) == []
 
 
 def test_short_series_and_invalid_values_never_produce_a_fake_plateau(pair_service):

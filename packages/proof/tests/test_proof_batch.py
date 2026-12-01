@@ -221,13 +221,15 @@ def test_only_holdout_liquidity_changes_neither_trials_nor_winner_or_lamps(servi
     for k in ("status", "candidates", "selected_parameters", "plateau"):
         assert before[k] == after[k]
     assert g["member_count"] == 2
-    assert g["result_mean_pp"] is None
-    assert g["training_mean_pp"] is not None
-    assert "ликвидности" in g["members"][1]["evaluation"]["result"]["reason"]
+    assert g["result_mean_pp"] == before["group"]["result_mean_pp"]
+    assert g["training_mean_pp"] == before["group"]["training_mean_pp"]
+    assert all(
+        "ликвидности" not in m["evaluation"]["result"].get("reason", "") for m in g["members"]
+    )
     save_settings(root, {"validation_percent": 0})
-    blocked = search(service, targets=[P, C])
-    assert blocked["remaining_count"] == 1
-    assert blocked["excluded"][0]["target"] == P
+    whole_window = search(service, targets=[P, C])
+    assert whole_window["status"] == "maximum_found"
+    assert whole_window.get("excluded", []) == []
 
 
 def test_no_exposure_is_weighted_zero_not_a_dropped_member(service, batch_root):

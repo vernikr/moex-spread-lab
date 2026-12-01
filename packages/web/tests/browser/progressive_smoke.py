@@ -55,6 +55,11 @@ def scenario(browser):
             assert page.evaluate("payload.run_id") != first_id
             release.set()
             ready(page)
+            # The primary chart can be ready while its replacement plateau is still in flight.
+            page.wait_for_function(
+                "() => payload?.selection.pair === 'SRM3/SRU3' && !!payload.plateau",
+                timeout=10000,
+            )
             assert page.evaluate("payload.selection.pair") == "SRM3/SRU3"
             assert page.evaluate("!!payload.plateau"), {
                 "status": page.locator("#status").text_content()

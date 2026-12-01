@@ -99,7 +99,7 @@ def test_holdout_changes_do_not_choose_a_different_strategy_or_trial_sequence(se
     assert after["group"]["member_count"] == 1
 
 
-def test_both_screen_permissions_still_gate_every_family_on_the_same_fixed_cohort(
+def test_legacy_screen_permissions_do_not_gate_the_fixed_cohort(
     funded_root,
 ):
     root = funded_root / "screens"
@@ -113,18 +113,10 @@ def test_both_screen_permissions_still_gate_every_family_on_the_same_fixed_cohor
     ):
         save_settings(root, {"allow_failed_volume": volume, "allow_failed_capital": capital})
         result = search(screens, targets=TARGETS)
-        excluded = {
-            t["pair"] for t, allow in ((TARGETS[0], volume), (TARGETS[1], capital)) if not allow
-        }
-        if excluded:
-            assert result["status"] == "selection_requires_confirmation"
-            assert {e["target"]["pair"] for e in result["excluded"]} == excluded
-            assert result["trial_count"] == 0
-            assert result["remaining_count"] == 2 - len(excluded)
-        else:
-            assert result["status"] == "maximum_found"
-            assert result["group"]["member_count"] == 2
-            assert result["selected_strategy"] == "mean_reversion"
+        assert result["status"] == "maximum_found"
+        assert result.get("excluded", []) == []
+        assert result["group"]["member_count"] == 2
+        assert result["selected_strategy"] == "mean_reversion"
 
 
 def test_one_capital_split_slippage_snapshot_for_every_family_and_trial(service, funded_root):

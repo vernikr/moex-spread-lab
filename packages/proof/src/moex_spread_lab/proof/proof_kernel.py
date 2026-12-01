@@ -89,7 +89,7 @@ def measure_scalar_train(
     settings: ResearchSettings,
 ) -> _Obj:
     """Score one metrics-only training replay; missing evidence is never a zero."""
-    if reason := admission(proof, settings):
+    if reason := admission(proof):
         return {"utility": None, "reason": reason}
     summary: _Summary = proof["_scalar_train_summary"]
     _initial, _p0, end_price, end_wealth, end_cum_net, start_wealth, shortfall, exposed = summary
@@ -243,7 +243,7 @@ def _measure(
     """Measure a continuous ledger; the last training mark is validation's opening balance."""
     if "_scalar_train_summary" in proof and not split.validation:
         return measure_scalar_train(proof, marks, split, settings)
-    if reason := admission(proof, settings):
+    if reason := admission(proof):
         return {"utility": None, "reason": reason}
     net_change, hurdle, train_x, result_x = _period_evaluation(proof, marks, split)
     train_rate = train_x / len(split.training)
@@ -277,13 +277,9 @@ def _measure(
     }
 
 
-def admission(proof: _Obj, settings: ResearchSettings) -> str | None:
+def admission(proof: _Obj) -> str | None:
     if "min_leg_volume" in proof["window"] and proof["window"]["min_leg_volume"] is None:
         return "Нет наблюдений с положительным объёмом обеих ног."
-    if not settings.allow_failed_capital and not proof["window"]["passes_capital_screen"]:
-        return "Не пройден стресс-тест капитала."
-    if not settings.allow_failed_volume and not proof["window"]["tradable_every_day"]:
-        return "Не пройдено правило ликвидности."
     if (
         proof["selection"]["strategy"] == "mean_reversion"
         and proof["instrument"]["family"] == "perpetual_quarterly_same_asset"
@@ -388,7 +384,7 @@ class StudyWindow:
         probe = dict(self.seed)
         if "lookback" in probe:
             probe["lookback"] = min(probe["lookback"], len(self.split.training) - 2)
-        return admission(self.proof(probe, training=True), self.settings)
+        return admission(self.proof(probe, training=True))
 
     @measure_phase("final_report")
     def report(self, point: Mapping[str, float]) -> _Obj:

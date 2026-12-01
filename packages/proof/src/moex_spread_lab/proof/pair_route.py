@@ -194,8 +194,8 @@ def _plugin_parameters(plugin: Any, request: Any, pair: Any, settings: Any) -> d
     return params
 
 
-def _validate_pair_screen(
-    inputs: Any, pair: Any, funding: Any, screen_strategy: Any, settings: ResearchSettings
+def _validate_pair_data(
+    inputs: Any, pair: Any, funding: Any, proof_strategy: Any, settings: ResearchSettings
 ) -> None:
     tf = get_timeframe(settings.timeframe)
     if not tf.supports_pair_proof:
@@ -207,12 +207,8 @@ def _validate_pair_screen(
         timeframe=settings.timeframe,
     )
     entry = cast(dict[str, Any], catalog["pairs"][0])
-    if not cast(dict[str, Any], entry["proof_strategies"]).get(screen_strategy):
-        raise W0Error(cast(str, cast(dict[str, Any], entry["data_reasons"])[screen_strategy]))
-    if not (settings.validation_percent or settings.allow_failed_volume) and not cast(
-        dict[str, Any], entry["strategies"]
-    ).get(screen_strategy):
-        raise W0Error("Не пройдено правило ликвидности пары.")
+    if not cast(dict[str, Any], entry["proof_strategies"]).get(proof_strategy):
+        raise W0Error(cast(str, cast(dict[str, Any], entry["data_reasons"])[proof_strategy]))
 
 
 def _validate_pair_request(
@@ -278,10 +274,10 @@ def prepare_pair(
         strategy not in builtin_pair_strategies() and carry_plugin is None
     ):
         raise W0Error("неизвестная стратегия")
-    screen_strategy = "funding_only" if carry_plugin is not None else strategy
+    proof_strategy = "funding_only" if carry_plugin is not None else strategy
     inputs = service.screener_inputs
     funding = ProofFunding(inputs)
-    _validate_pair_screen(inputs, pair, funding, screen_strategy, settings)
+    _validate_pair_data(inputs, pair, funding, proof_strategy, settings)
 
     @cache
     def risk_for(quantity: Any) -> Any:
@@ -294,8 +290,6 @@ def prepare_pair(
             reference_prices=reference_prices,
             loaded_contracts=mart_pair_contracts(inputs.contracts, near, far),
         )
-        if not settings.allow_failed_capital and not risk["summary"]["all_scenarios_passed"]:
-            raise W0Error("пара не проходит стресс-экран рабочего капитала")
         return risk
 
     instruments = load_instruments(inputs.contracts)

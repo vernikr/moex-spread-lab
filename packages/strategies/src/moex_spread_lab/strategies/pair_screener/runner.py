@@ -136,8 +136,6 @@ def _run_mean_reversion_branch(req: _BranchReq) -> StrategyRunOutcome:
         quantity=qty,
         reference_prices=(series["rows"][0]["near_close"], series["rows"][0]["far_close"]),
     )
-    if not risk["summary"]["all_scenarios_passed"]:
-        raise ScreenerError("пара не проходит стресс-экран рабочего капитала")
     funding_swaprates: dict[str, float] = {}
     funding_source = None
     evidence = None
@@ -221,8 +219,6 @@ def _run_funding_only_branch(req: _BranchReq) -> StrategyRunOutcome:
         quantity=qty,
         reference_prices=(study["rows"][0]["near_settle"], study["rows"][0]["far_settle"]),
     )
-    if not risk["summary"]["all_scenarios_passed"]:
-        raise ScreenerError("пара не проходит стресс-экран рабочего капитала")
     summary = report["summary"]
     provenance = {
         "near_history_hashes": near_source["source"]["raw_response_sha256"],

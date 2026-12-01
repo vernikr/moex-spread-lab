@@ -155,10 +155,10 @@ def test_no_focus_order_or_holdout_leak_and_exact_winner_profile(service):
     assert alone["member_count"] == 1
     assert alone["plateau"] == research_run(service, ACTIVE, optimize=False)["plateau"]
     save_settings(service.root, {"validation_percent": 0})
-    blocked = profile(service)
-    assert blocked["status"] == "unavailable"
-    assert blocked["plateau"] is None
-    assert blocked["excluded"][0]["target"] == P
+    whole_window = profile(service)
+    assert whole_window["status"] == "measured"
+    assert whole_window["plateau"] is not None
+    assert whole_window.get("excluded", []) == []
 
 
 def test_incompatible_or_invalid_center_is_not_profiled_on_a_subset_or_clamped(service):

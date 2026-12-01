@@ -1,5 +1,5 @@
 import {
-  GRID_STEP_EPSILON,
+  GRID_SNAP_EPSILON,
   PROGRESS_PERCENT_MAX,
   PROGRESS_PERCENT_MIN,
 } from './constants.js';
@@ -100,7 +100,7 @@ function specAccepts(s, value) {
   if (s.kind === 'int' && !Number.isInteger(value)) return false;
   if (value < s.min_value || value > s.max_value) return false;
   const grid = (value - s.min_value) / s.step;
-  return Math.abs(grid - Math.round(grid)) <= GRID_STEP_EPSILON;
+  return Math.abs(grid - Math.round(grid)) <= GRID_SNAP_EPSILON;
 }
 
 function specsAcceptPoint(strategyId, params, options) {

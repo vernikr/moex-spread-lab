@@ -53,8 +53,7 @@ export const OLS_MIN_POINTS = 3; // why: a line needs three points before its tr
 export const STOCH_RANGE_MIN = 0; // why: stochastic position is reported on a bounded 0..100 scale where 0 is the window low.
 export const STOCH_RANGE_MAX = 100; // why: 100 is the window high; the bounded scale makes "where inside the recent range" readable at a glance.
 export const STOCH_NEUTRAL_MIDPOINT = 50; // why: a flat or too-short window has no position in its range, so it is reported as the neutral midpoint rather than faking an extreme.
-export const GRID_SNAP_EPSILON = 1e-6; // why: tolerance for "this input sits on the parameter grid"; absorbs float rounding without accepting a genuinely off-step value.
-export const GRID_STEP_EPSILON = 1e-9; // why: same on-grid tolerance the risk sizing math uses; the two must agree or a value the server accepts can be rejected by the form. Kept equal to the shared Python sizing tolerance.
+export const GRID_SNAP_EPSILON = 1e-9; // why: tolerance for "this input sits on the parameter grid"; it mirrors the shared Python sizing tolerance (core GRID_SNAP_EPSILON) so a value the server accepts is never rejected by the form. A looser 1e-6 copy lived here until #402, unreferenced, while its comment claimed the values already agreed.
 
 // ---------------------------------------------------------------------------
 // Typography & price display

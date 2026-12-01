@@ -66,7 +66,7 @@ def test_ui_registry_mirrors_the_server_values_it_must_match() -> None:
         "FALLBACK_MIN_DAILY_VOLUME": "MIN_DAILY_VOLUME",
         "DEFAULT_VALIDATION_PERCENT_MAX": "MAX_VALIDATION_PERCENT",
         "DEFAULT_SLIPPAGE_TICKS": "DEFAULT_SLIPPAGE_TICKS",
-        "GRID_STEP_EPSILON": "GRID_SNAP_EPSILON",
+        "GRID_SNAP_EPSILON": "GRID_SNAP_EPSILON",
         "MONEY_DECIMALS": None,
     }
     for ui_name, server_name in mirrors.items():

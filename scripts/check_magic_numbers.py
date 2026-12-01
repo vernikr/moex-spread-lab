@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Detect magic numbers outside the canonical registry (issue #401, D3).
+
+Scans production source for numeric literals that are NOT:
+
+* in the registry file(s) — exempt by design (the single source of truth);
+* documentation: ``.md`` files, comments, docstrings, string literals;
+* in the curated non-magic allowlist (genuinely derived/obvious values);
+* in the baseline snapshot (``scripts/.magic_baseline.json``) — the set of
+  literals present before migration began, tightened slice by slice;
+* marked with an inline opt-out: ``# magic-ok: <reason>`` (JS: ``// magic-ok: <reason>``);
+  a marker without a reason fails the check (no silent suppression).
+
+Also enforces the rationale gate (issue #401, D4): every ``UPPER_SNAKE`` numeric
+constant in the registry must carry a ``why:`` comment in business language.
+
+Exit non-zero on any violation. Designed to run in CI / ``check_health.sh`` with
+only the stdlib, mirroring ``scripts/check_health.py``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import tokenize
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+# Registry file(s) exempt from scanning and the source of truth for values.
+REGISTRY_FILES = [ROOT / "src" / "moex_spread_lab" / "constants.py"]
+BASELINE_PATH = ROOT / "scripts" / ".magic_baseline.json"
+
+# Curated, genuinely non-magic values that stay allowed forever (the end-state
+# allowlist). These are derived/obvious quantities, not tunable judgment calls.
+NON_MAGIC = {
+    "0", "1", "2", "3", "4",            # identity / ordinal / `*2` doubling
+    "24", "60", "365", "86400",         # calendar/time basis (documented in registry)
+    "512", "1024", "4096", "256",       # binary buffer/IO granularity
+}
+
+# Locations never scanned.
+EXCLUDE_DIRS = {
+    ".git", "docs", "vendor", "node_modules", "__pycache__",
+    ".venv", ".arena", ".next", "dist", "build", ".pytest_cache",
+}
+PY_TEST_MARKER = "tests"  # any path segment named "tests" is skipped
+
+MAGIC_OK_PY = "# magic-ok:"
+MAGIC_OK_JS = "// magic-ok:"
+
+NUM_RE = re.compile(r"(?<![\w.])(\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?j?)(?![\w.])")
+
+UPPER_ASSIGN_RE = re.compile(r"^\s*([A-Z_][A-Z0-9_]*)\s*=")
+
+
+def py_files() -> list[Path]:
+    out = []
+    for base in ("src", "packages", "scripts"):
+        d = ROOT / base
+        if not d.exists():
+            continue
+        for dirpath, dirnames, filenames in os.walk(d):
+            parts = set(Path(dirpath).parts)
+            dirnames[:] = [n for n in dirnames if n not in EXCLUDE_DIRS]
+            for fn in filenames:
+                if not fn.endswith(".py"):
+                    continue
+                if PY_TEST_MARKER in Path(dirpath).parts:
+                    continue
+                p = Path(dirpath) / fn
+                if p in REGISTRY_FILES or p == Path(__file__).resolve():
+                    continue
+                out.append(p)
+    return out
+
+
+def js_files() -> list[Path]:
+    out = []
+    base = ROOT / "packages" / "web" / "src"
+    if not base.exists():
+        return out
+    for dirpath, dirnames, filenames in os.walk(base):
+        dirnames[:] = [n for n in dirnames if n not in EXCLUDE_DIRS]
+        for fn in filenames:
+            if fn.endswith((".js", ".ts")) and not fn.endswith(".d.ts"):
+                out.append(Path(dirpath) / fn)
+    return out
+
+
+def scan_py(path: Path, violations: list[str], baseline: set[str]) -> None:
+    try:
+        with open(path, "rb") as fh:
+            tokens = list(tokenize.tokenize(fh.readline))
+    except (OSError, tokenize.TokenError):
+        return
+    for tok in tokens:
+        if tok.type != tokenize.NUMBER:
+            continue
+        raw = tok.string
+        if raw in NON_MAGIC or raw in baseline:
+            continue
+        line = tok.line or ""
+        if MAGIC_OK_PY in line:
+            reason = line.split(MAGIC_OK_PY, 1)[1].strip()
+            if not reason:
+                violations.append(f"{path}:{tok.start[0]}: magic-ok marker without a reason")
+            continue
+        violations.append(f"{path}:{tok.start[0]}: {raw}  :: {line.strip()[:90]}")
+
+
+def scan_js(path: Path, violations: list[str], baseline: set[str]) -> None:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return
+    for i, line in enumerate(text.splitlines(), 1):
+        if line.strip().startswith("//") or MAGIC_OK_JS in line:
+            if MAGIC_OK_JS in line:
+                reason = line.split(MAGIC_OK_JS, 1)[1].strip()
+                if not reason:
+                    violations.append(f"{path}:{i}: magic-ok marker without a reason")
+            continue
+        for m in NUM_RE.finditer(line):
+            raw = m.group(1).replace("_", "")
+            # keep the original token shape for baseline matching
+            if raw in NON_MAGIC or m.group(1) in baseline:
+                continue
+            try:
+                val = float(raw)
+            except ValueError:
+                continue
+            if isinstance(val, float) or abs(val) >= 10:
+                violations.append(f"{path}:{i}: {m.group(1)}  :: {line.strip()[:90]}")
+
+
+def check_rationale(violations: list[str]) -> None:
+    """D4 gate: every UPPER_SNAKE constant in the registry needs a `why:`."""
+    for registry in REGISTRY_FILES:
+        if not registry.exists():
+            continue
+        lines = registry.read_text(encoding="utf-8").splitlines()
+        for idx, line in enumerate(lines):
+            if not UPPER_ASSIGN_RE.match(line):
+                continue
+            if line.lstrip().startswith("#"):
+                continue
+            if "why:" in line:
+                continue
+            nxt = lines[idx + 1] if idx + 1 < len(lines) else ""
+            if "why:" in nxt:
+                continue
+            violations.append(f"{registry}:{idx + 1}: constant missing business `why:`  :: {line.strip()[:90]}")
+
+
+def collect_baseline() -> set[str]:
+    if not BASELINE_PATH.exists():
+        return set()
+    try:
+        data = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return set()
+    return set(data.get("literals", []))
+
+
+def emit_baseline() -> None:
+    found: set[str] = set()
+    for p in py_files():
+        try:
+            with open(p, "rb") as fh:
+                toks = list(tokenize.tokenize(fh.readline))
+        except (OSError, tokenize.TokenError):
+            continue
+        for tok in toks:
+            if tok.type == tokenize.NUMBER:
+                found.add(tok.string)
+    for p in js_files():
+        try:
+            text = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            if line.strip().startswith("//") or MAGIC_OK_JS in line:
+                continue
+            for m in NUM_RE.finditer(line):
+                found.add(m.group(1))
+    BASELINE_PATH.write_text(
+        json.dumps({"literals": sorted(found)}, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    print(f"baseline: {len(found)} distinct literals written to {BASELINE_PATH}")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Detect magic numbers outside the registry.")
+    ap.add_argument("--emit-baseline", action="store_true",
+                    help="scan the current tree and write scripts/.magic_baseline.json, then exit")
+    ap.add_argument("--no-baseline", action="store_true",
+                    help="ignore the baseline (strict ratchet mode)")
+    args = ap.parse_args()
+
+    if args.emit_baseline:
+        emit_baseline()
+        return 0
+
+    baseline = set() if args.no_baseline else collect_baseline()
+    violations: list[str] = []
+
+    for p in py_files():
+        scan_py(p, violations, baseline)
+    for p in js_files():
+        scan_js(p, violations, baseline)
+    check_rationale(violations)
+
+    if violations:
+        print("magic-number check FAILED:")
+        for v in violations:
+            print("  " + v)
+        return 1
+    print("magic-number check OK: no unapproved literals outside the registry.")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except BrokenPipeError:
+        # Downstream (e.g. `| head`) closed the pipe; not a check failure.
+        sys.exit(0)

@@ -32,6 +32,7 @@
 - Don't add error handling for impossible scenarios. Validate only at system boundaries.
 - No comments by default. Comment only on WHY.
 - Don't explain WHAT — names already make that clear.
+- Numeric literals that are parameters, thresholds, limits, timeouts, rates, page sizes or scales must be declared **once** in `src/moex_spread_lab/constants.py` (the single magic-number registry, issue #401) and imported by name; inline literals elsewhere are a defect. Document every value with a business-language `why:` — what the number is accountable for and, where knowable, where its value came from and why — with **no references to code artifacts** (no "function X", "module Y", "see Z.py"). The `scripts/check_magic_numbers.py` gate enforces this and the `why:` requirement; mark an unavoidable exception with `# magic-ok: <reason>` (JS: `// magic-ok: <reason>`). Duplicate values that mean the same thing must share one canonical constant (dedup tracked in sub-issue #402).
 
 ## GitHub Project & Issue workflow
 

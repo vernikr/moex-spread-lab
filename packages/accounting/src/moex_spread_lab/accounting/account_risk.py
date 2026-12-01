@@ -7,14 +7,16 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from moex_spread_lab.constants import (
+    DEFAULT_INITIAL_CAPITAL,
+    DEFAULT_KEY_RATE,
+    DEFAULT_STRESS_VM_BUFFER,
+    DEFAULT_UNCERTAINTY_BUFFER,
+)
 from moex_spread_lab.core.margin import leg_notional, margin_metadata, pair_margin
 from moex_spread_lab.core.w0 import W0Error, load_contracts
 
 ACCOUNT_RISK_SCHEMA = "vtb-account-risk.v1"
-DEFAULT_INITIAL_CAPITAL = 30_000.0
-DEFAULT_STRESS_VM_BUFFER = 5_000.0
-DEFAULT_UNCERTAINTY_BUFFER = 5_000.0
-DEFAULT_KEY_RATE = 0.14
 
 
 class AccountRiskError(W0Error):

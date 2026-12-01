@@ -1,0 +1,100 @@
+"""Canonical numeric constants for moex-spread-lab.
+
+Every tunable parameter, threshold, limit, timeout, rate, page size and scale
+lives here — never as an inline literal in source. This is the single source of
+truth described in issue #401, with the de-duplication follow-up tracked in
+sub-issue #402.
+
+Naming: ``UPPER_SNAKE`` constants, grouped by topic (section banners below).
+Each entry carries a ``why:`` comment written in business language: what the
+number is accountable for and, where knowable, where its value came from and
+why. It must not reference code artifacts (no "function X", "module Y").
+
+Entries seeded here but not yet re-exported by their old module are pending the
+per-domain migration slices (issue #401, slices 4–5); the source literals remain
+covered by ``scripts/.magic_baseline.json`` until they are wired in.
+"""
+
+from __future__ import annotations
+
+# ---------------------------------------------------------------------------
+# Shared units & calendar time — genuinely derived quantities (documented)
+# ---------------------------------------------------------------------------
+SECONDS_PER_DAY = 86_400        # why: 24h * 60m * 60s; basis for per-day accrual of rates/costs.
+HOURS_PER_DAY = 24              # why: hours in a calendar day; interval basis for daily candles.
+MINUTES_PER_HOUR = 60          # why: minutes in an hour; interval basis for 1h candles.
+DAYS_PER_YEAR = 365            # why: calendar days used to annualize cost/rate math (not 252 trading days, which would understate).
+QUARTER_TRADING_DAYS = 91      # why: ~one quarter of MOEX trading days; horizon for ruonia carry accounting.
+KIBIBYTE = 1024                # why: binary 1024 bytes; IO buffer granularity, not a tunable.
+MEBIBYTE = 1024 * 1024         # why: binary 1 MiB; stream/chunk read granularity, not a tunable.
+
+# ---------------------------------------------------------------------------
+# Accounting — risk, margin stress, capital (versioned judgment, not safety)
+# ---------------------------------------------------------------------------
+DEFAULT_INITIAL_CAPITAL = 30_000.0    # why: starting paper capital for a single spread pilot; small enough to cap first-loss exposure while still producing a meaningful P&L signal.
+DEFAULT_STRESS_VM_BUFFER = 5_000.0    # why: extra variation-margin headroom added in a stress scenario so one adverse move does not blow the pilot account.
+DEFAULT_UNCERTAINTY_BUFFER = 5_000.0  # why: headroom for quote/data uncertainty on the pair when sizing; keeps the position off the margin razor's edge.
+DEFAULT_KEY_RATE = 0.14              # why: proxy risk-free / key rate used to discount collateral and size against funding cost; placeholder until broker terms are evidenced.
+
+# ---------------------------------------------------------------------------
+# Accounting — costs & margin rate (broker terms; unverified until evidenced)
+# ---------------------------------------------------------------------------
+MARGIN_RATE = 0.10                  # why: default initial margin fraction assumed when a contract's own rate is absent; conservative placeholder pending verified broker terms.
+DEFAULT_SLIPPAGE_TICKS = 1.0        # why: assumed execution slippage in ticks for a liquid front contract when no实测 value exists.
+MAX_SLIPPAGE_TICKS = 10             # why: upper sanity bound on per-leg slippage input; beyond this the user-supplied figure is treated as a data error.
+
+# ---------------------------------------------------------------------------
+# Data — ISS HTTP fetch (timeouts/delays/page sizes; duplicated across call sites)
+# ---------------------------------------------------------------------------
+ISS_TIMEOUT_S = 20.0           # why: per-request timeout for a normal ISS endpoint; long enough for a heavy history pull, short enough to fail fast and retry.
+ISS_SLOW_TIMEOUT_S = 30.0      # why: timeout for the slowest ISS endpoints (candles/history); they aggregate more data than reference calls.
+ISS_DELAY_S = 0.1              # why: minimum pause between ISS requests to stay under the public API rate limit without throttling ourselves.
+ISS_BACKOFF_BASE_S = 0.25      # why: base sleep before a retry; grows with attempt count to back off politely under load.
+ISS_CANDLE_PAGE_SIZE = 500     # why: rows ISS returns per candle-history page; the endpoint's practical max before it truncates.
+ISS_HISTORY_PAGE_SIZE = 100    # why: rows ISS returns per reference/history page; smaller than candles because each row is wider.
+ISS_MAX_PAGES = 50             # why: cap on paginated ISS candle requests for one window; bounds runtime and guards against an unbounded loop on bad metadata.
+HTTP_CACHE_ENTRIES = 4096      # why: in-memory cap for de-duplicated JSON responses; bounds memory while covering a working set of recent pulls.
+READ_CHUNK_BYTES = 1024 * 1024 # why: 1 MiB stream read granularity for archives/exports; balances syscall count against memory.
+
+# ---------------------------------------------------------------------------
+# Data — lake retention & stores
+# ---------------------------------------------------------------------------
+RAW_TTL_DAYS = 30              # why: how long raw ISS pulls are kept before refresh; covers a full month of re-derivation without re-hitting the network.
+CHUNK_DAYS = 90                # why: day span pulled per refresh chunk; one quarter fits comfortably in memory and in one ISS request budget.
+SHA_CACHE_CAP = 4096           # why: in-memory cache of content hashes for change detection; bounds memory across a refresh run.
+MARKET_STORE_CACHE_CAP = 128   # why: per-store LRU cap for hot series; keeps the working set small while covering active contracts.
+
+# ---------------------------------------------------------------------------
+# Web / remote — server, dispatch, workstation bridge
+# ---------------------------------------------------------------------------
+DISPATCH_MAX_BODY = 192 * 1024 # why: max request body the loopback server accepts; bounds memory and rejects pathological payloads.
+DISPATCH_SMALL_BODY = 8192     # why: threshold below which a request body is handled inline rather than streamed.
+GZIP_MIN_BYTES = 1024          # why: minimum response size worth gzip-compressing; below this the CPU cost outweighs the saving.
+STATIC_MEMO_CAP = 64           # why: number of static assets memoized for serving; covers the UI's file set without growth.
+WORKSTATION_PORT = 8765        # why: localhost port for the workstation bridge; chosen to avoid common reserved ranges.
+READINESS_TIMEOUT_S = 60.0     # why: how long to wait for the remote workstation to report ready before giving up a sync.
+READINESS_INTERVAL_S = 0.25    # why: poll interval while waiting for workstation readiness; responsive without busy-spinning.
+
+# ---------------------------------------------------------------------------
+# Proof — search, replay, landscape (stability/seed judgment)
+# ---------------------------------------------------------------------------
+PROOF_SEED = 41                # why: fixed RNG seed for reproducible proof searches; same inputs must yield the same result across runs.
+PROOF_TRIALS = 40              # why: stability trials per candidate spread; enough to estimate a robust edge without unbounded compute.
+PROOF_MIN_SESSIONS = 24        # why: minimum trading sessions a candidate must survive so a backtested edge isn't an artifact of one lucky week (~one month).
+TRIALS_PER_STRATEGY = 80       # why: search trials budget per strategy axis; balances breadth of the sweep against wall-clock cost.
+MIN_POOL_WINDOWS = 3           # why: fewest windows a pool must contain to be worth evaluating; fewer is statistically noise.
+MIN_POOL_BARS = 1500           # why: minimum bars in a pool before its statistics are trusted; guards against thin-history false positives.
+POLL_INTERVAL_S = 0.05         # why: internal poll cadence during a proof run; responsive without starving the worker.
+MAX_WINDOW_REQUESTS = 128      # why: cap on concurrent window requests in one proof batch; bounds fan-out and memory.
+MAX_TARGETS = 1024             # why: cap on candidate targets evaluated per cohort; keeps a search tractable.
+LANDSCAPE_GREEN = 70           # why: score threshold above which a candidate is shown green (promising) in the landscape view.
+LANDSCAPE_AMBER = 40           # why: score threshold above which a candidate is shown amber (watch); below this it is red.
+PROOF_CACHE_MAX_ENTRIES = 10_000  # why: max cached proof results; covers recent searches while bounding on-disk/index size.
+
+# ---------------------------------------------------------------------------
+# Strategies — calendar / pair intent boundaries
+# ---------------------------------------------------------------------------
+MIN_H1_CALENDAR_OBSERVATIONS = 22  # why: minimum 1h observations a calendar spread needs before its edge is trusted; below this the estimate is unstable.
+EXIT_BUFFER_DAYS = 2               # why: calendar days kept as a buffer before a contract's last trading day when exiting; avoids illiquid expiry.
+DIVIDEND_SHARES_PER_CONTRACT = 100 # why: shares per contract used in dividend accrual for the ruonia carry model; instrument convention.
+MAX_GAP = 3                        # why: maximum allowed calendar gap (in sessions) between legs of a pair before the pair is rejected as non-comparable.

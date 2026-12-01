@@ -125,12 +125,6 @@ def enrich_proof_window_and_notes(
                 "liquidity_rule",
                 f"Нативный spread-volume не менее {MIN_DAILY_VOLUME} контрактов в день.",
             ),
-            "tradable_every_day": window.get(
-                "tradable_every_day", (window.get("min_spread_volume") or 0) >= MIN_DAILY_VOLUME
-            ),
-            "tradable_every_session": window.get(
-                "tradable_every_session", window.get("tradable_every_day", True)
-            ),
             "min_spread_volume": window.get("min_spread_volume"),
             "native_fallback_reason": window.get("native_fallback_reason"),
             "session_count": window.get("session_count"),

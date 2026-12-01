@@ -46,10 +46,12 @@ BYTE_EXACT_PLATFORM = "Linux"
 # fill_point instead of same-day EOD closes; verified diff is isolated to SRH3/SRM3
 # window 0 while pair window 1 is unchanged to 9 decimals.
 # Re-recorded for #392: owner-approved 10% larger-leg margin changes sizing, cash paths and method metadata.
-BYTE_EXACT_RUN_ID = "4fcb3f219685bbdb"
-BYTE_EXACT_DIGEST = "8ed464c045d0019cece5229e4e1abeb12f854381ec7f58b6afebbe9e55aceacc"
+# Re-recorded for #413: retired proof V/C verdict and failed-screen metadata removed.
+# Baseline/current normalized payloads are identical after stripping only those retired keys.
+BYTE_EXACT_RUN_ID = "ede67371feff6ade"
+BYTE_EXACT_DIGEST = "2bb532f79e6dce9b21f1e9cae51393bfb4d30ec42bae1f32884d0d4de7f6cf2a"
 # Platform-independent: floats rounded to 9 decimals, generated ids replaced.
-NUMERIC_DIGEST = "358c6589a0c88cebf1dd05a059ac9943c3528a88d453cf9db943f710d0168d75"
+NUMERIC_DIGEST = "544af1073a0718cb20ae73701ecdd6027720be99f86f2d7fb862e8c5c1e8b41d"
 ROUND_DIGITS = 9
 
 

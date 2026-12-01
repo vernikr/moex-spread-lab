@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from moex_spread_lab.core.margin import contracts_margin
-from moex_spread_lab.core.settings import MIN_DAILY_VOLUME
 from moex_spread_lab.core.timeframes import get_timeframe
 from moex_spread_lab.strategies.pair_mean_reversion.engine import compute_rolling_z
 from moex_spread_lab.strategies.pair_screener import _session_volumes
@@ -155,7 +154,7 @@ def _smallest_leg_volume(window: PairMarketWindow) -> float | None:
 
 
 def window_meta(window: PairMarketWindow) -> dict[str, Any]:
-    """Liquidity screen for the current cut-off: the smallest min-leg session volume."""
+    """Observed min-leg volume for the current cut-off, without a threshold verdict."""
     cache = window.spec.cache
     smallest = cached(
         cache.setdefault("meta", {}) if cache is not None else None,
@@ -164,8 +163,6 @@ def window_meta(window: PairMarketWindow) -> dict[str, Any]:
     )
     return {
         "min_leg_volume": smallest,
-        "tradable_every_day": bool(smallest is not None and smallest >= MIN_DAILY_VOLUME),
-        "passes_capital_screen": window.spec.risk["summary"]["all_scenarios_passed"],
     }
 
 

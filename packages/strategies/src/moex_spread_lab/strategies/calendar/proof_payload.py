@@ -9,7 +9,7 @@ from moex_spread_lab.accounting.costs import TAKER_RATE_PERCENT
 from moex_spread_lab.core._fastcore_loader import clean_obj
 from moex_spread_lab.core.settings import DEFAULT_INITIAL_CAPITAL_RUB, MIN_DAILY_VOLUME
 
-from .contracts import ASSETS, stress_ok
+from .contracts import ASSETS
 from .proof_ledger import (
     compact_series,
     elapsed_days,
@@ -66,12 +66,6 @@ def _base_proof_envelope(
         "near_expiry": window["near_expiry"],
         "near": window["near"],
         "far": window["far"],
-        "tradable_every_day": window.get(
-            "tradable_every_day", (window.get("min_spread_volume") or 0) >= MIN_DAILY_VOLUME
-        ),
-        "passes_capital_screen": stress_ok(
-            window["max_pair_margin_rub"], ctx.quantity, ctx.initial_capital
-        ),
         "max_pair_margin_rub": window["max_pair_margin_rub"],
         "timeframe": window.get("timeframe", "1d"),
         "price_source": window.get("price_source", "native_daily_spread"),

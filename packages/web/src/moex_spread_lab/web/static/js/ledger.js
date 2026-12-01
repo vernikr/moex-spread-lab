@@ -334,21 +334,9 @@ export function renderSummary() {
   f.replaceChildren();
   const flag = (text, ok) => f.append(el('span', 'flag ' + (ok ? 'ok' : 'bad'), text));
   const cal = state.universe === 'calendar_native';
-  const vol = cal ? (w.min_liquidity_volume ?? w.min_spread_volume) : w.min_leg_volume;
-  const volLabel = cal ? w.liquidity_volume_label || 'объём календарного инструмента' : 'минимальный дневной объём ноги';
-  const rule = cal ? (w.liquidity_gate ?? w.min_daily_volume_rule) : (w.min_daily_volume_rule ?? state.catalog.min_daily_volume);
-  const unit = cal ? w.liquidity_gate_unit || 'контр./день' : 'контр./день';
-  const volumeOk = cal ? (w.tradable_every_session ?? w.tradable_every_day) : w.tradable_every_day;
   const obs = w.observations ?? state.payload.series.length;
   flag(`Вся история: ${displayTime(w.from)} → ${displayTime(w.to)} · ${obs} ${isIntraday(w.timeframe) ? 'баров' : 'дней'}`, true);
-  flag(volumeOk ? `Ликвидность пройдена: ${volLabel} ${fmt(vol)} ≥ ${rule} ${unit}` : `Ликвидность НЕ пройдена: ${volLabel} ${fmt(vol)} < ${rule} ${unit}`, volumeOk);
   if (cal) flag(`Источник цены: ${w.price_source_label || 'календарный spread'}`, true);
-  flag(
-    w.passes_capital_screen
-      ? `Скрининг капитала пройден (маржа ≤ ${fmt(w.max_pair_margin_rub)} ₽)`
-      : `Скрининг капитала НЕ пройден (маржа до ${fmt(w.max_pair_margin_rub)} ₽ со стрессовыми буферами)`,
-    w.passes_capital_screen,
-  );
   flag(`Комиссия ${state.payload.contract.taker_rate_percent ?? '—'}% от стоимости контракта за ногу и сторону (${GROUP_RU[state.payload.contract.tariff_group] || state.payload.contract.tariff_group}); брокерская 0`, true);
   if (s.skipped_entries) flag(`Пропущено входов по ограничениям счёта: ${s.skipped_entries}`, false);
   if (s.open_positions) flag(`${s.open_positions} открытая позиция в конце данных — отмечена как принудительный выход, не исполняемая сделка`, false);

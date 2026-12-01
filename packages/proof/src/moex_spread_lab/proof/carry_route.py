@@ -15,7 +15,6 @@ from moex_spread_lab.accounting.costs import side_cost, tariff_profile
 from moex_spread_lab.core.constants import DEFAULT_FAR_POINT_VALUE_RUB
 from moex_spread_lab.core.contracts import WindowSnapshot, plugin_is_builtin
 from moex_spread_lab.core.margin import contracts_margin
-from moex_spread_lab.core.settings import MIN_DAILY_VOLUME
 from moex_spread_lab.core.universe import PAIR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.strategies.funding_carry.engine import build_carry_strategy
@@ -100,7 +99,6 @@ def study_cut(spec: ReplaySpec) -> CarryWindowState:
         smallest = _study_min_volume(study_rows)
         meta = {
             "min_leg_volume": smallest,
-            "tradable_every_day": bool(smallest is not None and smallest >= MIN_DAILY_VOLUME),
         }
         if cache is not None:
             cache[spec.through] = (evidence, by_date, ref_near, ref_far, meta)
@@ -306,10 +304,7 @@ def funding_head(state: CarryWindowState, strategy_name: str) -> dict[str, Any]:
         "selection": funding_selection(state, strategy_name),
         "initial_capital_rub": spec.execution["initial_capital_rub"],
         "instrument": funding_instrument(state),
-        "window": {
-            **state.window_meta,
-            "passes_capital_screen": spec.risk["summary"]["all_scenarios_passed"],
-        },
+        "window": dict(state.window_meta),
     }
 
 

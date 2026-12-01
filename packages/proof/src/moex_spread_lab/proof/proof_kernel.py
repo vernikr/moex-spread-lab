@@ -395,14 +395,6 @@ class StudyWindow:
             **self.split.metadata(),
             "execution_reference": p.get("execution_reference", False),
             **({"account_checks": account_checks(p)} if automatic(p["selection"]) else {}),
-            "failed_screens": [
-                name
-                for name, key in (
-                    ("volume", "tradable_every_day"),
-                    ("capital", "passes_capital_screen"),
-                )
-                if not p["window"][key]
-            ],
             "result": {k: v for k, v in measured.items() if k not in ("utility", "rank_score")},
         }
         return {

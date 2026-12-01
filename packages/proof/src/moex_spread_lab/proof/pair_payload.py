@@ -19,7 +19,6 @@ from moex_spread_lab.accounting.costs import (
     cost_totals as _cost_totals,
 )
 from moex_spread_lab.core.constants import TRIALS_PER_STRATEGY
-from moex_spread_lab.core.settings import MIN_DAILY_VOLUME
 from moex_spread_lab.core.timeframes import get_timeframe
 from moex_spread_lab.core.universe import PAIR_UNIVERSE
 from moex_spread_lab.core.w0 import run_id
@@ -94,14 +93,9 @@ def _window_block(spec: PairPayloadSpec, near: str, far: str, timeframe: str) ->
         "far": far,
         "min_spread_volume": None,
         "min_leg_volume": min_leg_volume,
-        "tradable_every_day": bool(
-            min_leg_volume is not None and min_leg_volume >= MIN_DAILY_VOLUME
-        ),
-        "min_daily_volume_rule": MIN_DAILY_VOLUME,
         "excluded_volume_observations": sum(
             not row.get("volume_eligible", True) for row in spec.series_rows
         ),
-        "passes_capital_screen": spec.risk["summary"]["all_scenarios_passed"],
         "max_pair_margin_rub": spec.risk["pair"]["pair_margin_no_offset_rub"],
     }
 

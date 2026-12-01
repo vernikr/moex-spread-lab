@@ -217,8 +217,13 @@ def run_screens(page, url):
     other = page.context.new_page()
     other.goto(url + CAL_URL)
     ready(other)
-    assert "volume" in page.evaluate("payload.evaluation.failed_screens")
-    assert "capital" in other.evaluate("payload.evaluation.failed_screens")
+    for tab in (page, other):
+        assert tab.evaluate("!('failed_screens' in payload.evaluation)")
+        assert tab.evaluate(
+            "!('passes_capital_screen' in payload.window) && !('tradable_every_day' in payload.window)"
+        )
+        expect(tab.locator("#flags")).not_to_contain_text("Скрининг капитала")
+        expect(tab.locator("#flags")).not_to_contain_text("Ликвидность")
     open_settings_modal(page)
     for name in ("volume", "capital"):
         expect(page.locator("#allow-failed-" + name)).to_be_checked()

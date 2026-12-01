@@ -25,7 +25,6 @@ def _assert_selected_book(
     share: float,
     svc: ProofService,
     req: dict,
-    thin: dict,
 ) -> None:
     assert result["status"] == "maximum_found"
     assert result["trial_count"] == TRIALS
@@ -36,28 +35,22 @@ def _assert_selected_book(
         == result["plateau"]
     )
     for member in result["group"]["members"]:
-        _assert_member_lamps(member, thin, share, svc)
+        _assert_member_lamps(member, share, svc)
     assert svc.proof(ACTIVE)["selection"]["pair"] == ACTIVE["pair"]
 
 
 def _assert_member_lamps(
     member: dict,
-    thin: dict,
     share: float,
     svc: ProofService,
 ) -> None:
-    expected = "volume" if member["target"] == thin else "capital"
     evaluation = member["evaluation"]
-    assert evaluation["failed_screens"] == [expected]
+    assert "failed_screens" not in evaluation
     assert evaluation["validation_percent"] == share
     rerun = research_run(svc, member["selection"], optimize=False)
     assert rerun["evaluation"] == evaluation
     assert rerun["run_id"] == member["run_id"]
-    window = rerun["window"]
-    failed = (
-        window["tradable_every_day"] if expected == "volume" else window["passes_capital_screen"]
-    )
-    assert not failed
+    assert not {"tradable_every_day", "passes_capital_screen"}.intersection(rerun["window"])
 
 
 def test_migration_partial_writes_and_last_snapshot(tmp_path: Path):
@@ -135,7 +128,6 @@ def test_legacy_screen_settings_do_not_exclude_windows_from_search(
     screen_failures(root, thin_calendar=thin_calendar)
     svc = ProofService(root)
     req = {**ACTIVE, "targets": [P, C]}
-    thin = C if thin_calendar else P
     cfg = save_settings(
         root,
         {
@@ -151,7 +143,7 @@ def test_legacy_screen_settings_do_not_exclude_windows_from_search(
         assert preview[key] == value
     assert preview.get("excluded", []) == []
     assert result.get("excluded", []) == []
-    _assert_selected_book(result, share, svc, req, thin)
+    _assert_selected_book(result, share, svc, req)
 
 
 def test_mid_search_settings_change_only_affects_next_request(tmp_path_factory):
@@ -207,7 +199,7 @@ def test_no_free_margin_new_data_or_risk_override(tmp_path_factory):
     }
     proof = research_run(svc, cal, optimize=False)
     assert len(proof["trades"]) > 0
-    assert not proof["window"]["passes_capital_screen"]
+    assert "passes_capital_screen" not in proof["window"]
     assert proof["trades"][0]["margin_rub"] > 30000
     r = proof["evaluation"]["result"]
     assert "недостаточны для маржи" in r["reason"]
@@ -254,7 +246,9 @@ def test_two_failed_screens_on_one_carry_window_still_allow_the_search(tmp_path_
     req = _search_request()
     r = research_run(svc, req, optimize=True)
     assert r["status"] == "maximum_found"
-    assert r["evaluation"]["failed_screens"] == ["volume", "capital"]
+    assert "failed_screens" not in r["evaluation"]
+    proof = research_run(svc, r["selection"], optimize=False)
+    assert not {"tradable_every_day", "passes_capital_screen"}.intersection(proof["window"])
 
 
 @pytest.mark.parametrize(

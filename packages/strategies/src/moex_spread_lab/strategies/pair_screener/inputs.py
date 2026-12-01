@@ -20,12 +20,10 @@ from ..mart_sources import active_mart
 from ..pair_data import (
     HISTORY_WINDOWS,
     PAIRS,
-    VolumeMap,
     daily_volumes,
     daily_volumes_from_columns,
     history_cache_dir,
     history_source,
-    leg_volumes,
 )
 from .normalization import _normalized_series
 
@@ -44,7 +42,6 @@ __all__ = [
     "_candle_summary",
     "_history_source",
     "_leg_summary_through",
-    "_leg_volumes",
     "_make_proof_funding",
     "_pair",
     "_pair_history_span",
@@ -249,21 +246,6 @@ def _session_volumes(
         return None
     near_sum, far_sum = summaries
     return {pair["near"]: dict(near_sum["volumes"]), pair["far"]: dict(far_sum["volumes"])}
-
-
-def _volumes(legs: dict[str, dict[str, float | None]], pair: dict[str, str], leg: str) -> VolumeMap:
-    return legs[pair[leg]]
-
-
-def _leg_volumes(
-    inputs: ScreenerInputs, pair: dict[str, str], timeframe: str = DEFAULT_TIMEFRAME
-) -> dict[str, float] | None:
-    legs = _session_volumes(inputs, pair, timeframe)
-    if legs is None:
-        return None
-    near, far = _volumes(legs, pair, "near"), _volumes(legs, pair, "far")
-    best = leg_volumes(near, far)
-    return None if best is None else {pair["near"]: best["near"], pair["far"]: best["far"]}
 
 
 def _pair_history_span(

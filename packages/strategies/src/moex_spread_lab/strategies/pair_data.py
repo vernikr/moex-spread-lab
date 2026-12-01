@@ -75,30 +75,6 @@ def daily_volumes_from_columns(begins: list[str | None], volumes: list[int | Non
     return totals
 
 
-def positive_leg_days(near: VolumeMap, far: VolumeMap) -> set[str]:
-    """Session days where both legs are present with positive volume."""
-    return {
-        day
-        for day in set(near) & set(far)
-        if (nv := near.get(day)) is not None
-        and float(nv) > 0
-        and (fv := far.get(day)) is not None
-        and float(fv) > 0
-    }
-
-
-def _values(leg: VolumeMap, days: Iterable[str]) -> list[float]:
-    return [float(v) for v in (leg[d] for d in days) if v is not None]
-
-
-def leg_volumes(near: VolumeMap, far: VolumeMap) -> dict[str, float] | None:
-    """Per-leg volume on the thinnest common session day, the binding liquidity limit."""
-    days = positive_leg_days(near, far)
-    if not days:
-        return None
-    return {"near": min(_values(near, days)), "far": min(_values(far, days))}
-
-
 def history_cache_dir(root: Path, pair_id: str) -> Path:
     folder = "carry-history-cache" if pair_id == "CNYRUBF/CRZ6" else "carry-screen-history-cache"
     return root / "data" / folder
@@ -136,10 +112,8 @@ __all__ = [
     "daily_volumes",
     "history_cache_dir",
     "history_source",
-    "leg_volumes",
     "mart_benchmark_rows_for",
     "mart_fetch_history",
     "mart_file_available",
     "mart_pair_contracts",
-    "positive_leg_days",
 ]

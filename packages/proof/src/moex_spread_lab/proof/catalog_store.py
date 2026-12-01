@@ -17,7 +17,6 @@ from typing import Any, Protocol, cast
 from moex_spread_lab.core import code_digest as _code_digest
 from moex_spread_lab.core.settings import (
     DEFAULT_INITIAL_CAPITAL_RUB,
-    MIN_DAILY_VOLUME,
     ResearchSettings,
 )
 from moex_spread_lab.core.timeframes import get_timeframe, timeframe_options
@@ -27,7 +26,7 @@ from moex_spread_lab.core.w0 import sha256_bytes as sha256_raw_bytes
 from moex_spread_lab.data.lake.io import atomic_write_json, writer_lock
 from moex_spread_lab.strategies.mart_sources import active_mart
 
-WINDOWS_CATALOG_SCHEMA = "msl.windows-catalog.v5"
+WINDOWS_CATALOG_SCHEMA = "msl.windows-catalog.v6"
 WINDOWS_CATALOG_REL = Path("data/analytics/windows-catalog.json")
 WINDOWS_CATALOG_LOCK_REL = Path("data/analytics/.windows-catalog.lock")
 MATERIALIZED_TIMEFRAMES = ("1d", "1h")
@@ -141,7 +140,6 @@ def build_catalog(service: CatalogService, settings: ResearchSettings) -> dict[s
     except (W0Error, OSError) as exc:
         calendar = {
             "till": None,
-            "min_daily_volume": MIN_DAILY_VOLUME,
             "strategies": [],
             "fills": [],
             "assets": [],

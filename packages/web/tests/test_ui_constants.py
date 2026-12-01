@@ -63,7 +63,6 @@ def test_ui_registry_mirrors_the_server_values_it_must_match() -> None:
     spec.loader.exec_module(server)
     mirrors = {
         "DEFAULT_INITIAL_CAPITAL_RUB": "DEFAULT_INITIAL_CAPITAL_RUB",
-        "FALLBACK_MIN_DAILY_VOLUME": "MIN_DAILY_VOLUME",
         "DEFAULT_VALIDATION_PERCENT_MAX": "MAX_VALIDATION_PERCENT",
         "DEFAULT_SLIPPAGE_TICKS": "DEFAULT_SLIPPAGE_TICKS",
         "GRID_SNAP_EPSILON": "GRID_SNAP_EPSILON",
@@ -94,3 +93,12 @@ def test_ui_constants_module_loads_without_a_browser() -> None:
     payload = json.loads(proc.stdout)
     assert payload["keys"] > 50
     assert payload["window"] == 80
+
+
+def test_retired_prescreen_constants_are_not_published() -> None:
+    ui = _js_constants()
+    assert not {
+        "STRESS_MARGIN_MULTIPLE",
+        "WORKING_BUFFER_RUB",
+        "FALLBACK_MIN_DAILY_VOLUME",
+    }.intersection(ui)

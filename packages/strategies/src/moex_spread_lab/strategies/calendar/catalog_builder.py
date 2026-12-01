@@ -51,7 +51,6 @@ def build_h1_catalog(
     return {
         "till": till,
         "timeframe": "1h",
-        "min_daily_volume": MIN_DAILY_VOLUME,
         "strategies": STRATEGIES,
         "fills": FILL_LABELS,
         "assets": assets,
@@ -87,7 +86,6 @@ def build_1d_catalog(data: dict[str, Any]) -> dict[str, Any]:
     return {
         "till": data["till"],
         "timeframe": "1d",
-        "min_daily_volume": MIN_DAILY_VOLUME,
         "strategies": STRATEGIES,
         "fills": FILL_LABELS,
         "assets": assets,

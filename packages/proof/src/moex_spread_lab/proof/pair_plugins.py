@@ -107,7 +107,7 @@ class PairPluginRoute:
     def prepare(self) -> Callable[..., dict[str, Any]]:
         """Return the request-scoped replay callable for this plugin window."""
         pair = self._validate_window()
-        # Native pair preflight owns data, funding, liquidity and capital screens. A built-in
+        # Native pair preparation validates required market and funding inputs. A built-in
         # keeps its real parameters: the native replay is the canonical intent pipeline itself.
         native_selection: dict[str, Any] = {
             **self.selection,

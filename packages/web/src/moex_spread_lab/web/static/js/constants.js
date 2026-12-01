@@ -28,9 +28,6 @@ export const CSV_MIME_TYPE = 'text/csv;charset=utf-8'; // why: comma-separated, 
 // Trading defaults & gates (mirror moex_spread_lab.core.constants)
 // ---------------------------------------------------------------------------
 export const DEFAULT_INITIAL_CAPITAL_RUB = 30000; // why: same paper-capital default as the server (30 000 ₽): small enough to cap first-loss exposure on a single spread pilot, large enough for a meaningful P&L signal.
-export const STRESS_MARGIN_MULTIPLE = 3; // why: capital gate stresses one spread by three times its historical margin before comparing with the account, so a single adverse margin call cannot wipe the pilot.
-export const WORKING_BUFFER_RUB = 10000; // why: working-capital buffer held on top of the stressed margin; covers fees, slippage and one day of variation margin on a small pilot account.
-export const FALLBACK_MIN_DAILY_VOLUME = 100; // why: last-resort liquidity floor (contracts per day) when the catalog carries no per-pair rule; below this a spread is too thin to exit reliably.
 export const DEFAULT_VALIDATION_PERCENT_MAX = 50; // why: a search may withhold at most half the history for out-of-sample validation; more would leave too little to fit on.
 
 // ---------------------------------------------------------------------------

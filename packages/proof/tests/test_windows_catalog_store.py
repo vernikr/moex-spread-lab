@@ -267,6 +267,7 @@ def test_cold_checkout_without_mart_or_inputs_fails_closed_offline(
     svc = ProofService(tmp_path)
     try:
         cat = svc.catalog(ResearchSettings(timeframe="1d"))
+        assert "min_daily_volume" not in cat
         assert cat["assets"] == []
         assert "error" in cat
         assert "dataset_epoch" not in cat
@@ -282,13 +283,16 @@ def test_previous_screening_schema_is_not_reused(tmp_path: Path) -> None:
         svc.catalog(ResearchSettings(timeframe="1d"))
         path = tmp_path / catalog_store.WINDOWS_CATALOG_REL
         artifact = json.loads(path.read_text())
-        artifact["schema_version"] = "msl.windows-catalog.v4"
+        artifact["schema_version"] = "msl.windows-catalog.v5"
+        for parts in artifact["timeframes"].values():
+            parts["calendar"]["min_daily_volume"] = 100
         for asset in artifact["timeframes"]["1h"]["calendar"]["assets"]:
             for window in asset["windows"]:
                 window.update(tradable_every_session=False, min_liquidity_volume=-1)
         path.write_text(json.dumps(artifact))
         result = svc.catalog(ResearchSettings(timeframe="1h"))
-        assert json.loads(path.read_text())["schema_version"] == "msl.windows-catalog.v5"
+        assert json.loads(path.read_text())["schema_version"] == "msl.windows-catalog.v6"
+        assert "min_daily_volume" not in result
         for asset in result["assets"]:
             for window in asset["windows"]:
                 assert not {

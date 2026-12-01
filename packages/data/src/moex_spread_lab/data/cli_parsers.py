@@ -6,13 +6,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from moex_spread_lab.data.iss.catalog import DEFAULT_FAR, DEFAULT_ISS_BASE_URL, DEFAULT_NEAR
-from moex_spread_lab.constants import (
-    ISS_TIMEOUT_S,
-    ISS_DELAY_S,
-    RAW_TTL_DAYS,
+from moex_spread_lab.core.constants import (
     CHUNK_DAYS,
+    ISS_DELAY_S,
+    ISS_TIMEOUT_S,
+    RAW_TTL_DAYS,
 )
+from moex_spread_lab.data.iss.catalog import DEFAULT_FAR, DEFAULT_ISS_BASE_URL, DEFAULT_NEAR
 
 Handler = Callable[[Any], int]
 

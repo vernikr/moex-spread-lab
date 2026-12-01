@@ -18,6 +18,10 @@ from typing import Any, TypedDict, cast
 
 import zstandard as zstd
 
+from moex_spread_lab.core.constants import (
+    READ_CHUNK_BYTES,
+    ZSTD_LEVEL,
+)
 from moex_spread_lab.core.w0 import JsonObject, as_str_dict, canonical_bytes, sha256_file
 from moex_spread_lab.data.lake.bar_types import DataLakeError
 from moex_spread_lab.data.lake.io import writer_lock
@@ -30,10 +34,6 @@ from .data_retention import (
     _prune_empty_parents,
     _safe_data_path,
     _validate_archive_path,
-)
-from moex_spread_lab.constants import (
-    READ_CHUNK_BYTES,
-    ZSTD_LEVEL,
 )
 
 SCHEMA = "data-archive-candidates.v1"

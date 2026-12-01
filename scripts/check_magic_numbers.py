@@ -31,21 +31,40 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 # Registry file(s) exempt from scanning and the source of truth for values.
-REGISTRY_FILES = [ROOT / "src" / "moex_spread_lab" / "constants.py"]
+REGISTRY_FILES = [ROOT / "packages" / "core" / "src" / "moex_spread_lab" / "core" / "constants.py"]
 BASELINE_PATH = ROOT / "scripts" / ".magic_baseline.json"
 
 # Curated, genuinely non-magic values that stay allowed forever (the end-state
 # allowlist). These are derived/obvious quantities, not tunable judgment calls.
 NON_MAGIC = {
-    "0", "1", "2", "3", "4",            # identity / ordinal / `*2` doubling
-    "24", "60", "365", "86400",         # calendar/time basis (documented in registry)
-    "512", "1024", "4096", "256",       # binary buffer/IO granularity
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",  # identity / ordinal / `*2` doubling
+    "24",
+    "60",
+    "365",
+    "86400",  # calendar/time basis (documented in registry)
+    "512",
+    "1024",
+    "4096",
+    "256",  # binary buffer/IO granularity
 }
 
 # Locations never scanned.
 EXCLUDE_DIRS = {
-    ".git", "docs", "vendor", "node_modules", "__pycache__",
-    ".venv", ".arena", ".next", "dist", "build", ".pytest_cache",
+    ".git",
+    "docs",
+    "vendor",
+    "node_modules",
+    "__pycache__",
+    ".venv",
+    ".arena",
+    ".next",
+    "dist",
+    "build",
+    ".pytest_cache",
 }
 PY_TEST_MARKER = "tests"  # any path segment named "tests" is skipped
 
@@ -57,6 +76,16 @@ NUM_RE = re.compile(r"(?<![\w.])(\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?j?)(?![\w.])
 UPPER_ASSIGN_RE = re.compile(r"^\s*([A-Z_][A-Z0-9_]*)\s*=")
 
 
+def _wanted_py(dirpath: str, fn: str) -> bool:
+    """Whether a walked file is a scan target (production .py, not registry/self)."""
+    if not fn.endswith(".py"):
+        return False
+    if PY_TEST_MARKER in Path(dirpath).parts:
+        return False
+    p = Path(dirpath) / fn
+    return p not in REGISTRY_FILES and p != Path(__file__).resolve()
+
+
 def py_files() -> list[Path]:
     out = []
     for base in ("src", "packages", "scripts"):
@@ -64,17 +93,8 @@ def py_files() -> list[Path]:
         if not d.exists():
             continue
         for dirpath, dirnames, filenames in os.walk(d):
-            parts = set(Path(dirpath).parts)
             dirnames[:] = [n for n in dirnames if n not in EXCLUDE_DIRS]
-            for fn in filenames:
-                if not fn.endswith(".py"):
-                    continue
-                if PY_TEST_MARKER in Path(dirpath).parts:
-                    continue
-                p = Path(dirpath) / fn
-                if p in REGISTRY_FILES or p == Path(__file__).resolve():
-                    continue
-                out.append(p)
+            out.extend(Path(dirpath) / fn for fn in filenames if _wanted_py(dirpath, fn))
     return out
 
 
@@ -112,29 +132,67 @@ def scan_py(path: Path, violations: list[str], baseline: set[str]) -> None:
         violations.append(f"{path}:{tok.start[0]}: {raw}  :: {line.strip()[:90]}")
 
 
+def _scan_js_line(path: Path, i: int, line: str, violations: list[str], baseline: set[str]) -> None:
+    if MAGIC_OK_JS in line:
+        reason = line.split(MAGIC_OK_JS, 1)[1].strip()
+        if not reason:
+            violations.append(f"{path}:{i}: magic-ok marker without a reason")
+        return
+    if line.strip().startswith("//"):
+        return
+    for m in NUM_RE.finditer(line):
+        _check_js_token(path, i, line, m.group(1), violations, baseline)
+
+
+def _check_js_token(
+    path: Path, i: int, line: str, token: str, violations: list[str], baseline: set[str]
+) -> None:
+    raw = token.replace("_", "")
+    # keep the original token shape for baseline matching
+    if raw in NON_MAGIC or token in baseline:
+        return
+    try:
+        val = float(raw)
+    except ValueError:
+        return
+    if isinstance(val, float) or abs(val) >= 10:
+        violations.append(f"{path}:{i}: {token}  :: {line.strip()[:90]}")
+
+
 def scan_js(path: Path, violations: list[str], baseline: set[str]) -> None:
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return
     for i, line in enumerate(text.splitlines(), 1):
-        if line.strip().startswith("//") or MAGIC_OK_JS in line:
-            if MAGIC_OK_JS in line:
-                reason = line.split(MAGIC_OK_JS, 1)[1].strip()
-                if not reason:
-                    violations.append(f"{path}:{i}: magic-ok marker without a reason")
+        _scan_js_line(path, i, line, violations, baseline)
+
+
+def _rationale_gaps(registry: Path, lines: list[str]) -> list[str]:
+    """Violations for UPPER_SNAKE assignments whose statement lacks a `why:`."""
+    gaps: list[str] = []
+    idx = 0
+    while idx < len(lines):
+        line = lines[idx]
+        match = UPPER_ASSIGN_RE.match(line)
+        if not match or line.lstrip().startswith("#"):
+            idx += 1
             continue
-        for m in NUM_RE.finditer(line):
-            raw = m.group(1).replace("_", "")
-            # keep the original token shape for baseline matching
-            if raw in NON_MAGIC or m.group(1) in baseline:
-                continue
-            try:
-                val = float(raw)
-            except ValueError:
-                continue
-            if isinstance(val, float) or abs(val) >= 10:
-                violations.append(f"{path}:{i}: {m.group(1)}  :: {line.strip()[:90]}")
+        # Gather the whole statement: wrapped assignments keep their trailing
+        # `why:` comment on the closing-paren line, not the assignment line.
+        statement = [line]
+        depth = line.count("(") - line.count(")")
+        while depth > 0 and idx + 1 < len(lines):
+            idx += 1
+            statement.append(lines[idx])
+            depth += lines[idx].count("(") - lines[idx].count(")")
+        if not any("why:" in part for part in statement):
+            gaps.append(
+                f"{registry}:{idx + 1 - len(statement) + 1}: constant missing business `why:`"
+                f"  :: {statement[0].strip()[:90]}"
+            )
+        idx += 1
+    return gaps
 
 
 def check_rationale(violations: list[str]) -> None:
@@ -143,17 +201,7 @@ def check_rationale(violations: list[str]) -> None:
         if not registry.exists():
             continue
         lines = registry.read_text(encoding="utf-8").splitlines()
-        for idx, line in enumerate(lines):
-            if not UPPER_ASSIGN_RE.match(line):
-                continue
-            if line.lstrip().startswith("#"):
-                continue
-            if "why:" in line:
-                continue
-            nxt = lines[idx + 1] if idx + 1 < len(lines) else ""
-            if "why:" in nxt:
-                continue
-            violations.append(f"{registry}:{idx + 1}: constant missing business `why:`  :: {line.strip()[:90]}")
+        violations.extend(_rationale_gaps(registry, lines))
 
 
 def collect_baseline() -> set[str]:
@@ -166,17 +214,17 @@ def collect_baseline() -> set[str]:
     return set(data.get("literals", []))
 
 
-def emit_baseline() -> None:
-    found: set[str] = set()
+def _collect_py_literals(found: set[str]) -> None:
     for p in py_files():
         try:
             with open(p, "rb") as fh:
                 toks = list(tokenize.tokenize(fh.readline))
         except (OSError, tokenize.TokenError):
             continue
-        for tok in toks:
-            if tok.type == tokenize.NUMBER:
-                found.add(tok.string)
+        found.update(tok.string for tok in toks if tok.type == tokenize.NUMBER)
+
+
+def _collect_js_literals(found: set[str]) -> None:
     for p in js_files():
         try:
             text = p.read_text(encoding="utf-8", errors="replace")
@@ -185,8 +233,13 @@ def emit_baseline() -> None:
         for line in text.splitlines():
             if line.strip().startswith("//") or MAGIC_OK_JS in line:
                 continue
-            for m in NUM_RE.finditer(line):
-                found.add(m.group(1))
+            found.update(m.group(1) for m in NUM_RE.finditer(line))
+
+
+def emit_baseline() -> None:
+    found: set[str] = set()
+    _collect_py_literals(found)
+    _collect_js_literals(found)
     BASELINE_PATH.write_text(
         json.dumps({"literals": sorted(found)}, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
@@ -196,10 +249,14 @@ def emit_baseline() -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Detect magic numbers outside the registry.")
-    ap.add_argument("--emit-baseline", action="store_true",
-                    help="scan the current tree and write scripts/.magic_baseline.json, then exit")
-    ap.add_argument("--no-baseline", action="store_true",
-                    help="ignore the baseline (strict ratchet mode)")
+    ap.add_argument(
+        "--emit-baseline",
+        action="store_true",
+        help="scan the current tree and write scripts/.magic_baseline.json, then exit",
+    )
+    ap.add_argument(
+        "--no-baseline", action="store_true", help="ignore the baseline (strict ratchet mode)"
+    )
     args = ap.parse_args()
 
     if args.emit_baseline:

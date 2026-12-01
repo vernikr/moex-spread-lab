@@ -11,10 +11,10 @@ from datetime import date
 from pathlib import Path
 from typing import Any, cast
 
-from moex_spread_lab.core.w0 import W0Error
-from moex_spread_lab.constants import (
+from moex_spread_lab.core.constants import (
     MAX_GAP,
 )
+from moex_spread_lab.core.w0 import W0Error
 
 FX_PERPETUALS = frozenset({"CNYRUBF", "EURRUBF", "USDRUBF"})
 FX_NEW_REGIME = "2022-12-05"

@@ -10,6 +10,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from moex_spread_lab.core.constants import (
+    ISS_CANDLE_PAGE_SIZE as _ISS_CANDLE_PAGE_SIZE,
+)
+from moex_spread_lab.core.constants import (
+    ISS_MAX_PAGES as _ISS_MAX_PAGES,
+)
 from moex_spread_lab.data import DataLakeError, MarketDataStore
 from moex_spread_lab.data.lake import BarSeries
 
@@ -20,16 +26,10 @@ from .contracts import (
     MIN_H1_NATIVE_SESSION_VOLUME,
     MIN_H1_PROXY_LEG_SESSION_VOLUME,
 )
-from moex_spread_lab.constants import (
-    ISS_CANDLE_PAGE_SIZE as _ISS_CANDLE_PAGE_SIZE,
-    ISS_MAX_PAGES as _ISS_MAX_PAGES,
-)
 
 _CANDLE_KEYS = "begin open close volume"
 _SOURCE_KEYS = "secid path sha256 rows"
 _DOWNLOAD_KEYS = "schema_version secid interval rows"
-
-
 
 
 def candle_timestamp(value: Any) -> str | None:

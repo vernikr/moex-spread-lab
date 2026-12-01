@@ -6,14 +6,14 @@ import math
 from array import array
 from typing import Any, cast
 
+from moex_spread_lab.core.constants import (
+    ALLOCATION_EPSILON,
+)
 from moex_spread_lab.core.margin import contracts_margin, pair_margin
 from moex_spread_lab.core.w0 import W0Error
 
 from .account_risk import DEFAULT_STRESS_VM_BUFFER, DEFAULT_UNCERTAINTY_BUFFER
 from .costs import TAKER_RATE_PERCENT, side_cost, tariff_profile
-from moex_spread_lab.constants import (
-    ALLOCATION_EPSILON,
-)
 
 _COST_KEYS = ("exchange_clearing", "broker", "slippage")
 

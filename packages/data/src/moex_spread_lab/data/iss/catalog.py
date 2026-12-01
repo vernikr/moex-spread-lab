@@ -7,6 +7,13 @@ import urllib.request
 from collections.abc import Callable
 from typing import Any
 
+from moex_spread_lab.core.constants import (
+    ISS_CANDLE_PAGE_SIZE as CANDLE_PAGE_SIZE,
+)
+from moex_spread_lab.core.constants import (
+    ISS_TIMEOUT_S,
+)
+
 from .iss_candles import (
     RawSinkCallback,
     fetch_candle_series,
@@ -15,7 +22,6 @@ from .iss_candles import (
 from .iss_http import (
     CANDLE_FIELDS,
     CANDLE_INTERVAL_LABELS,
-    CANDLE_PAGE_SIZE,
     DEFAULT_BOARD,
     DEFAULT_FAR,
     DEFAULT_ISS_BASE_URL,
@@ -48,9 +54,6 @@ from .iss_http import (
 )
 from .iss_http import (
     url as _url,
-)
-from moex_spread_lab.constants import (
-    ISS_TIMEOUT_S,
 )
 
 __all__ = [

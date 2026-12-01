@@ -11,6 +11,13 @@ from functools import partial
 from pathlib import Path
 from typing import Any, cast
 
+from moex_spread_lab.core.constants import (
+    CHUNK_DAYS,
+    ISS_DELAY_S,
+    ISS_TIMEOUT_S,
+    RAW_TTL_DAYS,
+)
+
 from ..iss.catalog import (
     DEFAULT_BOARD,
     DEFAULT_ISS_BASE_URL,
@@ -31,12 +38,6 @@ from .refresh_merge import (
     parse_date,
     plan_single_target,
     timestamp_date,
-)
-from moex_spread_lab.constants import (
-    ISS_TIMEOUT_S,
-    ISS_DELAY_S,
-    RAW_TTL_DAYS,
-    CHUNK_DAYS,
 )
 
 _REFRESH_OPTIONS = frozenset(

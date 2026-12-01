@@ -6,6 +6,9 @@ from copy import deepcopy
 from typing import Any, cast
 
 from moex_spread_lab.core._fastcore_loader import load_fastcore
+from moex_spread_lab.core.constants import (
+    DATE_ISO_LEN,
+)
 from moex_spread_lab.core.margin import margin_metadata
 from moex_spread_lab.core.w0 import W0Error, run_id
 
@@ -18,9 +21,6 @@ from .sizing_fast import (
     maximum_quantity,
     positive,
     size_proof_fast_c,
-)
-from moex_spread_lab.constants import (
-    DATE_ISO_LEN,
 )
 
 AUTO_SIZING = "max_affordable"

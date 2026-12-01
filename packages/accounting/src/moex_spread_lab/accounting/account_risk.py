@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from moex_spread_lab.constants import (
+from moex_spread_lab.core.constants import (
     DEFAULT_INITIAL_CAPITAL,
     DEFAULT_KEY_RATE,
     DEFAULT_STRESS_VM_BUFFER,

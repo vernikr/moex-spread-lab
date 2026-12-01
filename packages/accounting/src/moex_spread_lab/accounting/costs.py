@@ -12,19 +12,19 @@ import re
 from datetime import date
 from typing import Any, NamedTuple, cast
 
-from moex_spread_lab.core.w0 import W0Error
-from moex_spread_lab.constants import (
-    TAKER_RATE_CURRENCY,
-    TAKER_RATE_INTEREST,
-    TAKER_RATE_STOCK,
-    TAKER_RATE_INDEX,
-    TAKER_RATE_COMMODITY,
-    TAKER_RATE_PERPETUAL_STOCK,
-    TAKER_RATE_DIGITAL,
-    TAKER_RATE_PERCENT_DENOMINATOR,
+from moex_spread_lab.core.constants import (
     DEFAULT_SLIPPAGE_TICKS,
     MAX_SLIPPAGE_TICKS,
+    TAKER_RATE_COMMODITY,
+    TAKER_RATE_CURRENCY,
+    TAKER_RATE_DIGITAL,
+    TAKER_RATE_INDEX,
+    TAKER_RATE_INTEREST,
+    TAKER_RATE_PERCENT_DENOMINATOR,
+    TAKER_RATE_PERPETUAL_STOCK,
+    TAKER_RATE_STOCK,
 )
+from moex_spread_lab.core.w0 import W0Error
 
 COST_SCHEMA = "cost-profile.v2"
 COST_COMPONENTS = ("exchange_clearing", "broker", "slippage")
@@ -200,7 +200,14 @@ def side_cost(
             raise W0Error(f"no tariff group assigned for {secid}")
         if group not in rates:
             raise W0Error(f"cost profile has no taker rate for {group}")
-        exchange += leg_price * tick_value / tick_size * rates[group] / TAKER_RATE_PERCENT_DENOMINATOR * quantity
+        exchange += (
+            leg_price
+            * tick_value
+            / tick_size
+            * rates[group]
+            / TAKER_RATE_PERCENT_DENOMINATOR
+            * quantity
+        )
         if not native_spread or position == 0:
             slippage += slippage_ticks * tick_value * quantity
     return {

@@ -7,13 +7,16 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, Protocol, cast, runtime_checkable
 
-from .settings import ResearchSettings
-from moex_spread_lab.constants import (
-    DEFAULT_INITIAL_CAPITAL as DEFAULT_INITIAL_CAPITAL_RUB,
-    DEFAULT_SLIPPAGE_TICKS,
+from moex_spread_lab.core.constants import (
     DEFAULT_FAR_POINT_VALUE_RUB,
+    DEFAULT_SLIPPAGE_TICKS,
     GRID_SNAP_EPSILON,
 )
+from moex_spread_lab.core.constants import (
+    DEFAULT_INITIAL_CAPITAL as DEFAULT_INITIAL_CAPITAL_RUB,
+)
+
+from .settings import ResearchSettings
 
 
 def _empty_mapping() -> dict[str, Any]:

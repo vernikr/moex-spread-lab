@@ -11,7 +11,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
-from moex_spread_lab.constants import (
+
+from moex_spread_lab.core.constants import (
     READ_CHUNK_BYTES,
 )
 

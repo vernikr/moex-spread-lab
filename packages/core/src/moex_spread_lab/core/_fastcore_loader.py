@@ -16,7 +16,8 @@ import warnings
 from contextlib import suppress
 from pathlib import Path
 from typing import Any, NamedTuple, cast
-from moex_spread_lab.constants import (
+
+from moex_spread_lab.core.constants import (
     FASTCORE_STDERR_TAIL_CHARS,
 )
 

@@ -12,15 +12,16 @@ from typing import Any, cast
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from moex_spread_lab.core.constants import (
+    MARKET_STORE_CACHE_CAP,
+)
+
 from .bar_types import BarSeries, DataLakeError
 from .io import dataset_lock
 from .mart_benchmark import benchmark_marks
 from .mart_candles import candle_series
 from .mart_manifest import verify_mart
 from .mart_ruonia import RUONIA_TABLE
-from moex_spread_lab.constants import (
-    MARKET_STORE_CACHE_CAP,
-)
 
 
 def _rows(table: pa.Table) -> list[dict[str, Any]]:

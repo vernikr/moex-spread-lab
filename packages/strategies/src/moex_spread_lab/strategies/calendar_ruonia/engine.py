@@ -6,14 +6,15 @@ from datetime import date, timedelta
 from typing import Any
 
 from moex_spread_lab.core._fastcore_loader import load_fastcore
+from moex_spread_lab.core.constants import (
+    DIVIDEND_SHARES_PER_CONTRACT,
+)
+from moex_spread_lab.core.constants import (
+    QUARTER_TRADING_DAYS as QUARTER_DAYS,
+)
 from moex_spread_lab.core.contracts import EntryBandPoint
 
 from ..base import CALENDAR_EXIT_REASONS, calendar_row_buffers, make_calendar_trade
-from moex_spread_lab.constants import (
-    QUARTER_TRADING_DAYS as QUARTER_DAYS,
-    DIVIDEND_SHARES_PER_CONTRACT,
-)
-
 
 SBER_EX_DATES: tuple[tuple[date, float], ...] = (
     (date(2023, 5, 9), 25.0),

@@ -17,6 +17,9 @@ def _seed_synthetic_repo(root: Path) -> None:
     (root / "packages/core/src/moex_spread_lab/core/margin.py").write_text(
         "MARGIN_RATE = 0.10\n", encoding="utf-8"
     )
+    (root / "packages/core/src/moex_spread_lab/core/constants.py").write_text(
+        "SEED = 41\n", encoding="utf-8"
+    )
     (root / "packages/core/src/moex_spread_lab/core/_fastcore.c").write_text(
         "int fastcore_version(void) { return 1; }\n", encoding="utf-8"
     )
@@ -71,6 +74,7 @@ def test_positive_invalidation_on_calculation_python_and_fastcore_c(tmp_path: Pa
 
     targets = (
         tmp_path / "packages/core/src/moex_spread_lab/core/margin.py",
+        tmp_path / "packages/core/src/moex_spread_lab/core/constants.py",
         tmp_path / "packages/core/src/moex_spread_lab/core/_fastcore.c",
         tmp_path / "packages/data/src/moex_spread_lab/data/lake/mart_reader.py",
         tmp_path / "packages/accounting/src/moex_spread_lab/accounting/costs.py",

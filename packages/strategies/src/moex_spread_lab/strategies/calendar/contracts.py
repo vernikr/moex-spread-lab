@@ -11,6 +11,14 @@ from moex_spread_lab.accounting.account_risk import (
     DEFAULT_STRESS_VM_BUFFER,
     DEFAULT_UNCERTAINTY_BUFFER,
 )
+from moex_spread_lab.core.constants import (
+    # Redundant aliases keep the historical contracts export: study/h1 modules
+    # read these from here (values single-sourced in the registry, issue #401).
+    EXIT_BUFFER_DAYS as EXIT_BUFFER_DAYS,
+)
+from moex_spread_lab.core.constants import (
+    MIN_H1_CALENDAR_OBSERVATIONS as MIN_H1_CALENDAR_OBSERVATIONS,
+)
 from moex_spread_lab.core.margin import MARGIN_RATE
 from moex_spread_lab.core.settings import INITIAL_CAPITAL, MIN_DAILY_VOLUME
 from moex_spread_lab.core.w0 import W0Error
@@ -38,10 +46,6 @@ from moex_spread_lab.data.universe.assets import (
 
 from ..base import ZSCORE_CALENDAR_OPTIONS
 from ..calendar_eval import FILLS
-from moex_spread_lab.constants import (
-    EXIT_BUFFER_DAYS,
-    MIN_H1_CALENDAR_OBSERVATIONS,
-)
 
 HISTORY_FIELDS = (
     "TRADEDATE",

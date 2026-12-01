@@ -8,6 +8,10 @@ from pathlib import Path
 from threading import Lock
 from typing import Any
 
+from moex_spread_lab.core.constants import (
+    MARKET_STORE_CACHE_CAP,
+    SHA_CACHE_CAP,
+)
 from moex_spread_lab.core.w0 import sha256_file
 
 from .bar_types import BarSeries, DataLakeError, resolve_h1_source
@@ -16,10 +20,6 @@ from .legacy_series import LegacyJsonBarStore
 from .mart_manifest import MartSignature, mart_signature
 from .mart_reader import MartReader
 from .parquet_store import ParquetBarStore
-from moex_spread_lab.constants import (
-    SHA_CACHE_CAP,
-    MARKET_STORE_CACHE_CAP,
-)
 
 
 class MarketDataStore:

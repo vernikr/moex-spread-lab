@@ -22,15 +22,17 @@ from urllib.parse import urlencode
 
 import certifi
 
+from moex_spread_lab.core.constants import (
+    ISS_DELAY_S,
+    ISS_SLOW_TIMEOUT_S,
+    RUSFAR_PAGE_SIZE,
+)
+from moex_spread_lab.core.constants import (
+    ISS_HISTORY_PAGE_SIZE as HISTORY_PAGE_SIZE,
+)
 from moex_spread_lab.core.w0 import W0Error
 
 from ..iss.iss_http import decode_rows
-from moex_spread_lab.constants import (
-    ISS_HISTORY_PAGE_SIZE as HISTORY_PAGE_SIZE,
-    RUSFAR_PAGE_SIZE,
-    ISS_SLOW_TIMEOUT_S,
-    ISS_DELAY_S,
-)
 
 BENCHMARK_SCHEMA = "lqdt-lineage.v1"
 MOEX_BASE = "https://iss.moex.com"
@@ -184,7 +186,9 @@ def build_lineage(raw_sources: dict[str, list[dict[str, Any]]]) -> dict[str, Any
 def _fetch(url: str, accept: str) -> tuple[bytes, str, str]:
     request = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(request, timeout=ISS_SLOW_TIMEOUT_S, context=TLS_CONTEXT) as response:
+        with urllib.request.urlopen(
+            request, timeout=ISS_SLOW_TIMEOUT_S, context=TLS_CONTEXT
+        ) as response:
             raw: bytes = response.read()
             content_type = str(response.headers.get("Content-Type", ""))
     except (OSError, http.client.HTTPException) as exc:

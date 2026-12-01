@@ -12,10 +12,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
+from moex_spread_lab.core.constants import (
+    ISS_BACKOFF_BASE_S,
+    ISS_BACKOFF_CAP_S,
+    ISS_DELAY_S,
+    ISS_TIMEOUT_S,
+)
+from moex_spread_lab.core.constants import (
+    ISS_CANDLE_PAGE_SIZE as CANDLE_PAGE_SIZE,
+)
+
 from .iss_http import (
     CANDLE_FIELDS,
     CANDLE_INTERVAL_LABELS,
-    CANDLE_PAGE_SIZE,
     DEFAULT_BOARD,
     DEFAULT_ISS_BASE_URL,
     IssIntakeError,
@@ -30,12 +39,6 @@ from .iss_http import (
 )
 from .iss_http import (
     rows as _rows,
-)
-from moex_spread_lab.constants import (
-    ISS_TIMEOUT_S,
-    ISS_DELAY_S,
-    ISS_BACKOFF_CAP_S,
-    ISS_BACKOFF_BASE_S,
 )
 
 RawSinkCallback = Callable[[str, bytes, str, str], None]

@@ -15,35 +15,40 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any, cast
 
+from moex_spread_lab.core.constants import (
+    DEFAULT_INITIAL_CAPITAL as DEFAULT_INITIAL_CAPITAL_RUB,
+)
+from moex_spread_lab.core.constants import (
+    DEFAULT_RANDOM_SEED,
+    DEFAULT_SLIPPAGE_TICKS,
+    DEFAULT_VALIDATION_PERCENT,
+    MARGIN_RATE,
+    MAX_RANDOM_SEED,
+    MAX_RESEARCH_CAPITAL_RUB,
+    MAX_SLIPPAGE_TICKS,
+    MAX_VALIDATION_PERCENT,
+    MIN_RESEARCH_CAPITAL_RUB,
+)
+from moex_spread_lab.core.constants import (
+    MAX_QUANTITY as MAX_QUANTITY,
+)
+from moex_spread_lab.core.constants import (
+    # Redundant aliases keep the historical settings export for downstream
+    # modules that read these from here (issue #401 keeps the values single-sourced).
+    MIN_DAILY_VOLUME as MIN_DAILY_VOLUME,
+)
+
 from .margin import MARGIN_METHOD, margin_metadata
 from .timeframes import DEFAULT_TIMEFRAME, get_timeframe
 from .w0 import W0Error, load_object
-from moex_spread_lab.constants import (
-    DEFAULT_VALIDATION_PERCENT,
-    DEFAULT_INITIAL_CAPITAL as DEFAULT_INITIAL_CAPITAL_RUB,
-    MIN_DAILY_VOLUME,
-    MAX_QUANTITY,
-    MAX_RESEARCH_CAPITAL_RUB,
-    DEFAULT_RANDOM_SEED,
-    MAX_RANDOM_SEED,
-    MAX_VALIDATION_PERCENT,
-    MIN_RESEARCH_CAPITAL_RUB,
-    MARGIN_RATE,
-    MAX_SLIPPAGE_TICKS,
-    DEFAULT_SLIPPAGE_TICKS,
-)
-
-
 
 INITIAL_CAPITAL = DEFAULT_INITIAL_CAPITAL_RUB
-
 
 
 DEFAULT_PRICE_FILL = "reference_same_bar"
 VALID_PRICE_FILLS = ("next_open", "next_close", "reference_same_bar")
 # 0 means "draw a fresh seed for every run"; any other value makes every random
 # choice of the project reproducible.
-
 
 
 # Schema marker embedded in ResearchSettings.metadata() so stored run identities are

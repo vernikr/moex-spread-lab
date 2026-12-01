@@ -8,6 +8,9 @@ from pathlib import Path
 from typing import Any
 
 from moex_spread_lab.accounting.costs import side_cost
+from moex_spread_lab.core.constants import (
+    REFERENCE_ROUND_TRIP_COST,
+)
 from moex_spread_lab.core.contracts import (
     CompatibilityVerdict,
     EntryBandPoint,
@@ -30,10 +33,6 @@ from .base import (
 )
 from .calendar_ruonia.engine import convergence_trades
 from .calendar_zscore.engine import zscore_trades
-from moex_spread_lab.constants import (
-    REFERENCE_ROUND_TRIP_COST,
-)
-
 
 SPREAD_MULTIPLIER = {"secid": "SR", "tariff_group": "stock", "tick_value": 1.0, "tick_size": 1.0}
 FILLS = CALENDAR_FILLS

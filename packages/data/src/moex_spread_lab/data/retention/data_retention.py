@@ -13,6 +13,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TypedDict, cast
 
+from moex_spread_lab.core.constants import (
+    READ_CHUNK_BYTES,
+)
 from moex_spread_lab.core.w0 import (
     JsonObject,
     JsonValue,
@@ -23,9 +26,6 @@ from moex_spread_lab.core.w0 import (
 )
 
 from .data_inventory import DATA_INVENTORY_SCHEMA, _inspect_file, _policy
-from moex_spread_lab.constants import (
-    READ_CHUNK_BYTES,
-)
 
 DATA_ARCHIVE_SCHEMA = "data-archive.v1"
 _ARCHIVE_MANIFEST_NAME = "archive-manifest.json"

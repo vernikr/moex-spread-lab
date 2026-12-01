@@ -162,22 +162,28 @@ def mart_cached_till_date(
 
 def _read_verified_mart_page(
     index: MartIndex, pages: dict[str, dict[str, Any]], query: _HistoryQuery, start: int
-) -> tuple[list[dict[str, Any]], str] | None:
+) -> tuple[list[dict[str, Any]], str]:
     name = f"{query.secid}-{query.from_date}-{query.till_date}-{start}.json"
     record = pages.get(name)
     if record is None:
-        if start == 0:
-            raise query.error(
-                f"ISS history page missing or unverified for {query.secid} at {start}; "
-                "run online intake first"
-            )
-        return None
+        raise query.error(
+            f"ISS history page missing or unverified for {query.secid} at {start}; "
+            "run online intake first"
+        )
     expected_url = history_url(query.secid, query.from_date, query.till_date, start, query.fields)
     if not record.get("eligible") or record.get("url") != expected_url:
         raise query.error(
             f"ISS history page missing or unverified for {query.secid} at {start}; "
             "run online intake first"
         )
+    total, cursor_index = record.get("cursor_total"), record.get("cursor_index")
+    if (
+        type(total) is not int
+        or total < 0
+        or type(cursor_index) is not int
+        or cursor_index != start
+    ):
+        raise query.error("ISS history completeness evidence missing or invalid; rebuild Data Mart")
     return index.reader.history_rows(str(record["page"])), str(
         record.get("raw_response_sha256") or ""
     )
@@ -190,12 +196,15 @@ def _paginate_mart_history(
     hashes: list[str] = []
     page_cache: list[dict[str, Any]] = []
     page = 0
-    while True:
+    total: int | None = None
+    while total is None or len(all_rows) < total:
         start = page * HISTORY_PAGE_SIZE
-        loaded = _read_verified_mart_page(index, pages, query, start)
-        if loaded is None:
-            break
-        block_rows, raw_hash = loaded
+        block_rows, raw_hash = _read_verified_mart_page(index, pages, query, start)
+        name = f"{query.secid}-{query.from_date}-{query.till_date}-{start}.json"
+        current = pages[name]["cursor_total"]
+        if total is not None and current != total:
+            raise query.error("ISS history cursor total changed")
+        total = current
         page_cache.append({"start": start, "source": "cache"})
         if not block_rows:
             if query.allow_empty and page == 0:
@@ -206,6 +215,8 @@ def _paginate_mart_history(
         page += 1
         if len(block_rows) < HISTORY_PAGE_SIZE:
             break
+    if len(all_rows) != total:
+        raise query.error(f"Incomplete ISS history: received {len(all_rows)} of {total}")
     return all_rows, hashes, page, page_cache
 
 

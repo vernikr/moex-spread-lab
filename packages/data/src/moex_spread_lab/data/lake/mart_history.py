@@ -6,10 +6,12 @@ import math
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import parse_qs, urlsplit
 
 import pyarrow as pa
 
 from ..iss.history_eligibility import HistoryPageSnapshot, iter_history_page_snapshots
+from ..iss.iss_http import parse_history_total
 from .bar_types import DataLakeError
 
 HISTORY_FIELDS: dict[str, pa.DataType] = {
@@ -46,6 +48,8 @@ PAGE_SCHEMA = pa.schema(
         pa.field("eligible", pa.bool_(), nullable=False),
         pa.field("columns", pa.list_(pa.string()), nullable=False),
         pa.field("row_count", pa.int64(), nullable=False),
+        pa.field("cursor_total", pa.int64()),
+        pa.field("cursor_index", pa.int64()),
     ]
 )
 
@@ -108,6 +112,17 @@ def history_tables(root: Path, directories: Iterable[Path]) -> tuple[pa.Table, p
         for row in raw_rows:
             _validate_row(columns, row, snapshot.path)
         relative = snapshot.path.relative_to(root).as_posix()
+        total = index = None
+        try:
+            url = snapshot.page.get("url")
+            if not isinstance(url, str):
+                raise ValueError("missing history URL")
+            starts = parse_qs(urlsplit(url).query).get("start", ["0"])
+            index = int(starts[0])
+            total = parse_history_total(snapshot.page["payload"], DataLakeError, index)
+        except (KeyError, TypeError, ValueError):
+            # Retain unverified legacy pages for provenance, never as completeness proof.
+            total = index = None
         pages.append(
             {
                 "page": relative,
@@ -118,6 +133,8 @@ def history_tables(root: Path, directories: Iterable[Path]) -> tuple[pa.Table, p
                 "eligible": snapshot.eligible,
                 "columns": columns,
                 "row_count": len(raw_rows) if snapshot.eligible else 0,
+                "cursor_total": total,
+                "cursor_index": index,
             }
         )
         if snapshot.eligible:

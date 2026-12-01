@@ -455,7 +455,7 @@ def _load_or_fetch_history_page(
     return payload, raw_hash, "network"
 
 
-def _parse_history_total(payload: dict[str, Any], error: type[W0Error], start: int) -> int:
+def parse_history_total(payload: dict[str, Any], error: type[W0Error], start: int) -> int:
     cursor_rows = history_rows(payload.get("history.cursor"), "history.cursor", error=error)
     total = cursor_rows[0].get("TOTAL") if len(cursor_rows) == 1 else None
     if type(total) is not int or total < 0:
@@ -469,7 +469,7 @@ def _parse_history_total(payload: dict[str, Any], error: type[W0Error], start: i
 def _consistent_history_total(
     payload: dict[str, Any], previous: int | None, cfg: _HistoryFetchConfig, start: int
 ) -> int | None:
-    current = _parse_history_total(payload, cfg.error, start)
+    current = parse_history_total(payload, cfg.error, start)
     if previous is not None and current != previous:
         raise cfg.error(f"ISS history cursor total changed for {cfg.secid} at {start}")
     return current

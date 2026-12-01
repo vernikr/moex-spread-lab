@@ -183,3 +183,18 @@ as a fallback. Direct non-HTTP legacy compatibility remains in `MarketDataStore`
 RUONIA is currently external to the mart and is content-hashed for catalog and
 calendar invalidation. The relative mart link is the only permitted symlink in
 private workstation benchmark data copies.
+
+### History completeness evidence in the mart
+
+History pages retain the source cursor total and page index alongside receipt
+identity. Runtime history reads reconcile these totals across pages and require
+the exact reported row count; a missing later page is an error, not end-of-data.
+Pages without valid cursor evidence remain available for provenance but cannot
+serve a verified history query. This proves retrieval of the source response,
+not that every calendar date must have a source row or a funding payment.
+
+Marts built before cursor preservation must be rebuilt explicitly with
+`moex-spread-lab build-mart --root .` before history-backed calculations can run.
+This is an offline atomic rebuild from retained source caches, not a network
+refresh. If the retained pages themselves lack evidence or later pages, explicit
+online intake is required; no runtime reader repairs them silently.

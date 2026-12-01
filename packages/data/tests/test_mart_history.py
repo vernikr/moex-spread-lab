@@ -57,3 +57,15 @@ def test_history_tables_reject_non_integral_volume(tmp_path):
     _page(tmp_path / "bad.json", rows=[["2026-01-02", "TEST", 1.0, 1.5]])
     with pytest.raises(DataLakeError, match="VOLUME"):
         history_tables(tmp_path, [tmp_path])
+
+
+def test_history_tables_preserve_source_cursor_without_inventing_it(tmp_path):
+    path = tmp_path / "page.json"
+    page = _page(path)
+    pages, _ = history_tables(tmp_path, [tmp_path])
+    assert pages.to_pylist()[0]["cursor_total"] is None
+    page["payload"]["history.cursor"] = {"columns": ["INDEX", "TOTAL"], "data": [[0, 101]]}
+    path.write_text(json.dumps(page))
+    pages, _ = history_tables(tmp_path, [tmp_path])
+    assert pages.to_pylist()[0]["cursor_total"] == 101
+    assert pages.to_pylist()[0]["cursor_index"] == 0

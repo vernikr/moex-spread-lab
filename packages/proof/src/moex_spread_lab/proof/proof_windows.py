@@ -6,6 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
+from moex_spread_lab.core.constants import MAX_WINDOW_REQUESTS
 from moex_spread_lab.core.settings import ResearchSettings
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.strategies.calendar.calendar_spreads import CalendarData
@@ -25,7 +26,6 @@ from .service import benchmark_marks as _benchmark_marks
 from .worker_cohort import worker_service
 from .worker_metrics import submit_worker
 
-MAX_WINDOW_REQUESTS = 128
 _DEFAULT_STUDY_WINDOW = StudyWindow
 
 type _Obj = dict[str, Any]

@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from moex_spread_lab.accounting.costs import lqdt_overlay_values, side_cost
+from moex_spread_lab.core.constants import DEFAULT_FAR_POINT_VALUE_RUB
 from moex_spread_lab.core.contracts import EntryBandPoint
 from moex_spread_lab.core.margin import contracts_margin, margin_metadata
 
@@ -48,7 +49,7 @@ def compute_pair_entry_bands(
     params: Mapping[str, Any],
     fill: str,
     *,
-    far_point_value_rub: float = 1.0,
+    far_point_value_rub: float = DEFAULT_FAR_POINT_VALUE_RUB,
 ) -> list[EntryBandPoint]:
     """Compute causal population-std entry bands excluding the current signal bar."""
     window = int(params["lookback"])

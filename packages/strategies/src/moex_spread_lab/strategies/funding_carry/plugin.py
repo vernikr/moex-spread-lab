@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
 
+from moex_spread_lab.core.constants import DEFAULT_FAR_POINT_VALUE_RUB
 from moex_spread_lab.core.contracts import (
     CompatibilityVerdict,
     EntryBandPoint,
@@ -143,7 +144,7 @@ class FundingCarryPlugin:
         params: Mapping[str, Any],
         fill: str,
         *,
-        far_point_value_rub: float = 1.0,
+        far_point_value_rub: float = DEFAULT_FAR_POINT_VALUE_RUB,
     ) -> list[EntryBandPoint]:
         """Funding entries come from the rate history, so only dates are bandable."""
         self.validate_parameters(params)

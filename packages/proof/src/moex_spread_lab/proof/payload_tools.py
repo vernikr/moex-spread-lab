@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from moex_spread_lab.core._fastcore_loader import clean_obj
+from moex_spread_lab.core.constants import DEFAULT_FAR_POINT_VALUE_RUB
 from moex_spread_lab.core.derived_cache import (
     HashedJSONCache as _HashedJSONCache,
 )
@@ -234,7 +235,7 @@ def load_contracts_for_side_cost(
     return {secid: row for secid, row in terms.items() if secid in (near, far)}
 
 
-def point_value(terms: dict[str, Any], fallback: float = 1.0) -> float:
+def point_value(terms: dict[str, Any], fallback: float = DEFAULT_FAR_POINT_VALUE_RUB) -> float:
     try:
         tick_size = float(terms["tick_size"])
         if tick_size == 0:

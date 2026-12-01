@@ -12,6 +12,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, cast
 
+from moex_spread_lab.core.constants import ISS_BACKOFF_BASE_S, ISS_DELAY_S
 from moex_spread_lab.core.w0 import canonical_bytes, sha256_bytes
 from moex_spread_lab.data import universe as _universe
 
@@ -49,8 +50,8 @@ class RefreshOptions:
     as_of: str | None = None
     trading_days: set[str] | None = None
     max_retries: int = 2
-    base_delay: float = 0.25
-    rate_limit_sec: float = 0.1
+    base_delay: float = ISS_BACKOFF_BASE_S
+    rate_limit_sec: float = ISS_DELAY_S
     sleep_fn: Callable[[float], None] = time.sleep
 
 

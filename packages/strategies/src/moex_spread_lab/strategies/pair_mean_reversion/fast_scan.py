@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from importlib import import_module
 from typing import Any, cast
 
+from moex_spread_lab.core.constants import DEFAULT_INITIAL_CAPITAL
+
 from ..base import population_rolling_stats as _rolling_stats
 from .series_builder import AnalyticsError
 from .series_builder import round_value as _round
@@ -94,7 +96,7 @@ def compute_rolling_z(
 
 @dataclass
 class BaselineParams:
-    initial_capital: float = 30000.0
+    initial_capital: float = DEFAULT_INITIAL_CAPITAL
     lookback: int = 20
     entry_z: float = 2.0
     exit_z: float = 0.5
@@ -147,7 +149,7 @@ def parse_baseline_params(options: dict[str, Any]) -> BaselineParams:
         raise AnalyticsError("invalid baseline parameters")
     funding_map = dict(cast(Mapping[str, float], raw_funding)) if raw_funding else {}
     params = BaselineParams(
-        initial_capital=_strict_float(options.get("initial_capital", 30000.0)),
+        initial_capital=_strict_float(options.get("initial_capital", DEFAULT_INITIAL_CAPITAL)),
         lookback=_strict_int(options.get("lookback", 20)),
         entry_z=_strict_float(options.get("entry_z", 2.0)),
         exit_z=_strict_float(options.get("exit_z", 0.5)),

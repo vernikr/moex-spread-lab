@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 from urllib.request import urlopen
 
+from moex_spread_lab.core.constants import ISS_DELAY_S, ISS_SLOW_TIMEOUT_S
 from moex_spread_lab.core.w0 import load_contracts
 from moex_spread_lab.data.iss.catalog import (
     HISTORY_FIELDS,
@@ -83,8 +84,8 @@ def fetch_history(
         from_date,
         till_date,
         cache_dir=options.get("cache_dir"),
-        delay_seconds=float(options.get("delay_seconds", 0.1)),
-        timeout=float(options.get("timeout", 30.0)),
+        delay_seconds=float(options.get("delay_seconds", ISS_DELAY_S)),
+        timeout=float(options.get("timeout", ISS_SLOW_TIMEOUT_S)),
         opener=options.get("opener", urlopen),
         fields=options.get("fields", HISTORY_FIELDS),
         allow_empty=bool(options.get("allow_empty", False)),

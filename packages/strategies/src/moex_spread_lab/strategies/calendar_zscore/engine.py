@@ -8,6 +8,7 @@ from datetime import date, datetime
 from typing import Any
 
 from moex_spread_lab.core._fastcore_loader import load_fastcore
+from moex_spread_lab.core.constants import DEFAULT_FAR_POINT_VALUE_RUB
 from moex_spread_lab.core.contracts import EntryBandPoint
 from moex_spread_lab.core.derived_cache import record_cache_lookup
 
@@ -301,7 +302,7 @@ def compute_calendar_zscore_entry_bands(
     params: Mapping[str, Any],
     fill: str,
     *,
-    far_point_value_rub: float = 1.0,
+    far_point_value_rub: float = DEFAULT_FAR_POINT_VALUE_RUB,
 ) -> list[EntryBandPoint]:
     del far_point_value_rub
     if bool(params.get("skip_dividend_windows", True)) and any(
@@ -322,7 +323,7 @@ def compute_calendar_zscore_entry_bands(
             history.clear()
             points.append(EntryBandPoint(date=f))
             continue
-        a = float(row.get("point_value_rub", 1.0))
+        a = float(row.get("point_value_rub", DEFAULT_FAR_POINT_VALUE_RUB))
         g = float(row["spread"]) * a
         if same_bar and not row.get("entry_eligible", True):
             history.append(g)

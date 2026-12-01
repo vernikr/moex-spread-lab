@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from moex_spread_lab.accounting.costs import side_cost, tariff_profile
+from moex_spread_lab.core.constants import DEFAULT_FAR_POINT_VALUE_RUB
 from moex_spread_lab.core.contracts import WindowSnapshot, plugin_is_builtin
 from moex_spread_lab.core.margin import contracts_margin
 from moex_spread_lab.core.settings import MIN_DAILY_VOLUME
@@ -104,7 +105,7 @@ def study_cut(spec: ReplaySpec) -> CarryWindowState:
         if cache is not None:
             cache[spec.through] = (evidence, by_date, ref_near, ref_far, meta)
     near, far = spec.pair["near"], spec.pair["far"]
-    near_mult = point_value(spec.terms[near], fallback=1.0)
+    near_mult = point_value(spec.terms[near], fallback=DEFAULT_FAR_POINT_VALUE_RUB)
     far_mult = point_value(spec.terms[far], fallback=near_mult)
     return CarryWindowState(
         spec=spec,

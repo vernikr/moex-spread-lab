@@ -17,6 +17,7 @@ from typing import Any
 import optuna
 
 from moex_spread_lab.accounting.position_sizing import automatic
+from moex_spread_lab.core.constants import PROOF_MIN_SESSIONS, PROOF_SEED, PROOF_TRIALS
 from moex_spread_lab.core.settings import (
     EvaluationSplit,
     ResearchSettings,
@@ -125,7 +126,7 @@ def measure_scalar_train(
     }
 
 
-SEED = 41
+SEED = PROOF_SEED
 
 
 def resolve_seed(configured: int | None) -> int:
@@ -293,8 +294,8 @@ def admission(proof: _Obj, settings: ResearchSettings) -> str | None:
     return None
 
 
-TRIALS = 40
-MIN_SESSIONS = 24  # Stability gate only; short histories can still show P&L.
+TRIALS = PROOF_TRIALS
+MIN_SESSIONS = PROOF_MIN_SESSIONS
 
 
 class StudyWindow:

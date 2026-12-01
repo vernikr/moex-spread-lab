@@ -12,6 +12,7 @@ import json
 from typing import Any
 from urllib.parse import urlsplit
 
+from moex_spread_lab.core.constants import DISPATCH_MAX_BODY, DISPATCH_SMALL_BODY
 from moex_spread_lab.core.settings import read_settings, save_settings
 from moex_spread_lab.core.timeframes import timeframe_options
 from moex_spread_lab.core.w0 import W0Error
@@ -26,8 +27,6 @@ from .routes_proof import (
 )
 
 ALL_POST_ROUTES = frozenset({"/api/settings", "/api/dev/probe"}) | PROOF_POST_ROUTES
-_MAX_BODY = 192 * 1024
-_SMALL_BODY = 8192
 _UNEXPECTED_API_ERRORS = (RuntimeError, TypeError, AttributeError, LookupError, ArithmeticError)
 
 
@@ -92,7 +91,9 @@ def _read_selection(handler: Any, path: str) -> Any:
         raise _UnsupportedMediaType
     size = int(handler.headers.get("Content-Length", "0"))
     limit = (
-        _MAX_BODY if path in LARGE_PROOF_POST_ROUTES or path == "/api/dev/probe" else _SMALL_BODY
+        DISPATCH_MAX_BODY
+        if path in LARGE_PROOF_POST_ROUTES or path == "/api/dev/probe"
+        else DISPATCH_SMALL_BODY
     )
     if not 0 < size <= limit:
         handler.drain_body(size)

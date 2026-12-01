@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from moex_spread_lab.accounting.account_risk import assess_vtb_pair
+from moex_spread_lab.core.constants import DEFAULT_INITIAL_CAPITAL
 from moex_spread_lab.core.derived_cache import HashedJSONCache
 from moex_spread_lab.core.w0 import W0Error, load_contracts, read_hashed_json
 
@@ -166,7 +167,7 @@ def _parse_cfg(opts: dict[str, Any]) -> _Cfg:
         raise TypeError(f"unexpected keyword argument(s): {sorted(unknown)}")
     cfg = _Cfg(
         _cfg_str(opts.get("transaction_cost_scenario", "base")),
-        _cfg_float(opts.get("initial_capital", 30000.0)),
+        _cfg_float(opts.get("initial_capital", DEFAULT_INITIAL_CAPITAL)),
         _cfg_int(opts.get("warmup_observations", 20)),
         _cfg_int(opts.get("expiry_buffer_days", 5)),
         _cfg_int(opts.get("assignment_window_trading_days", 10)),

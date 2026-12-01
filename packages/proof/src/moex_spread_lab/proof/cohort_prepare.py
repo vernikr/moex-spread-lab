@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from statistics import fmean
 from typing import Any, cast
 
+from moex_spread_lab.core.constants import MAX_TARGETS
 from moex_spread_lab.core.contracts import (
     InstrumentContext,
     plugin_parameter_aliases,
@@ -28,8 +29,6 @@ from .strategy_catalog import get_strategy_axes, resolve_strategy_registry
 
 _Obj = dict[str, Any]
 _Member = tuple[_Obj, Any]
-
-MAX_TARGETS = 1024
 
 
 @dataclass

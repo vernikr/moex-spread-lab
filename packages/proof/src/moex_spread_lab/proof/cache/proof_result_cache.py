@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
+from moex_spread_lab.core.constants import PROOF_CACHE_MAX_ENTRIES
 from moex_spread_lab.core.derived_cache import canonical_bytes, sha256_bytes
 
 _DIGEST = re.compile(r"[0-9a-f]{64}\Z")
@@ -26,7 +27,7 @@ class CachedJSON:
 class ProofResultCache:
     """SQLite WAL cache. Callers must include effective settings in the request key."""
 
-    def __init__(self, db_path: Path, max_entries: int = 10_000) -> None:
+    def __init__(self, db_path: Path, max_entries: int = PROOF_CACHE_MAX_ENTRIES) -> None:
         self.db_path = db_path
         self.max_entries = max(1, max_entries)
         db_path.parent.mkdir(parents=True, exist_ok=True)

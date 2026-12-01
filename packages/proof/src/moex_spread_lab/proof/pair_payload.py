@@ -18,6 +18,7 @@ from moex_spread_lab.accounting.costs import (
 from moex_spread_lab.accounting.costs import (
     cost_totals as _cost_totals,
 )
+from moex_spread_lab.core.constants import TRIALS_PER_STRATEGY
 from moex_spread_lab.core.settings import MIN_DAILY_VOLUME
 from moex_spread_lab.core.timeframes import get_timeframe
 from moex_spread_lab.core.universe import PAIR_UNIVERSE
@@ -281,7 +282,6 @@ def apply_pair_notes(template: dict[str, Any], trades: list[dict[str, Any]]) -> 
     template["notes"].append(PLUGIN_SOURCE_NOTE)
 
 
-TRIALS_PER_STRATEGY = 80
 UI_TRIALS_ENV = "MOEX_UI_SMOKE_TRIALS"
 
 

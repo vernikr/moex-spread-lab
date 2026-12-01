@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from moex_spread_lab.core.constants import MAX_QUANTITY
 from moex_spread_lab.core.contracts import plugin_proof_adapter
 from moex_spread_lab.core.settings import MIN_DAILY_VOLUME, EvaluationSplit
 from moex_spread_lab.core.w0 import W0Error
@@ -257,8 +258,12 @@ def _validate_proof_selection(
         if not cached_till_date(cache_dir):
             raise W0Error("calendar history is not cached; run calendar-study first")
         raise W0Error("unknown asset, strategy or fill rule")
-    if isinstance(quantity, bool) or not isinstance(quantity, int) or not 1 <= quantity <= 50:
-        raise W0Error("contracts must be an integer between 1 and 50")
+    if (
+        isinstance(quantity, bool)
+        or not isinstance(quantity, int)
+        or not 1 <= quantity <= MAX_QUANTITY
+    ):
+        raise W0Error(f"contracts must be an integer between 1 and {MAX_QUANTITY}")
     assert isinstance(asset, str)
     return asset, strategy, quantity, generic, registry
 

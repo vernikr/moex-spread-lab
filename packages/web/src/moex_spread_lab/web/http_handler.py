@@ -22,6 +22,7 @@ from typing import Any
 from urllib.parse import unquote
 
 from moex_spread_lab.core._fastcore_loader import clean_obj
+from moex_spread_lab.core.constants import GZIP_MIN_BYTES, STATIC_MEMO_CAP
 from moex_spread_lab.proof.cache.proof_result_cache import CachedJSON
 
 WEB_PACKAGE_DIR = Path(__file__).resolve().parent
@@ -45,8 +46,6 @@ STATIC_MIME_TYPES: dict[str, str] = {
 
 INDEX_PAGES = frozenset({"/", "/proof"})
 VENDOR_URL_PATH = "/vendor/lightweight-charts.standalone.production.js"
-GZIP_MIN_BYTES = 1024
-_STATIC_MEMO_CAP = 64
 _STATIC_MEMO: dict[tuple[str, int, int], tuple[bytes, str]] = {}
 _STATIC_LOCK = threading.Lock()
 
@@ -119,7 +118,7 @@ def _load_static_entry(target: Path) -> tuple[bytes, str]:
     etag = f'"{hashlib.sha256(body).hexdigest()[:32]}"'
     entry = (body, etag)
     with _STATIC_LOCK:
-        if len(_STATIC_MEMO) >= _STATIC_MEMO_CAP:
+        if len(_STATIC_MEMO) >= STATIC_MEMO_CAP:
             _STATIC_MEMO.clear()
         _STATIC_MEMO[key] = entry
     return entry

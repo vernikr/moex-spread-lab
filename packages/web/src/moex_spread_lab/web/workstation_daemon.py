@@ -9,8 +9,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+from moex_spread_lab.core.constants import WORKSTATION_PORT
+
 LABEL = "local.moex-spread-lab.screener"
-PORT = 8765
 
 
 def agent_definition(root: Path, home: Path) -> dict:
@@ -27,7 +28,7 @@ def agent_definition(root: Path, home: Path) -> dict:
             "--root",
             str(root),
             "--port",
-            str(PORT),
+            str(WORKSTATION_PORT),
         ],
         "WorkingDirectory": str(root),
         "RunAtLoad": True,
@@ -55,9 +56,10 @@ def _preflight(root: Path, destination: Path) -> bool:
         print("Named screener launcher is missing or not executable", file=sys.stderr)
         return False
     with socket.socket() as probe:
-        if probe.connect_ex(("127.0.0.1", PORT)) == 0:
+        if probe.connect_ex(("127.0.0.1", WORKSTATION_PORT)) == 0:
             print(
-                f"Port {PORT} is already in use; stop its owner before installing", file=sys.stderr
+                f"Port {WORKSTATION_PORT} is already in use; stop its owner before installing",
+                file=sys.stderr,
             )
             return False
     return True

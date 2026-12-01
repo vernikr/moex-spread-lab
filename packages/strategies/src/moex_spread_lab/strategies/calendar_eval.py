@@ -9,6 +9,7 @@ from typing import Any
 
 from moex_spread_lab.accounting.costs import side_cost
 from moex_spread_lab.core.constants import (
+    DEFAULT_FAR_POINT_VALUE_RUB,
     REFERENCE_ROUND_TRIP_COST,
 )
 from moex_spread_lab.core.contracts import (
@@ -193,7 +194,7 @@ def calendar_entry_bands(
     series: list[dict[str, Any]],
     params: Mapping[str, Any],
     fill: str,
-    far_point_value_rub: float = 1.0,
+    far_point_value_rub: float = DEFAULT_FAR_POINT_VALUE_RUB,
 ) -> list[EntryBandPoint]:
     if fill not in PRICE_FILLS:
         raise W0Error(_BAD_FILL)

@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import Any, Literal
 
 from moex_spread_lab.accounting.costs import tariff_profile
+from moex_spread_lab.core.constants import DEFAULT_FAR_POINT_VALUE_RUB
 from moex_spread_lab.core.contracts import (
     CompatibilityVerdict,
     EntryBandPoint,
@@ -171,7 +172,7 @@ class PairMeanReversionPlugin:
         params: Mapping[str, Any],
         fill: str,
         *,
-        far_point_value_rub: float = 1.0,
+        far_point_value_rub: float = DEFAULT_FAR_POINT_VALUE_RUB,
     ) -> list[EntryBandPoint]:
         if fill not in PRICE_FILLS:
             raise W0Error("Выбранный режим исполнения не поддерживается этой стратегией.")

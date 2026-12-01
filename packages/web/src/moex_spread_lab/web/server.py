@@ -21,6 +21,7 @@ from typing import Any
 
 from moex_spread_lab.core._fastcore_loader import clean_obj
 from moex_spread_lab.core.code_digest import math_code_digest
+from moex_spread_lab.core.constants import WORKSTATION_PORT
 from moex_spread_lab.data.lake.refresh_publication import dataset_lock
 from moex_spread_lab.proof.cache.execution import runtime_signature
 from moex_spread_lab.proof.catalog_store import discover_proof_plugins
@@ -201,7 +202,9 @@ def make_handler(store: ScreenerStore) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
-def serve(inputs: _pair_screener.ScreenerInputs, port: int = 8765, host: str = "127.0.0.1") -> None:
+def serve(
+    inputs: _pair_screener.ScreenerInputs, port: int = WORKSTATION_PORT, host: str = "127.0.0.1"
+) -> None:
     if not 0 <= port <= 65535:
         raise _pair_screener.ScreenerError("порт должен быть в диапазоне 0–65535")
     if host not in {"127.0.0.1", "0.0.0.0"}:

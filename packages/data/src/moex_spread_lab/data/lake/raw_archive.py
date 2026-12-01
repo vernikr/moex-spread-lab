@@ -11,6 +11,8 @@ from typing import cast as _cast
 
 import pyarrow as pa
 
+from moex_spread_lab.core.constants import RAW_TTL_DAYS
+
 from .bar_types import DataLakeError
 from .io import atomic_write_bytes, atomic_write_json, writer_lock
 
@@ -111,7 +113,7 @@ class RawResponseArchive:
         url: str,
         raw: bytes,
         received_at: str,
-        ttl_days: int = 30,
+        ttl_days: int = RAW_TTL_DAYS,
         pin: bool = False,
     ) -> dict[str, Any]:
         with writer_lock(self.lake_root / "locks" / "manifest.lock"):

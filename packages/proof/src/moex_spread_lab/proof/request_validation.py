@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, cast
 
 from moex_spread_lab.accounting.position_sizing import AUTO_SIZING, automatic
+from moex_spread_lab.core.constants import MAX_QUANTITY, MAX_SLIPPAGE_TICKS
 from moex_spread_lab.core.universe import CALENDAR_UNIVERSE, PAIR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error
 
@@ -20,7 +21,10 @@ _Axes = dict[str, Axis]
 
 # Fixed-size API/CLI compatibility only. The workbench uses automatic sizing and
 # one immutable global slippage preference, so neither is an optimization axis.
-EXECUTION_AXES: _Axes = {"quantity": Axis(1, 50, 1), "slippage_ticks": Axis(0, 10, 0.5)}
+EXECUTION_AXES: _Axes = {
+    "quantity": Axis(1, MAX_QUANTITY, 1),
+    "slippage_ticks": Axis(0, MAX_SLIPPAGE_TICKS, 0.5),
+}
 
 
 def execution_axes(request: _Request) -> _Axes:

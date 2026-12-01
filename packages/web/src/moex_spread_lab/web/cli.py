@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from moex_spread_lab.core.constants import WORKSTATION_PORT
+
 
 def register(subparsers):
     local_screener_parser = subparsers.add_parser(
@@ -16,7 +18,7 @@ def register(subparsers):
         default=Path.cwd(),
         help="repository with local ignored research inputs",
     )
-    local_screener_parser.add_argument("--port", type=int, default=8765)
+    local_screener_parser.add_argument("--port", type=int, default=WORKSTATION_PORT)
     local_screener_parser.set_defaults(_msl_cli_handler=run)
 
     daemon = subparsers.add_parser(

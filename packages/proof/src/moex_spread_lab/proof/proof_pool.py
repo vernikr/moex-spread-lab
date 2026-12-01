@@ -16,6 +16,7 @@ from pathlib import Path
 from statistics import fmean
 from typing import Any, cast
 
+from moex_spread_lab.core.constants import MIN_POOL_BARS, MIN_POOL_WINDOWS, POLL_INTERVAL_S
 from moex_spread_lab.core.settings import ResearchSettings
 from moex_spread_lab.data.lake.bar_types import resolve_h1_source
 
@@ -27,10 +28,6 @@ from .worker_cohort import (
     worker_report_cohort,
 )
 from .worker_metrics import submit_worker, unwrap_worker_result
-
-MIN_POOL_WINDOWS = 3
-MIN_POOL_BARS = 1500
-POLL_INTERVAL_SECONDS = 0.05
 
 type Obj = dict[str, Any]
 type PointMap = dict[str, Obj]
@@ -99,7 +96,7 @@ def await_futures(
             for fut in pending:
                 fut.cancel()
             raise
-        done, pending = wait(pending, timeout=POLL_INTERVAL_SECONDS, return_when=FIRST_COMPLETED)
+        done, pending = wait(pending, timeout=POLL_INTERVAL_S, return_when=FIRST_COMPLETED)
         if on_done is not None and done:
             for fut in done:
                 on_done(fut)

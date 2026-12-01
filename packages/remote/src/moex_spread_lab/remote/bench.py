@@ -20,6 +20,8 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
+from moex_spread_lab.core.constants import PROOF_SEED, WORKSTATION_PORT
+
 from .candidate_data import provision_data
 from .candidate_python import (
     CandidateWorktree,
@@ -207,7 +209,7 @@ def _benchmark(root: Path, options: dict[str, Any]) -> dict[str, Any]:
         if not revision:
             raise ValueError("ab_fastcore requires a candidate revision")
         return _benchmark_fastcore(root, revision, options.get("patch", ""), jobs, health, warmup)
-    baseline = [_post(8765, job, root) for job in jobs]
+    baseline = [_post(WORKSTATION_PORT, job, root) for job in jobs]
     result: dict[str, Any] = {
         "suite": suite,
         "warmup": warmup,
@@ -308,7 +310,7 @@ def _suite(name: str, request: dict[str, Any], repeat: int, warmup: int) -> list
     targets = [{"universe": "calendar_native", "asset": "Si", "pair": p} for p in si_pairs]
     si_windows = [{**t, "strategy": "zscore_mean_reversion"} for t in targets]
     cohort = {**si_windows[-1], "optimize_strategy": True, "targets": targets}
-    cohort_job = ("optimize", cohort, {"timeframe": "1d", "random_seed": 41})
+    cohort_job = ("optimize", cohort, {"timeframe": "1d", "random_seed": PROOF_SEED})
     pair_sized = {**pair, "sizing": "max_affordable"}
     gold = {**pair_sized, "pair": "GLDRUBF/GLZ6"}
     jobs: dict[str, list[tuple[str, dict[str, Any], dict[str, Any]]]] = {
@@ -337,7 +339,7 @@ def _suite(name: str, request: dict[str, Any], repeat: int, warmup: int) -> list
         {
             "action": action,
             "payload": payload,
-            "settings_override": {"random_seed": 41, **settings},
+            "settings_override": {"random_seed": PROOF_SEED, **settings},
             "repeat": repeat,
             "warmup": warmup,
             "response_mode": "full",

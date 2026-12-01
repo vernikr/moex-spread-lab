@@ -7,6 +7,7 @@ from typing import Any
 
 from moex_spread_lab.core._fastcore_loader import load_fastcore
 from moex_spread_lab.core.constants import (
+    DEFAULT_FAR_POINT_VALUE_RUB,
     DIVIDEND_SHARES_PER_CONTRACT,
 )
 from moex_spread_lab.core.constants import (
@@ -172,7 +173,7 @@ def compute_ruonia_entry_bands(
     params: Mapping[str, Any],
     fill: str,
     *,
-    far_point_value_rub: float = 1.0,
+    far_point_value_rub: float = DEFAULT_FAR_POINT_VALUE_RUB,
 ) -> list[EntryBandPoint]:
     del far_point_value_rub
     if not series or _has_window_dividend(series, params):

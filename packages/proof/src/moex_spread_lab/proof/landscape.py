@@ -8,12 +8,18 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol, cast
 
+from moex_spread_lab.core.constants import (
+    GRID_SNAP_EPSILON,
+)
+from moex_spread_lab.core.constants import (
+    LANDSCAPE_AMBER as AMBER,
+)
+from moex_spread_lab.core.constants import (
+    LANDSCAPE_GREEN as GREEN,
+)
 from moex_spread_lab.core.w0 import W0Error
 
 from .worker_metrics import measure_phase
-
-GREEN = 70
-AMBER = 40
 
 type _Point = Mapping[str, float]
 type _Payload = dict[str, Any]
@@ -58,7 +64,7 @@ class Axis:
         if self.kind == "int" and type(value) is not int:
             return False
         grid = (value - self.low) / self.step
-        return math.isclose(grid, round(grid), rel_tol=0.0, abs_tol=1e-9)
+        return math.isclose(grid, round(grid), rel_tol=0.0, abs_tol=GRID_SNAP_EPSILON)
 
     def suggest(self, trial: _SuggestTrial, name: str, high: float) -> int | float:
         if self.is_integer:

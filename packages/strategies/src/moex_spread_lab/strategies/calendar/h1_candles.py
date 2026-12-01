@@ -228,7 +228,6 @@ def _decode_mart_h1(mart: Any, path: Path, secid: str) -> tuple[dict[str, Any] |
 
 def _read_mart_h1_candles(
     root: Path,
-    bar_store: MarketDataStore,
     secid: str,
     cache: dict[str, tuple[tuple[Any, ...], tuple[dict[str, Any] | None, str | None]]],
     *,
@@ -240,11 +239,14 @@ def _read_mart_h1_candles(
     key = ("mart_h1", mart.digest, secid)
     cached = cache.get(secid)
     if cached and cached[0] == key:
-        return True, cached[1]
-    path, _ = bar_store.resolve_h1(secid)
+        result = cached[1]
+        if result == (None, "no_local_file") and allow_fetch:
+            return True, (None, "no_local_h1_file")
+        return True, result
+    path, _ = mart.resolve_h1(secid)
     if path is None:
-        miss = (None, "no_local_h1_file" if allow_fetch else "no_local_file")
-        return True, miss
+        cache[secid] = key, (None, "no_local_file")
+        return True, (None, "no_local_h1_file" if allow_fetch else "no_local_file")
     result = _decode_mart_h1(mart, path, secid)
     cache[secid] = key, result
     return True, result
@@ -261,9 +263,7 @@ def read_h1_candles(
     offline: bool = False,
 ) -> tuple[dict[str, Any] | None, str | None]:
     try:
-        handled, mart_result = _read_mart_h1_candles(
-            root, bar_store, secid, cache, allow_fetch=allow_fetch
-        )
+        handled, mart_result = _read_mart_h1_candles(root, secid, cache, allow_fetch=allow_fetch)
         if handled:
             return mart_result
         path, _ = bar_store.resolve_h1(secid)

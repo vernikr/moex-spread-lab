@@ -99,3 +99,7 @@ Windows-catalog v6 removes the obsolete top-level `min_daily_volume` catalog thr
 ## Bounded calendar history reads (#400)
 
 Offline calendar EOD loading pins one verified Data Mart generation for the synchronous history batch under the shared dataset/publication lock. Per-page URL/eligibility, pagination, missing-data and provenance checks remain unchanged; the generation is revalidated for every new batch. This removes repeated generation-signature/index acquisition for each contract, not integrity checks. The batch reader cannot escape its context or cross threads. Publication may wait for this bounded read to finish; no lock is held across catalog simulation or optimization. Standalone history reads and legacy/offline fallback retain their existing behavior.
+
+### Hourly source resolution within a verified generation (#400)
+
+`MartReader.resolve_h1` owns the unchanged screen/daily-folder/hourly-folder source precedence and diagnostics. The general market store delegates to it; calendar H1 decoding uses its already verified reader rather than reacquiring a potentially different generation just to resolve the source path. Missing H1 series are cached by mart digest alongside successful reads, but every call still revalidates the active generation first. A new generation invalidates both positive and negative entries; invalid/corrupt marts are not masked by a cached absence. The existing `allow_fetch`-dependent missing-source diagnostic remains unchanged. Legacy source resolution and network policy are unchanged.

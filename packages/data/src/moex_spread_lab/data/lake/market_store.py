@@ -57,27 +57,7 @@ class MarketDataStore:
         mart = self._mart_reader()
         if mart is None:
             return resolve_h1_source(self.root, secid)
-        candidates = (
-            ("candles_screen", "data/w1/candles-screen"),
-            ("candles", "data/w1/candles"),
-            ("candles_1h", "data/w1/candles/1h"),
-        )
-        paths = [(name, f"{folder}/{secid}_1h.json") for name, folder in candidates]
-        expected = [path for _, path in paths]
-        for name, relative in paths:
-            if mart.has_path(Path(relative)):
-                return self.root / relative, {
-                    "source": name,
-                    "expected_paths": expected,
-                    "found_at": relative,
-                    "code": "ok",
-                }
-        return None, {
-            "source": None,
-            "expected_paths": expected,
-            "found_at": None,
-            "code": "no_local_file",
-        }
+        return mart.resolve_h1(secid)
 
     def select_h1(self, secid: str) -> Path:
         path, _ = self.resolve_h1(secid)

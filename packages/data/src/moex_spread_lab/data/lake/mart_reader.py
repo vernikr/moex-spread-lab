@@ -120,6 +120,30 @@ class MartReader:
         meta = record["metadata"]
         return str(self.root / record["path"]), record["sha256"], meta
 
+    def resolve_h1(self, secid: str) -> tuple[Path | None, dict[str, Any]]:
+        """Resolve hourly source precedence inside this already verified generation."""
+        candidates = (
+            ("candles_screen", "data/w1/candles-screen"),
+            ("candles", "data/w1/candles"),
+            ("candles_1h", "data/w1/candles/1h"),
+        )
+        paths = [(name, f"{folder}/{secid}_1h.json") for name, folder in candidates]
+        expected = [path for _, path in paths]
+        for name, relative in paths:
+            if self.has_path(Path(relative)):
+                return self.root / relative, {
+                    "source": name,
+                    "expected_paths": expected,
+                    "found_at": relative,
+                    "code": "ok",
+                }
+        return None, {
+            "source": None,
+            "expected_paths": expected,
+            "found_at": None,
+            "code": "no_local_file",
+        }
+
     def source_available(self, path: Path) -> bool:
         relative = self._relative(path)
         return relative in self.series or relative in {

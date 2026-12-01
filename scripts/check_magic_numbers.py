@@ -31,7 +31,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 # Registry file(s) exempt from scanning and the source of truth for values.
-REGISTRY_FILES = [ROOT / "packages" / "core" / "src" / "moex_spread_lab" / "core" / "constants.py"]
+# Python and the browser cannot share a module, so each runtime keeps one registry
+# (issue #401, slices 1 and 5): the core Python module and the UI's ES module.
+REGISTRY_FILES = [
+    ROOT / "packages" / "core" / "src" / "moex_spread_lab" / "core" / "constants.py",
+    ROOT
+    / "packages"
+    / "web"
+    / "src"
+    / "moex_spread_lab"
+    / "web"
+    / "static"
+    / "js"
+    / "constants.js",
+]
 BASELINE_PATH = ROOT / "scripts" / ".magic_baseline.json"
 
 # Curated, genuinely non-magic values that stay allowed forever (the end-state
@@ -98,17 +111,72 @@ def py_files() -> list[Path]:
     return out
 
 
-def js_files() -> list[Path]:
-    out = []
+def js_files() -> set[Path]:
+    out = set()
     base = ROOT / "packages" / "web" / "src"
     if not base.exists():
         return out
     for dirpath, dirnames, filenames in os.walk(base):
         dirnames[:] = [n for n in dirnames if n not in EXCLUDE_DIRS]
         for fn in filenames:
-            if fn.endswith((".js", ".ts")) and not fn.endswith(".d.ts"):
-                out.append(Path(dirpath) / fn)
+            path = Path(dirpath) / fn
+            if (
+                fn.endswith((".js", ".ts"))
+                and not fn.endswith(".d.ts")
+                and path not in REGISTRY_FILES
+            ):
+                out.add(path)
     return out
+
+
+def _blank(segment: str) -> str:
+    """Replace every non-newline character with a space (keeps line structure)."""
+    return re.sub(r"[^\n]", " ", segment)
+
+
+def _skip_block_comment(src: str, start: int) -> int:
+    """Index just past the `*/` closing a block comment opened at `start`."""
+    end = src.find("*/", start + 2)
+    return len(src) if end < 0 else end + 2
+
+
+def _skip_string(src: str, start: int) -> int:
+    """Index just past the closing quote of the literal opened at `start`."""
+    quote, index, size = src[start], start + 1, len(src)
+    while index < size:
+        if src[index] == "\\":
+            index += 2
+        elif src[index] == quote:
+            return index + 1
+        else:
+            index += 1
+    return size
+
+
+def _mask_js(src: str) -> str:
+    """Blank out comments and string/template literals, preserving line breaks.
+
+    Numbers inside prose are documentation, not parameters: a hint string such as
+    "20 observations" or an ISO offset inside a regex must not be flagged, and
+    keeping the offsets identical lets violations still report real line numbers.
+    """
+    out: list[str] = []
+    index, size = 0, len(src)
+    while index < size:
+        if src.startswith("//", index):
+            end = src.find("\n", index)
+            end = size if end < 0 else end
+        elif src.startswith("/*", index):
+            end = _skip_block_comment(src, index)
+        elif src[index] in "\"'`":
+            end = _skip_string(src, index)
+        else:
+            out.append(src[index])
+            index += 1
+            continue
+        out.append(_blank(src[index:end]))
+        index = end
+    return "".join(out)
 
 
 def scan_py(path: Path, violations: list[str], baseline: set[str]) -> None:
@@ -132,16 +200,22 @@ def scan_py(path: Path, violations: list[str], baseline: set[str]) -> None:
         violations.append(f"{path}:{tok.start[0]}: {raw}  :: {line.strip()[:90]}")
 
 
-def _scan_js_line(path: Path, i: int, line: str, violations: list[str], baseline: set[str]) -> None:
-    if MAGIC_OK_JS in line:
-        reason = line.split(MAGIC_OK_JS, 1)[1].strip()
+def _scan_js_line(
+    path: Path,
+    i: int,
+    code: str,
+    violations: list[str],
+    baseline: set[str],
+    source: str = "",
+) -> None:
+    """Flag real code literals on one masked line; `source` is used for the snippet."""
+    if MAGIC_OK_JS in source:
+        reason = source.split(MAGIC_OK_JS, 1)[1].strip()
         if not reason:
             violations.append(f"{path}:{i}: magic-ok marker without a reason")
         return
-    if line.strip().startswith("//"):
-        return
-    for m in NUM_RE.finditer(line):
-        _check_js_token(path, i, line, m.group(1), violations, baseline)
+    for m in NUM_RE.finditer(code):
+        _check_js_token(path, i, source or code, m.group(1), violations, baseline)
 
 
 def _check_js_token(
@@ -164,8 +238,11 @@ def scan_js(path: Path, violations: list[str], baseline: set[str]) -> None:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return
-    for i, line in enumerate(text.splitlines(), 1):
-        _scan_js_line(path, i, line, violations, baseline)
+    code_lines = _mask_js(text).splitlines()
+    original = text.splitlines()
+    for i, line in enumerate(code_lines, 1):
+        source = original[i - 1] if i <= len(original) else line
+        _scan_js_line(path, i, line, violations, baseline, source)
 
 
 def _rationale_gaps(registry: Path, lines: list[str]) -> list[str]:
@@ -195,13 +272,42 @@ def _rationale_gaps(registry: Path, lines: list[str]) -> list[str]:
     return gaps
 
 
+# `export const NAME = <number>` in the UI registry; the statement ends at the
+# first `;` so a wrapped declaration still gets its trailing `why:` comment.
+JS_EXPORT_RE = re.compile(r"^export const ([A-Z0-9_]+) =")
+
+
+def _js_rationale_gaps(registry: Path, lines: list[str]) -> list[str]:
+    """Violations for UI registry constants whose declaration lacks a `why:`."""
+    gaps: list[str] = []
+    idx = 0
+    while idx < len(lines):
+        if not JS_EXPORT_RE.match(lines[idx]):
+            idx += 1
+            continue
+        statement = [lines[idx]]
+        while ";" not in statement[-1] and idx + 1 < len(lines):
+            idx += 1
+            statement.append(lines[idx])
+        if not any("why:" in part for part in statement):
+            gaps.append(
+                f"{registry}:{idx + 1 - len(statement) + 1}: constant missing business `why:`"
+                f"  :: {statement[0].strip()[:90]}"
+            )
+        idx += 1
+    return gaps
+
+
 def check_rationale(violations: list[str]) -> None:
-    """D4 gate: every UPPER_SNAKE constant in the registry needs a `why:`."""
+    """D4 gate: every constant in either runtime registry needs a `why:`."""
     for registry in REGISTRY_FILES:
         if not registry.exists():
             continue
         lines = registry.read_text(encoding="utf-8").splitlines()
-        violations.extend(_rationale_gaps(registry, lines))
+        if registry.suffix == ".js":
+            violations.extend(_js_rationale_gaps(registry, lines))
+        else:
+            violations.extend(_rationale_gaps(registry, lines))
 
 
 def collect_baseline() -> set[str]:
@@ -230,8 +336,8 @@ def _collect_js_literals(found: set[str]) -> None:
             text = p.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        for line in text.splitlines():
-            if line.strip().startswith("//") or MAGIC_OK_JS in line:
+        for original, line in zip(text.splitlines(), _mask_js(text).splitlines(), strict=False):
+            if MAGIC_OK_JS in original:
                 continue
             found.update(m.group(1) for m in NUM_RE.finditer(line))
 

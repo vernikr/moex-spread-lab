@@ -190,6 +190,8 @@ class CalendarData:
         self._loaded_assets_sig[asset] = sig
         self._h1_windows.pop(asset, None)
         self._h1_windows_sig.pop(asset, None)
+        self._h1_windows.pop(f"catalog:{asset}", None)
+        self._h1_windows_sig.pop(f"catalog:{asset}", None)
         return data
 
     def _load(self) -> dict[str, Any]:
@@ -250,6 +252,7 @@ class CalendarData:
         data: dict[str, Any],
         *,
         allow_fetch: bool = True,
+        metadata_only: bool = False,
     ) -> dict[str, Any] | None:
         """Proxy ``far - near`` hourly window, or ``None`` when a leg has no local candles."""
         near, far = daily_window["near"], daily_window["far"]
@@ -259,11 +262,20 @@ class CalendarData:
             return None
         nat_src, nat_err = self._read_h1_candles(spread_id(near, far), allow_fetch=allow_fetch)
         return build_intraday_window(
-            asset, daily_window, data, (near_src, far_src, nat_src, nat_err)
+            asset,
+            daily_window,
+            data,
+            (near_src, far_src, nat_src, nat_err),
+            metadata_only=metadata_only,
         )
 
     def _intraday_windows_for(
-        self, asset: str, *, allow_fetch: bool = True, loaded_data: dict[str, Any] | None = None
+        self,
+        asset: str,
+        *,
+        allow_fetch: bool = True,
+        loaded_data: dict[str, Any] | None = None,
+        metadata_only: bool = False,
     ) -> list[dict[str, Any]]:
         """All H1 windows of one asset, cached by the EOD + H1 signature."""
         data = (
@@ -273,25 +285,30 @@ class CalendarData:
         )
         eod_sig = self._loaded_assets_sig.get(asset) or self._loaded_sig
         sig = asset_h1_signature(self.root, self.bar_store, asset, data, eod_sig)
-        fkey = f"_fetched_{asset}"
+        cache_key = f"catalog:{asset}" if metadata_only else asset
+        fkey = f"_fetched_{cache_key}"
         if (
-            asset in self._h1_windows
-            and self._h1_windows_sig.get(asset) == sig
+            cache_key in self._h1_windows
+            and self._h1_windows_sig.get(cache_key) == sig
             and (not allow_fetch or bool(self._h1_windows_sig.get(fkey)))
         ):
-            return self._h1_windows[asset]
+            return self._h1_windows[cache_key]
         wins = (
             [
                 win
                 for dw in data["windows"].get(asset, [])
-                if (win := self._intraday_window(asset, dw, data, allow_fetch=allow_fetch))
+                if (
+                    win := self._intraday_window(
+                        asset, dw, data, allow_fetch=allow_fetch, metadata_only=metadata_only
+                    )
+                )
                 is not None
             ]
             if asset in ASSETS and asset in data["terms"]
             else []
         )
-        self._h1_windows[asset] = wins
-        self._h1_windows_sig[asset] = (
+        self._h1_windows[cache_key] = wins
+        self._h1_windows_sig[cache_key] = (
             asset_h1_signature(self.root, self.bar_store, asset, data, eod_sig)
             if allow_fetch
             else sig
@@ -304,7 +321,9 @@ class CalendarData:
         if timeframe == "1h":
             loaded = self._load()
             by_asset = {
-                a: self._intraday_windows_for(a, allow_fetch=False, loaded_data=loaded)
+                a: self._intraday_windows_for(
+                    a, allow_fetch=False, loaded_data=loaded, metadata_only=True
+                )
                 for a in ASSETS
             }
             all_wins = [w for wins in by_asset.values() for w in wins]

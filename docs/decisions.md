@@ -111,3 +111,7 @@ Hourly window rows use a precompiled immutable key tuple rather than splitting t
 ## Window-local daily context for H1 rows (#400)
 
 Hourly window construction resolves prior-day FX, RUONIA, benchmark date and days-to-expiry once per accepted trading day within that window. Same-day or future observations remain excluded by the existing strict-before lookups. There is no global/cross-window market-data cache. Prices, spread/deviation/margin calculations, open-quote availability, bar volumes and causal cumulative liquidity still advance per bar. Missing prior FX or benchmark evidence still skips the row before liquidity state advances; absent RUONIA retains its existing unknown-deviation semantics.
+
+## H1 catalog metadata without retained full rows (#400)
+
+Calendar catalogs use a metadata-only hourly preparation result, separate from the full-window cache used for proof and simulation. Both paths evaluate the same canonical per-bar values and validations, including causal liquidity, FX/benchmark coverage and margin arithmetic. The catalog path discards those transient values instead of allocating and retaining the 39-field row dictionaries; it retains only accepted timestamps to derive identical bounds, observation/session counts and source-selection metadata. Metadata results omit `rows` entirely and cannot satisfy a full-window request. Full rows are prepared when a window is requested. Existing generation/source signatures invalidate both cache forms; persisted catalog/proof envelopes and numerical identities are unchanged.

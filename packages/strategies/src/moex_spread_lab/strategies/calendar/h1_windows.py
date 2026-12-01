@@ -143,7 +143,7 @@ def _resolve_day_inputs(
     return result
 
 
-def _build_single_h1_row(st: _H1BuildState, stamp: str) -> dict[str, Any] | None:
+def _h1_row_values(st: _H1BuildState, stamp: str) -> tuple[Any, ...] | None:
     s_day = stamp[:10]
     nr, fr = st.near_rows[stamp], st.far_rows[stamp]
     b, c = float(nr["close"]), float(fr["close"])
@@ -170,52 +170,72 @@ def _build_single_h1_row(st: _H1BuildState, stamp: str) -> dict[str, Any] | None
     j, k, m, t, u, n, v = _step_h1_cum_liquidity(st, s_day, stamp, nr, fr, e, f)
     p, q = j * a, k * a
     r = n >= st.gate and m > 0
-    return row_dict(
-        _H1_ROW_KEYS,
-        (
-            stamp,
-            stamp,
-            s_day,
-            benchmark_day,
-            p,
-            q,
-            j,
-            k,
-            d,
-            g,
-            b,
-            c,
-            e,
-            f,
-            e,
-            f,
-            nr.get("volume"),
-            fr.get("volume"),
-            t,
-            None,
-            None,
-            m,
-            u,
-            n,
-            v,
-            r,
-            r,
-            open_ok,
-            implied_ruonia_deviation_pp(
-                p, d, st.dividend, o, convergence_supported=bool(st.config.get("convergence"))
-            ),
-            o,
-            w,
-            s,
-            days_to_expiry,
-            st.dividend > 0,
-            pair_margin(d, g),
-            a,
-            b,
-            c,
-            q,
+    return (
+        stamp,
+        stamp,
+        s_day,
+        benchmark_day,
+        p,
+        q,
+        j,
+        k,
+        d,
+        g,
+        b,
+        c,
+        e,
+        f,
+        e,
+        f,
+        nr.get("volume"),
+        fr.get("volume"),
+        t,
+        None,
+        None,
+        m,
+        u,
+        n,
+        v,
+        r,
+        r,
+        open_ok,
+        implied_ruonia_deviation_pp(
+            p, d, st.dividend, o, convergence_supported=bool(st.config.get("convergence"))
         ),
+        o,
+        w,
+        s,
+        days_to_expiry,
+        st.dividend > 0,
+        pair_margin(d, g),
+        a,
+        b,
+        c,
+        q,
     )
+
+
+def _build_single_h1_row(st: _H1BuildState, stamp: str) -> dict[str, Any] | None:
+    values = _h1_row_values(st, stamp)
+    return row_dict(_H1_ROW_KEYS, values) if values is not None else None
+
+
+def _collect_h1_rows(
+    st: _H1BuildState, stamps: list[str], metadata_only: bool
+) -> tuple[list[dict[str, Any]], list[str]]:
+    rows: list[dict[str, Any]] = []
+    accepted: list[str] = []
+    for stamp in stamps:
+        if metadata_only:
+            if _h1_row_values(st, stamp) is None:
+                continue
+        else:
+            row = _build_single_h1_row(st, stamp)
+            if row is None:
+                continue
+            rows.append(row)
+        accepted.append(stamp)
+    return rows, accepted
 
 
 def _filtered_h1_rows(source: Any, first_day: str, last_day: str) -> Any:
@@ -231,6 +251,8 @@ def build_intraday_window(
     daily_window: dict[str, Any],
     data: dict[str, Any],
     sources: tuple[dict[str, Any] | None, dict[str, Any] | None, dict[str, Any] | None, str | None],
+    *,
+    metadata_only: bool = False,
 ) -> dict[str, Any] | None:
     c, d, b, k = sources
     if c is None or d is None:
@@ -269,25 +291,24 @@ def build_intraday_window(
         fx_values=fx_vals,
     )
     s = native_common if is_native else common
-    a = [r for a in s if (r := _build_single_h1_row(st, a)) is not None]
-    if len(a) < MIN_H1_CALENDAR_OBSERVATIONS:
+    a, accepted = _collect_h1_rows(st, s, metadata_only)
+    if len(accepted) < MIN_H1_CALENDAR_OBSERVATIONS:
         return None
-    a.sort(key=lambda r: r["date"])
     j = row_dict(_SOURCE_KEYS, (c["sha256"], d["sha256"]))
     if b:
         j["native_spread_candles_sha256"] = b["sha256"]
-    return row_dict(
+    result = row_dict(
         _H1_WINDOW_KEYS,
         (
             daily_window["pair"],
             spread_id(e, f),
             e,
             f,
-            a[0]["date"],
-            a[-1]["date"],
+            accepted[0],
+            accepted[-1],
             i,
             a,
-            len(a),
+            len(accepted),
             "1h",
             "native_h1_spread" if is_native else "synthetic_leg_proxy",
             "Нативные часовые свечи календарного спреда"
@@ -301,10 +322,13 @@ def build_intraday_window(
             "контр./сессию",
             o,
             p,
-            len({row["session_date"] for row in a}),
+            len({stamp[:10] for stamp in accepted}),
             j,
         ),
     )
+    if metadata_only:
+        del result["rows"]
+    return result
 
 
 __all__ = [

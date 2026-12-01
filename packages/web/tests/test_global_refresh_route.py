@@ -114,6 +114,12 @@ def test_production_http_route_reaches_iss_and_publishes(tmp_path, monkeypatch):
         assert response.status == 200, report
         assert report["applied"], report
         assert len(calls) > 2
+        assert any("/iss/history/" in url for url in calls)
+        assert report["total_required_history"] == sum("/iss/history/" in url for url in calls)
+        assert (
+            len(json.loads((tmp_path / "data/w1/history-requirements.json").read_text())["queries"])
+            == report["total_required_history"]
+        )
         assert all(url.startswith("https://iss.moex.com/") for url in calls)
         conn.request("GET", "/api/data/refresh/status")
         response = conn.getresponse()

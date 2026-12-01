@@ -260,25 +260,11 @@ def days_held(entry_date: str, exit_date: str) -> int | float | None:
         return None
 
 
-def min_leg_volume(pairs: Iterable[tuple[Any, Any]]) -> float | None:
-    """Smallest min-leg volume over observations where both legs are present and positive."""
-    volumes: list[float] = []
-    for near_volume, far_volume in pairs:
-        if near_volume is None or far_volume is None:
-            continue
-        if float(near_volume) > 0 and float(far_volume) > 0:
-            volumes.append(min(float(near_volume), float(far_volume)))
-    return min(volumes) if volumes else None
-
-
-def observed_min_leg_volume(series_rows: list[dict[str, Any]]) -> float | None:
-    """Smallest observed min-leg volume; rows with a missing or zero leg are skipped."""
-    return min_leg_volume(
-        (
-            row.get("near_session_volume", row.get("near_volume")),
-            row.get("far_session_volume", row.get("far_volume")),
-        )
-        for row in series_rows
+def has_positive_leg_observations(pairs: Iterable[tuple[Any, Any]]) -> bool:
+    """Whether any observation has both leg volumes; not a window-volume threshold."""
+    return any(
+        near is not None and far is not None and float(near) > 0 and float(far) > 0
+        for near, far in pairs
     )
 
 

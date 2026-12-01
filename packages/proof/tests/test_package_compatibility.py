@@ -13,7 +13,7 @@ def test_builtin_replays_use_the_canonical_intent_pipeline():
 
     assert pair_route.run_carry is carry_payload.run_carry
     spec = pair_route.ReplaySpec(
-        inputs=None, pair={}, execution={}, params={}, terms={}, risk={}, prepared=()
+        inputs=None, pair={}, execution={}, params={}, terms={}, prepared=()
     )
     with (
         patch.object(pair_route, "builtin_pair_proof") as mean_reversion,

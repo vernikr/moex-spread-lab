@@ -1,6 +1,6 @@
 """Request-scoped pair replay: one canonical intent-to-accounting pipeline.
 
-`prepare_pair` owns the native preflight (screen, capital stress, inputs) for the built-in
+`prepare_pair` owns input preparation and validation for the built-in
 pair strategies and trusted carry plugins. A price strategy is replayed by its registered
 `StrategyPlugin` through `pair_price_intents.v1`, priced and accounted independently of the
 plugin, and rendered with the built-in provenance (`trust_tier="builtin"`).
@@ -9,10 +9,8 @@ plugin, and rendered with the built-in provenance (`trust_tier="builtin"`).
 from __future__ import annotations
 
 from collections.abc import Callable
-from functools import cache
 from typing import Any, cast
 
-from moex_spread_lab.accounting.account_risk import assess_vtb_pair
 from moex_spread_lab.accounting.position_sizing import AUTO_SIZING, automatic
 from moex_spread_lab.core.contracts import (
     StrategyIntentRun,
@@ -25,7 +23,7 @@ from moex_spread_lab.core.universe import PAIR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.strategies import PRICE_FILLS, pair_fill
 from moex_spread_lab.strategies.funding_carry.proof_funding import ProofFunding
-from moex_spread_lab.strategies.mart_sources import mart_input_hashes, mart_pair_contracts
+from moex_spread_lab.strategies.mart_sources import mart_input_hashes
 from moex_spread_lab.strategies.pair_mean_reversion.engine import AnalyticsError
 from moex_spread_lab.strategies.pair_screener import (
     _pair,
@@ -279,19 +277,6 @@ def prepare_pair(
     funding = ProofFunding(inputs)
     _validate_pair_data(inputs, pair, funding, proof_strategy, settings)
 
-    @cache
-    def risk_for(quantity: Any) -> Any:
-        risk = assess_vtb_pair(
-            inputs.contracts,
-            near,
-            far,
-            quantity=quantity,
-            initial_capital=settings.initial_capital_rub,
-            reference_prices=reference_prices,
-            loaded_contracts=mart_pair_contracts(inputs.contracts, near, far),
-        )
-        return risk
-
     instruments = load_instruments(inputs.contracts)
     terms = {secid: instruments.get(secid, {}) for secid in (near, far)}
     dates, prices = benchmark_marks(inputs.benchmark)
@@ -303,13 +288,6 @@ def prepare_pair(
         if price_strategy
         else service._funding_inputs(inputs, pair, funding, settings.validation_percent)
     )
-    first = prepared[0]["rows"][0]
-    reference_prices = (
-        (first["near_close"], first["far_close"])
-        if price_strategy
-        else (first["near_settle"], first["far_settle"])
-    )
-    risk_for(execution_settings(selection)["quantity"])
     # Reuse immutable input hashes throughout this request's Optuna trials.
     source_hashes = _pair_source_hashes(inputs)
     prepared = (*prepared, source_hashes)
@@ -352,7 +330,6 @@ def prepare_pair(
             execution=execution,
             params=params,
             terms=terms,
-            risk=risk_for(execution["quantity"]),
             prepared=prepared,
             through=through,
             cache=pair_cache,

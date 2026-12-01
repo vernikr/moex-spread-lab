@@ -20,7 +20,7 @@ from moex_spread_lab.data.iss.catalog import fetch_history as _iss_fetch_history
 from ..pair_data import mart_fetch_history, mart_pair_contracts
 
 CARRY_SCHEMA = "carry-study.v1"
-STRATEGY_SCHEMA = "carry-strategy.v1"
+STRATEGY_SCHEMA = "carry-strategy.v2"
 FUNDING_REGIMES: tuple[dict[str, Any], ...] = (
     {
         "id": "cnyrubf-k1-003-k2-035",

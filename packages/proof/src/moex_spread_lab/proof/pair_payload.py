@@ -26,7 +26,7 @@ from moex_spread_lab.strategies import REFERENCE_WARNING, attach_entry_levels
 
 from .ledger_blocks import apply_raw_trade_totals
 from .market_window import PairMarketWindow
-from .payload_tools import PROOF_SCHEMA, clean, observed_min_leg_volume, point_value
+from .payload_tools import PROOF_SCHEMA, clean, has_positive_leg_observations, point_value
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,7 +47,7 @@ class PairPayloadSpec:
     margin_pair: float
     provenance: dict[str, Any]
     notes: list[str]
-    risk: dict[str, Any]
+    initial_capital_rub: float
     raw_trade_totals: tuple[float, float, float] | None = None
 
 
@@ -83,7 +83,6 @@ def _instrument_block(spec: PairPayloadSpec, near: str, far: str) -> dict[str, A
 
 
 def _window_block(spec: PairPayloadSpec, near: str, far: str, timeframe: str) -> dict[str, Any]:
-    min_leg_volume = observed_min_leg_volume(spec.series_rows)
     return {
         "from": spec.series_rows[0]["date"] if spec.series_rows else None,
         "to": spec.series_rows[-1]["date"] if spec.series_rows else None,
@@ -91,12 +90,16 @@ def _window_block(spec: PairPayloadSpec, near: str, far: str, timeframe: str) ->
         "observations": len(spec.series_rows),
         "near": near,
         "far": far,
-        "min_spread_volume": None,
-        "min_leg_volume": min_leg_volume,
+        "has_volume_observations": has_positive_leg_observations(
+            (
+                row.get("near_session_volume", row.get("near_volume")),
+                row.get("far_session_volume", row.get("far_volume")),
+            )
+            for row in spec.series_rows
+        ),
         "excluded_volume_observations": sum(
             not row.get("volume_eligible", True) for row in spec.series_rows
         ),
-        "max_pair_margin_rub": spec.risk["pair"]["pair_margin_no_offset_rub"],
     }
 
 
@@ -215,7 +218,7 @@ def pair_payload(spec: PairPayloadSpec) -> dict[str, Any]:
         "quantity": spec.quantity,
         "slippage_ticks": spec.slippage,
         "parameters": spec.params,
-        "initial_capital_rub": spec.risk["stress_inputs"]["initial_capital_rub"],
+        "initial_capital_rub": spec.initial_capital_rub,
     }
     payload: dict[str, Any] = {
         "schema_version": PROOF_SCHEMA,
@@ -368,7 +371,7 @@ def full_payload(
             margin_pair=window.margin_pair,
             provenance=provenance,
             notes=notes(window, trades),
-            risk=spec.risk,
+            initial_capital_rub=spec.execution["initial_capital_rub"],
             raw_trade_totals=raw_totals,
         )
     )

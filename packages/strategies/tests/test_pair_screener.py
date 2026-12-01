@@ -295,8 +295,8 @@ def test_retired_stress_screen_does_not_block_an_affordable_run(
         },
     )
     assert result["daily"][0]["B"] == pytest.approx(30000.0)
-    assert result["metrics"]["stress_remaining_capital_rub"] < 0
-    assert result["metrics"]["current_pair_margin_rub"] < 30000
+    assert "stress_remaining_capital_rub" not in result["metrics"]
+    assert "current_pair_margin_rub" not in result["metrics"]
     if strategy == "funding_only":
         assert result["metrics"]["closed_trades"] + result["metrics"]["open_positions"] > 0
 

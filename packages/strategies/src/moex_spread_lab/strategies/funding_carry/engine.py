@@ -11,7 +11,6 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, cast
 
-from moex_spread_lab.accounting.account_risk import assess_vtb_pair
 from moex_spread_lab.core.constants import (
     CARRY_BENCHMARK_CACHE_CAP,
     DEFAULT_INITIAL_CAPITAL_RUB,
@@ -492,16 +491,6 @@ def build_carry_strategy(
     _run_sim(sim, mark_fn, start_b)
     if cfg.metrics_only:
         return {"trades": sim.trades, "signals": sim.signals, "daily": sim.daily}
-    risk = assess_vtb_pair(
-        contracts_path,
-        near,
-        far,
-        initial_capital=cfg.capital,
-        observed_daily_pnl=[float(r["daily_gross_carry_pnl"]) for r in rows[1:]],
-        quantity=cfg.qty,
-        reference_prices=(rows[0]["near_settle"], rows[0]["far_settle"]),
-        loaded_contracts=(contracts, contracts_hash),
-    )
     return build_carry_report(
         sim,
         (near, far, str(far_exp), assign_status, contracts, contracts_hash, contracts_path),
@@ -510,6 +499,5 @@ def build_carry_strategy(
             bench_hash,
             cast(Callable[[str], dict[str, Any]], mark_fn),
             cost_prof,
-            risk,
         ),
     )

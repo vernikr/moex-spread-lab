@@ -272,6 +272,6 @@ def run_carry(spec: ReplaySpec, *, metrics_only: bool = False) -> dict[str, Any]
                 **state.evidence.provenance,
             },
             notes=_notes(state, trades),
-            risk=spec.risk,
+            initial_capital_rub=spec.execution["initial_capital_rub"],
         )
     )

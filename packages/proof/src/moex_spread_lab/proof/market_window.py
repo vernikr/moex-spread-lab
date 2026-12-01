@@ -17,7 +17,7 @@ from moex_spread_lab.core.timeframes import get_timeframe
 from moex_spread_lab.strategies.pair_mean_reversion.engine import compute_rolling_z
 from moex_spread_lab.strategies.pair_screener import _session_volumes
 
-from .payload_tools import min_leg_volume
+from .payload_tools import has_positive_leg_observations
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,7 +29,6 @@ class ReplaySpec:
     execution: dict[str, Any]
     params: dict[str, Any]
     terms: dict[str, dict[str, Any]]
-    risk: dict[str, Any]
     prepared: tuple[Any, ...]
     through: str | None = None
     cache: dict[str, Any] | None = None
@@ -141,7 +140,7 @@ def sessions_for(window: PairMarketWindow) -> dict[str, Any]:
     return spec.cache["sessions"]
 
 
-def _smallest_leg_volume(window: PairMarketWindow) -> float | None:
+def _has_volume_observations(window: PairMarketWindow) -> bool:
     sessions = sessions_for(window)
     near, far = window.spec.pair["near"], window.spec.pair["far"]
     near_volumes, far_volumes = sessions.get(near, {}), sessions.get(far, {})
@@ -150,19 +149,19 @@ def _smallest_leg_volume(window: PairMarketWindow) -> float | None:
         session_date = row.get("session_date", row["date"][:10])
         return near_volumes.get(session_date), far_volumes.get(session_date)
 
-    return min_leg_volume(leg_volumes(row) for row in window.series["rows"])
+    return has_positive_leg_observations(leg_volumes(row) for row in window.series["rows"])
 
 
 def window_meta(window: PairMarketWindow) -> dict[str, Any]:
-    """Observed min-leg volume for the current cut-off, without a threshold verdict."""
+    """Required paired observation evidence for the current cut-off, without extrema."""
     cache = window.spec.cache
-    smallest = cached(
+    observed = cached(
         cache.setdefault("meta", {}) if cache is not None else None,
         window.spec.through,
-        lambda: _smallest_leg_volume(window),
+        lambda: _has_volume_observations(window),
     )
     return {
-        "min_leg_volume": smallest,
+        "has_volume_observations": observed,
     }
 
 

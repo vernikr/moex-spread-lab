@@ -1,18 +1,14 @@
-import argparse
 import importlib
 import json
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
 from moex_spread_lab.accounting.account_risk import (
-    ACCOUNT_RISK_SCHEMA,
     AccountRiskError,
-    assess_vtb_pair,
     ebs_undercovered_margin_charge,
 )
-from moex_spread_lab.accounting.cli import register as register_accounting_cli
 from moex_spread_lab.accounting.costs import (
     cost_totals,
     lqdt_overlay_values,
@@ -38,25 +34,6 @@ FAR = {
     "initial_margin": 1500.0,
     "settlement": 12500.0,
 }
-
-
-def _contracts(tmp_path: Path) -> Path:
-    path = tmp_path / "contracts.json"
-    instruments = [
-        {
-            **c,
-            "stable_id": c["secid"],
-            "board": "RFUD",
-            "expiry": "2026-12-17",
-            "source_vintage": "current_snapshot",
-        }
-        for c in (NEAR, FAR)
-    ]
-    path.write_text(
-        json.dumps({"schema_version": "iss-intake.v1", "instruments": instruments}),
-        encoding="utf-8",
-    )
-    return path
 
 
 def test_costs_tariff_native_spread_and_totals() -> None:
@@ -282,29 +259,6 @@ def test_lqdt_overlay_accepts_a_negative_cumulative_pnl() -> None:
     assert overlay.shortfall_rows == 0
 
 
-def test_observed_loss_rejects_non_finite_series(tmp_path: Path) -> None:
-    path = _contracts(tmp_path)
-    for bad in ([1.0, float("nan")], [float("inf")], [1.0, 2.0, float("-inf")]):
-        with pytest.raises(AccountRiskError, match="must be finite"):
-            assess_vtb_pair(
-                path,
-                "SBERF",
-                "SRZ6",
-                reference_prices=(100.0, 12500.0),
-                initial_capital=30000.0,
-                observed_daily_pnl=bad,
-            )
-    worst = assess_vtb_pair(
-        path,
-        "SBERF",
-        "SRZ6",
-        reference_prices=(100.0, 12500.0),
-        initial_capital=30000.0,
-        observed_daily_pnl=[10.0, -400.0],
-    )
-    assert worst["stress_inputs"]["observed_worst_daily_loss_rub"] == 400.0
-
-
 def test_ebs_charge_and_validation() -> None:
     assert ebs_undercovered_margin_charge(12000.0, 10000.0, key_rate=0.14, days=5) == pytest.approx(
         2000.0 * 0.16 * 5 / 365.0
@@ -318,117 +272,6 @@ def test_ebs_charge_and_validation() -> None:
     ):
         with pytest.raises(AccountRiskError):
             ebs_undercovered_margin_charge(gross, cash, key_rate=rate, days=days)
-
-
-def test_assess_vtb_pair_rejects_percent_rates_and_fractional_quantity(tmp_path: Path) -> None:
-    path = _contracts(tmp_path)
-    for kwargs in ({"quantity": 1.5}, {"quantity": True}, {"quantity": 0}):
-        with pytest.raises(AccountRiskError, match="quantity must be a positive integer"):
-            assess_vtb_pair(
-                path,
-                "SBERF",
-                "SRZ6",
-                reference_prices=(100.0, 12500.0),
-                **cast(dict[str, Any], kwargs),
-            )
-    for kwargs in (
-        {"key_rate": 14.0},
-        {"key_rate": float("nan")},
-        {"initial_capital": float("inf")},
-    ):
-        with pytest.raises(AccountRiskError, match=r"must be a (finite number|fraction)"):
-            assess_vtb_pair(
-                path,
-                "SBERF",
-                "SRZ6",
-                reference_prices=(100.0, 12500.0),
-                **cast(dict[str, Any], kwargs),
-            )
-    for args, kwargs in (
-        ((-1.0, 0.0), {}),
-        ((1.0, 0.0), {"days": 1.5}),
-        ((1.0, 0.0), {"days": -1}),
-    ):
-        with pytest.raises(AccountRiskError):
-            ebs_undercovered_margin_charge(*args, **cast(dict[str, Any], kwargs))
-    ok = assess_vtb_pair(path, "SBERF", "SRZ6", reference_prices=(100.0, 12500.0), quantity=2)
-    assert json.dumps(ok, allow_nan=False)
-
-
-def test_assess_vtb_pair_scenarios_and_buffers(tmp_path: Path) -> None:
-    path = _contracts(tmp_path)
-    ok = assess_vtb_pair(
-        path, "SBERF", "SRZ6", reference_prices=(100.0, 12500.0), initial_capital=30000.0
-    )
-    assert ok["schema_version"] == ACCOUNT_RISK_SCHEMA
-    assert (
-        ok["pair"]["pair_margin_no_offset_rub"],
-        ok["pair"]["largest_single_leg_margin_rub"],
-    ) == (2500.0, 2500.0)
-    assert [s["id"] for s in ok["scenarios"]] == [
-        "constant_10pct_larger_leg",
-        "single_leg_failure",
-        "two_times_margin_shock",
-        "three_times_margin_shock",
-    ]
-    assert ok["summary"]["all_scenarios_passed"] is True
-    assert (
-        ok["ebs_undercovered_margin_sensitivity"]["one_day_full_initial_capital_cash_charge_rub"]
-        == 0.0
-    )
-
-    partial = assess_vtb_pair(
-        path, "SBERF", "SRZ6", reference_prices=(100.0, 12500.0), initial_capital=15000.0
-    )
-    assert (
-        partial["summary"]["current_snapshot_passed"],
-        partial["summary"]["all_scenarios_passed"],
-    ) == (True, False)
-    assert partial["summary"]["most_severe_remaining_capital_rub"] == -2500.0
-
-    stressed = assess_vtb_pair(
-        path,
-        "SBERF",
-        "SRZ6",
-        reference_prices=(100.0, 12500.0),
-        initial_capital=30000.0,
-        stress_vm_buffer=4000.0,
-        uncertainty_buffer=2000.0,
-        observed_daily_pnl=[-6000.0, 50.0],
-        quantity=2,
-        key_rate=0.18,
-    )
-    assert stressed["pair"]["pair_margin_no_offset_rub"] == 5000.0
-    assert stressed["stress_inputs"]["observed_worst_daily_loss_rub"] == 12000.0
-    assert stressed["stress_inputs"]["effective_vm_buffer_rub"] == 12000.0
-    assert stressed["summary"]["all_scenarios_passed"] is True
-
-    small = assess_vtb_pair(
-        path,
-        "SBERF",
-        "SRZ6",
-        reference_prices=(100.0, 12500.0),
-        observed_daily_pnl=[-450.0, 20.0],
-        quantity=2,
-    )
-    assert small["stress_inputs"]["effective_vm_buffer_rub"] == 10000.0
-
-
-def test_assess_vtb_pair_rejects_bad_inputs_and_unknown_kwargs(tmp_path: Path) -> None:
-    path = _contracts(tmp_path)
-    bad: tuple[dict[str, Any], ...] = (
-        {"initial_capital": 0.0},
-        {"stress_vm_buffer": -1.0},
-        {"uncertainty_buffer": -1.0},
-        {"key_rate": -0.01},
-        {"quantity": 0},
-    )
-    for kw in bad:
-        with pytest.raises(AccountRiskError):
-            assess_vtb_pair(path, "SBERF", "SRZ6", reference_prices=(100.0, 12500.0), **kw)
-    extra: dict[str, Any] = {"unknown_option": 1}
-    with pytest.raises(TypeError):
-        assess_vtb_pair(path, "SBERF", "SRZ6", reference_prices=(100.0, 12500.0), **extra)
 
 
 @pytest.mark.parametrize(
@@ -464,124 +307,27 @@ def test_costs_exposes_only_canonical_helpers() -> None:
     assert not hasattr(costs, "_cost_totals")
 
 
-def test_accounting_cli_exposes_only_live_commands() -> None:
-    parser = argparse.ArgumentParser()
-    commands = parser.add_subparsers(dest="command")
-    register_accounting_cli(commands)
-    assert set(commands.choices) == {"account-risk-check"}
-    with pytest.raises(SystemExit) as exc:
-        parser.parse_args(
-            ["execution-ledger", "--baseline", "baseline.json", "--output", "ledger.json"]
-        )
-    assert exc.value.code == 2
-
-
-def test_carry_study_must_be_an_object_with_observations(tmp_path: Path) -> None:
-    from moex_spread_lab.accounting.cli import _carry_study_pnl
-
-    assert _carry_study_pnl(None) is None
-    cases = {
-        "list.json": "[1, 2]",
-        "no-rows.json": '{"schema_version": "carry.v1"}',
-        "rows-not-a-list.json": '{"rows": {"a": 1}}',
-        "empty-rows.json": '{"rows": []}',
-        "one-row.json": '{"rows": [{"daily_gross_carry_pnl": 5.0}]}',
-        "missing-field.json": '{"rows": [{"daily_gross_carry_pnl": 1.0}, {}]}',
-    }
-    for name, body in cases.items():
-        path = tmp_path / name
-        path.write_text(body, encoding="utf-8")
-        with pytest.raises(W0Error):
-            _carry_study_pnl(path)
-    good = tmp_path / "good.json"
-    good.write_text(
-        '{"rows": [{"daily_gross_carry_pnl": 1.0}, {"daily_gross_carry_pnl": -400.0}]}',
-        encoding="utf-8",
-    )
-    assert _carry_study_pnl(good) == [-400.0]
-
-
-def test_carry_study_observations_reach_the_account_risk_screen(tmp_path: Path) -> None:
-    from argparse import Namespace
-
-    from moex_spread_lab.accounting.cli import _run_account_risk_cmd
-
-    contracts = _contracts(tmp_path)
-    study = tmp_path / "study.json"
-    study.write_text(
-        '{"rows": [{"daily_gross_carry_pnl": 1.0, "near_settle": 100, "far_settle": 12500}, {"daily_gross_carry_pnl": -400.0}]}',
-        encoding="utf-8",
-    )
-    output = tmp_path / "risk.json"
-    assert (
-        _run_account_risk_cmd(
-            Namespace(
-                contracts=contracts,
-                near="SBERF",
-                far="SRZ6",
-                carry_study=study,
-                output=output,
-                initial_capital=30000.0,
-                stress_vm_buffer=5000.0,
-                uncertainty_buffer=5000.0,
-                key_rate=0.14,
-            )
-        )
-        == 0
-    )
-    assert (
-        json.loads(output.read_text(encoding="utf-8"))["stress_inputs"][
-            "observed_worst_daily_loss_rub"
-        ]
-        == 400.0
-    )
-
-
-def test_account_risk_cli_defaults_come_from_the_constants() -> None:
-    from moex_spread_lab.accounting.account_risk import (
-        DEFAULT_INITIAL_CAPITAL_RUB,
-        DEFAULT_KEY_RATE,
-        DEFAULT_STRESS_VM_BUFFER,
-        DEFAULT_UNCERTAINTY_BUFFER,
-    )
-
-    parser = argparse.ArgumentParser()
-    commands = parser.add_subparsers(dest="command")
-    register_accounting_cli(commands)
-    args = parser.parse_args(
-        ["account-risk-check", "--contracts", "contracts.json", "--output", "risk.json"]
-    )
-    assert args.initial_capital == DEFAULT_INITIAL_CAPITAL_RUB
-    assert args.stress_vm_buffer == DEFAULT_STRESS_VM_BUFFER
-    assert args.uncertainty_buffer == DEFAULT_UNCERTAINTY_BUFFER
-    assert args.key_rate == DEFAULT_KEY_RATE
-
-
 def test_accounting_manifest_exposes_only_live_contracts() -> None:
     manifest = json.loads((Path(__file__).parents[1] / "manifest.json").read_text(encoding="utf-8"))
     assert set(manifest["capabilities"]) == {
         "moex_tariff_costs",
-        "vtb_account_risk_screen",
         "matched_lqdt_wealth_overlay",
         "causal_position_sizing",
     }
     assert manifest["inputs"] == ["iss-intake.v1"]
-    assert manifest["outputs"] == ["vtb-account-risk.v1"]
+    assert manifest["outputs"] == ["cost-profile.v2"]
+    assert manifest["contract_version"] == "msl-accounting.v2"
 
 
-def test_account_risk_explicit_marks_override_missing_snapshots(tmp_path):
-    import inspect
+def test_retired_risk_screen_has_no_api_or_cli_entry_point() -> None:
+    from importlib.metadata import entry_points
 
-    path = _contracts(tmp_path)
-    original = assess_vtb_pair(path, "SBERF", "SRZ6", reference_prices=(100.0, 12500.0))
-    payload = json.loads(path.read_text())
-    for r in payload["instruments"]:
-        r["settlement"] = None
-    path.write_text(json.dumps(payload))
-    result = assess_vtb_pair(path, "SBERF", "SRZ6", reference_prices=(100.0, 12500.0))
-    assert result["pair"] == original["pair"]
-    assert result["summary"] == original["summary"]
-    assert (
-        inspect.signature(assess_vtb_pair).parameters["reference_prices"].default
-        is inspect.Parameter.empty
-    )
+    from moex_spread_lab import accounting
+    from moex_spread_lab.accounting import account_risk
+
+    for name in ("assess_vtb_pair", "DEFAULT_STRESS_VM_BUFFER", "DEFAULT_UNCERTAINTY_BUFFER"):
+        assert not hasattr(accounting, name)
+        assert not hasattr(account_risk, name)
+    assert all(p.name != "accounting" for p in entry_points(group="moex_spread_lab.cli"))
+    with pytest.raises(ModuleNotFoundError):
+        importlib.import_module("moex_spread_lab.accounting.cli")

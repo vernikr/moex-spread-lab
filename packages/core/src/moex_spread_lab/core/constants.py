@@ -51,8 +51,6 @@ DEFAULT_FAR_POINT_VALUE_RUB = 1.0  # why: default far-leg point value (rub per p
 # Accounting — risk, margin stress, capital (versioned judgment, not safety)
 # ---------------------------------------------------------------------------
 DEFAULT_INITIAL_CAPITAL_RUB = 30_000.0  # why: starting paper capital for a single spread pilot; small enough to cap first-loss exposure while still producing a meaningful P&L signal.
-DEFAULT_STRESS_VM_BUFFER = 5_000.0  # why: extra variation-margin headroom added in a stress scenario so one adverse move does not blow the pilot account.
-DEFAULT_UNCERTAINTY_BUFFER = 5_000.0  # why: headroom for quote/data uncertainty on the pair when sizing; keeps the position off the margin razor's edge.
 DEFAULT_KEY_RATE = 0.14  # why: proxy risk-free / key rate used to discount collateral and size against funding cost; placeholder until broker terms are evidenced.
 
 # ---------------------------------------------------------------------------

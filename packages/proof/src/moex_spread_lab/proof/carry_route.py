@@ -26,7 +26,12 @@ from moex_spread_lab.strategies.pair_screener import ScreenerInputs
 from .carry_intent_accounting import AccountTerms, replay_carry_intents
 from .ledger_blocks import pair_selection
 from .market_window import ReplaySpec
-from .payload_tools import PROOF_SCHEMA, load_contracts_for_side_cost, point_value
+from .payload_tools import (
+    PROOF_SCHEMA,
+    has_positive_leg_observations,
+    load_contracts_for_side_cost,
+    point_value,
+)
 
 PERPETUAL_OPEN_STATUS = "open_at_data_end_no_executable_exit"
 
@@ -73,15 +78,6 @@ class CarryWindowState:
     margin_pair: float
 
 
-def _study_min_volume(rows: list[dict[str, Any]]) -> Any:
-    volumes: list[Any] = []
-    for row in rows:
-        near, far = row.get("near_volume"), row.get("far_volume")
-        if near is not None and far is not None and float(near) > 0 and float(far) > 0:
-            volumes.append(min(near, far))
-    return min(volumes) if volumes else None
-
-
 def study_cut(spec: ReplaySpec) -> CarryWindowState:
     """Cut the study at `through` and derive the quantities every parameter reuses."""
     study, _, _, window = spec.prepared[:4]
@@ -96,9 +92,10 @@ def study_cut(spec: ReplaySpec) -> CarryWindowState:
         by_date = {row["date"]: row for row in study_rows}
         ref_near = float(study_rows[-1]["near_settle"])
         ref_far = float(study_rows[-1]["far_settle"])
-        smallest = _study_min_volume(study_rows)
         meta = {
-            "min_leg_volume": smallest,
+            "has_volume_observations": has_positive_leg_observations(
+                (row.get("near_volume"), row.get("far_volume")) for row in study_rows
+            ),
         }
         if cache is not None:
             cache[spec.through] = (evidence, by_date, ref_near, ref_far, meta)

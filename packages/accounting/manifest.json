@@ -1,11 +1,10 @@
 {
   "module_id": "moex-spread-lab.accounting",
   "release": "0.9.0",
-  "contract_version": "msl-accounting.v1",
+  "contract_version": "msl-accounting.v2",
   "kind": "accounting",
   "capabilities": [
     "moex_tariff_costs",
-    "vtb_account_risk_screen",
     "matched_lqdt_wealth_overlay",
     "causal_position_sizing"
   ],
@@ -13,7 +12,7 @@
     "iss-intake.v1"
   ],
   "outputs": [
-    "vtb-account-risk.v1"
+    "cost-profile.v2"
   ],
   "dependencies": [
     "moex-spread-lab.core"

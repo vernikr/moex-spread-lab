@@ -9,7 +9,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, cast
 
-from moex_spread_lab.accounting.account_risk import assess_vtb_pair
 from moex_spread_lab.accounting.costs import tariff_profile
 from moex_spread_lab.core.constants import DEFAULT_INITIAL_CAPITAL_RUB
 from moex_spread_lab.core.settings import MAX_QUANTITY, EvaluationSplit, read_settings
@@ -32,7 +31,6 @@ __all__ = [
     "TimeframeSpec",
     "_parameters",
     "assemble_screener_result",
-    "assess_vtb_pair",
     "build_carry_strategy",
     "build_carry_study",
     "build_result",
@@ -111,7 +109,7 @@ class _BranchReq:
 
 
 def _run_mean_reversion_branch(req: _BranchReq) -> StrategyRunOutcome:
-    pair_id, near, far = req.pair["pair_id"], req.pair["near"], req.pair["far"]
+    pair_id, near = req.pair["pair_id"], req.pair["near"]
     series, book = pair_price_inputs(req.inputs, req.pair, req.funding, timeframe=req.timeframe)
     if req.through is not None:
         series = {
@@ -128,14 +126,7 @@ def _run_mean_reversion_branch(req: _BranchReq) -> StrategyRunOutcome:
             ],
         }
     qty = int(req.execution["quantity"])
-    risk = assess_vtb_pair(
-        req.inputs.contracts,
-        near,
-        far,
-        initial_capital=req.initial_capital,
-        quantity=qty,
-        reference_prices=(series["rows"][0]["near_close"], series["rows"][0]["far_close"]),
-    )
+
     funding_swaprates: dict[str, float] = {}
     funding_source = None
     evidence = None
@@ -168,7 +159,6 @@ def _run_mean_reversion_branch(req: _BranchReq) -> StrategyRunOutcome:
     )
     return StrategyRunOutcome(
         report=report,
-        risk=risk,
         value_key="strategy_value",
         trades=int(summary["trade_count"]),
         open_positions=0,
@@ -211,14 +201,7 @@ def _run_funding_only_branch(req: _BranchReq) -> StrategyRunOutcome:
         cash_in_lqdt=True,
         slippage_ticks=float(req.execution["slippage_ticks"]),
     )
-    risk = assess_vtb_pair(
-        req.inputs.contracts,
-        near,
-        far,
-        initial_capital=req.initial_capital,
-        quantity=qty,
-        reference_prices=(study["rows"][0]["near_settle"], study["rows"][0]["far_settle"]),
-    )
+
     summary = report["summary"]
     provenance = {
         "near_history_hashes": near_source["source"]["raw_response_sha256"],
@@ -236,7 +219,6 @@ def _run_funding_only_branch(req: _BranchReq) -> StrategyRunOutcome:
     ]
     return StrategyRunOutcome(
         report=report,
-        risk=risk,
         value_key="strategy_value_proxy",
         trades=int(summary["closed_trade_count"]),
         open_positions=int(summary["open_trade_count"]),
@@ -353,7 +335,6 @@ def mean_reversion_notes(spec: TimeframeSpec, has_funding: bool) -> list[str]:
 @dataclass
 class StrategyRunOutcome:
     report: dict[str, Any]
-    risk: dict[str, Any]
     value_key: str
     trades: int
     open_positions: int
@@ -402,10 +383,6 @@ def assemble_screener_result(
             "closed_trades": outcome.trades,
             "open_positions": outcome.open_positions,
             "modeled_costs_rub": outcome.costs,
-            "current_pair_margin_rub": outcome.risk["pair"]["pair_margin_no_offset_rub"],
-            "stress_remaining_capital_rub": outcome.risk["summary"][
-                "most_severe_remaining_capital_rub"
-            ],
         },
         "daily": daily,
         "notes": [

@@ -150,10 +150,10 @@ def _finalize_daily(
 def build_carry_report(
     s: Any,
     leg_info: tuple[str, str, str, str, dict[str, dict[str, Any]], str, Path],
-    run_info: tuple[Path, str, Callable[[str], dict[str, Any]], dict[str, Any], dict[str, Any]],
+    run_info: tuple[Path, str, Callable[[str], dict[str, Any]], dict[str, Any]],
 ) -> dict[str, Any]:
     near, far, far_exp, assign_status, contracts, contracts_hash, contracts_path = leg_info
-    bench_path, bench_hash, mark_fn, cost_prof, risk = run_info
+    bench_path, bench_hash, mark_fn, cost_prof = run_info
     cfg, w_obs = s.cfg, s.cfg.warmup
     margins = [
         contracts_margin(contracts[near], contracts[far], r["near_settle"], r["far_settle"])
@@ -212,7 +212,6 @@ def build_carry_report(
             },
         },
         "cost_scenario": cost_prof,
-        "account_risk": risk,
         "summary": {
             "first_date": s.daily[0]["date"],
             "last_date": last["date"],
@@ -237,8 +236,6 @@ def build_carry_report(
             "perpetual_assignment_event_observed": any(
                 sig["reason"] == "perpetual_execution_window" for sig in s.signals
             ),
-            "account_risk_gate_current_snapshot": risk["summary"]["current_snapshot_passed"],
-            "account_risk_gate_all_working_scenarios": risk["summary"]["all_scenarios_passed"],
         },
         "trades": s.trades,
         "signals": s.signals,

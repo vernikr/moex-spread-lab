@@ -10,7 +10,7 @@ from contextlib import redirect_stderr
 from io import StringIO
 from pathlib import Path
 
-from moex_spread_lab.accounting.account_risk import assess_vtb_pair, ebs_undercovered_margin_charge
+from moex_spread_lab.accounting.account_risk import ebs_undercovered_margin_charge
 from moex_spread_lab.core.contracts import StrategyIntentRun, WindowSnapshot
 from moex_spread_lab.core.settings import ResearchSettings
 from moex_spread_lab.core.w0 import W0Error
@@ -85,18 +85,7 @@ class CarryTests(unittest.TestCase):
             carry, benchmark, self.contracts, **{**STRATEGY_KWARGS, **kwargs}
         )
 
-    def test_vtb_account_risk_screen_uses_no_offset_and_stress_buffers(self):
-        result = assess_vtb_pair(
-            self.contracts,
-            "NEAR",
-            "FAR",
-            reference_prices=(19.0, 19.0),
-            observed_daily_pnl=[-450.0, 20.0],
-        )
-
-        self.assertEqual(result["pair"]["pair_margin_no_offset_rub"], 1900.0)
-        self.assertEqual(result["stress_inputs"]["effective_vm_buffer_rub"], 5000.0)
-        self.assertTrue(result["summary"]["all_scenarios_passed"])
+    def test_ebs_undercoverage_charge_remains_separate_from_retired_screens(self):
         self.assertAlmostEqual(
             ebs_undercovered_margin_charge(1900.0, 0.0, key_rate=0.14), 0.8328767, places=6
         )
@@ -208,7 +197,8 @@ class CarryTests(unittest.TestCase):
             result["parameters"]["assignment_window_status"], "not_observable_in_input_window"
         )
         self.assertFalse(result["parameters"]["assignment_event"]["payment_modelled"])
-        self.assertTrue(result["summary"]["account_risk_gate_current_snapshot"])
+        self.assertNotIn("account_risk", result)
+        self.assertNotIn("account_risk_gate_current_snapshot", result["summary"])
 
     def test_funding_only_same_row_fill_forgoes_exit_day_funding_and_scales_quantity(self):
         dates = [f"2026-01-{day:02d}" for day in range(1, 7)]

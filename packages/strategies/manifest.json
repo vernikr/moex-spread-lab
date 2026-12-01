@@ -21,7 +21,7 @@
   "outputs": [
     "analytical-baseline.v1",
     "carry-study.v1",
-    "carry-strategy.v1",
+    "carry-strategy.v2",
     "calendar-study.v1",
     "calendar-proof.v1"
   ],

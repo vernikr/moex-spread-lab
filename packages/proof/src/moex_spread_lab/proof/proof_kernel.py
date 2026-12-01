@@ -278,7 +278,7 @@ def _measure(
 
 
 def admission(proof: _Obj) -> str | None:
-    if "min_leg_volume" in proof["window"] and proof["window"]["min_leg_volume"] is None:
+    if proof["window"].get("has_volume_observations") is False:
         return "Нет наблюдений с положительным объёмом обеих ног."
     if (
         proof["selection"]["strategy"] == "mean_reversion"

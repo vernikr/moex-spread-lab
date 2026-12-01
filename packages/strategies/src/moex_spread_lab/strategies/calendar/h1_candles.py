@@ -66,20 +66,23 @@ def _parse_candle_values(
 ) -> dict[str, dict[str, Any]]:
     rows: dict[str, dict[str, Any]] = {}
     for begin, open_, close, volume in values:
-        c = candle_timestamp(begin)
+        if not isinstance(begin, str) or len(begin) < 16:
+            continue
+        c = begin[:19].replace(" ", "T")
+        try:
+            datetime.fromisoformat(c)
+        except ValueError:
+            continue
         d = finite_num(close)
-        if c is None or d is None:
+        if d is None:
             continue
         b = finite_num(volume)
-        rows[c] = row_dict(
-            _CANDLE_KEYS,
-            (
-                c,
-                finite_num(open_),
-                d,
-                (b if b is not None and b >= 0 else None) if non_negative_vol else b,
-            ),
-        )
+        rows[c] = {
+            "begin": c,
+            "open": finite_num(open_),
+            "close": d,
+            "volume": ((b if b is not None and b >= 0 else None) if non_negative_vol else b),
+        }
     return rows
 
 

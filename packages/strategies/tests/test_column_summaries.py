@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from typing import Any
 
 from moex_spread_lab.strategies.pair_data import daily_volumes, daily_volumes_from_columns
 from moex_spread_lab.strategies.pair_screener.inputs import (
@@ -78,3 +79,48 @@ def test_summary_shapes_are_stable() -> None:
     assert summary["timestamps"] == frozenset({"2026-01-01 10:00:00"})
     assert summary["closes"] == {"2026-01-01T10:00:00": 1.0}
     assert summary["volumes"] == {"2026-01-01": 2.0}
+
+
+def _reference_parse(
+    values: list[tuple[Any, Any, Any, Any]], *, non_negative_vol: bool
+) -> dict[str, dict[str, Any]]:
+    """Pre-optimization reference semantics of ``_parse_candle_values``."""
+    from moex_spread_lab.strategies.calendar.h1_candles import candle_timestamp, finite_num
+
+    rows: dict[str, dict[str, Any]] = {}
+    for begin, open_, close, volume in values:
+        c = candle_timestamp(begin)
+        d = finite_num(close)
+        if c is None or d is None:
+            continue
+        b = finite_num(volume)
+        rows[c] = {
+            "begin": c,
+            "open": finite_num(open_),
+            "close": d,
+            "volume": ((b if b is not None and b >= 0 else None) if non_negative_vol else b),
+        }
+    return rows
+
+
+def test_parse_candle_values_matches_reference() -> None:
+    from moex_spread_lab.strategies.calendar.h1_candles import _parse_candle_values
+
+    random.seed(7)
+    for non_negative in (True, False):
+        values: list[tuple[Any, Any, Any, Any]] = []
+        for _ in range(400):
+            begin = random.choice(
+                [
+                    f"2026-01-{random.randint(1, 28):02d} {random.randint(10, 18):02d}:00:00",
+                    f"2026-01-{random.randint(1, 28):02d}T{random.randint(10, 18):02d}:30:00",
+                    random.choice(["2026", "not-a-date", "", None, 5, "2026-01-32 10:00:00"]),
+                ]
+            )
+            open_ = random.choice([1.5, 2, None, "x", float("nan"), float("inf"), 0])
+            close = random.choice([1.5, 2, None, "x", float("nan"), float("inf"), 0])
+            volume = random.choice([1.5, -2, None, "x", float("nan"), 0, 3])
+            values.append((begin, open_, close, volume))
+        expected = _reference_parse(values, non_negative_vol=non_negative)
+        got = _parse_candle_values(iter(values), non_negative_vol=non_negative)
+        assert got == expected

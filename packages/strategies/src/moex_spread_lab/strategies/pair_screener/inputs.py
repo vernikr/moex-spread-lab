@@ -136,7 +136,7 @@ class ScreenerInputs:
         cached = _CANDLE_SUMMARY_CACHE.get(key)
         if cached is not None:
             return cached
-        columns = mart.candle_columns(target, ("begin", "close", "volume"))
+        columns = mart.candle_columns(target, ("begin", "open", "close", "volume"))
         result = candle_summary_from_columns(
             columns["begin"], columns["close"], columns["volume"], through=through
         )

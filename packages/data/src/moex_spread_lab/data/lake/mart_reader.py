@@ -19,7 +19,7 @@ from .bar_types import BarSeries, DataLakeError
 from .io import dataset_lock
 from .mart_benchmark import benchmark_marks
 from .mart_candles import candle_series, project_candle_rows
-from .mart_manifest import verify_mart
+from .mart_manifest import MartSignature, mart_signature, verify_mart
 from .mart_ruonia import RUONIA_TABLE
 
 
@@ -219,3 +219,41 @@ class MartReader:
 
     def benchmark_marks(self) -> tuple[list[str], dict[str, float]]:
         return benchmark_marks(self._table("benchmark.parquet"))
+
+
+_SHARED_READERS: OrderedDict[tuple[str, MartSignature], MartReader] = OrderedDict()
+_SHARED_READER_LIMIT = 8
+_SHARED_LOCK = Lock()
+
+
+def acquire_mart_reader(root: Path) -> MartReader | None:
+    """Return the shared reader for the current generation, or None without a mart.
+
+    Every reuse is gated by a fresh ``mart_signature`` revalidation: a reader is
+    shared only while the generation under ``data/mart`` is byte-identical to the
+    one it was verified against. Verified readers for other generations are
+    dropped once the bounded cache fills.
+    """
+    root = root.resolve()
+    if not root.is_dir():
+        return None
+    with dataset_lock(root):
+        signature = mart_signature(root / "data/mart")
+        if signature is None:
+            return None
+        key = (str(root), signature)
+        with _SHARED_LOCK:
+            reader = _SHARED_READERS.get(key)
+            if reader is not None:
+                _SHARED_READERS.move_to_end(key)
+                return reader
+        reader = MartReader(root)
+        with _SHARED_LOCK:
+            existing = _SHARED_READERS.get(key)
+            if existing is not None:
+                _SHARED_READERS.move_to_end(key)
+                return existing
+            _SHARED_READERS[key] = reader
+            while len(_SHARED_READERS) > _SHARED_READER_LIMIT:
+                _SHARED_READERS.popitem(last=False)
+        return reader

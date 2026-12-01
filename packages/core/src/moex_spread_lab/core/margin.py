@@ -86,10 +86,14 @@ def maximum_contracts_margin(
     max_near = _finite_price(first[0])
     max_far = _finite_price(first[1])
     for near_px, far_px in iterator:
-        abs_near = _finite_price(near_px)
-        abs_far = _finite_price(far_px)
+        if type(near_px) not in (float, int) or not math.isfinite(near_f := float(near_px)):
+            raise W0Error("Missing or invalid margin input: leg price")
+        abs_near = abs(near_f)
         if abs_near > max_near:
             max_near = abs_near
+        if type(far_px) not in (float, int) or not math.isfinite(far_f := float(far_px)):
+            raise W0Error("Missing or invalid margin input: leg price")
+        abs_far = abs(far_f)
         if abs_far > max_far:
             max_far = abs_far
     return MARGIN_RATE * max(max_near * near_point, max_far * far_point)

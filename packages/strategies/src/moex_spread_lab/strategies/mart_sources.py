@@ -29,7 +29,7 @@ from moex_spread_lab.data.iss.iss_http import (
 )
 from moex_spread_lab.data.lake.io import dataset_lock
 from moex_spread_lab.data.lake.mart_manifest import MartSignature, mart_signature
-from moex_spread_lab.data.lake.mart_reader import MartReader
+from moex_spread_lab.data.lake.mart_reader import MartReader, acquire_mart_reader
 
 _CURRENT_VINTAGES = frozenset({"current_snapshot", "fixture"})
 
@@ -97,7 +97,9 @@ def active_mart_index(root: Path) -> MartIndex | None:
             if cached is not None:
                 _MART_CACHE.move_to_end(key)
                 return cached
-        reader = MartReader(resolved)
+        reader = acquire_mart_reader(resolved)
+        if reader is None:
+            return None
         index = _build_index(reader)
         with _MART_LOCK:
             _MART_CACHE[key] = index

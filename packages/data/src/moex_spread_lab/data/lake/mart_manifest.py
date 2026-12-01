@@ -28,15 +28,25 @@ TABLE_FILES = (
 
 type MartSignature = tuple[tuple[int, int, int, int, int], ...]
 
+_SIGNATURE_LIMIT = 32
+_signature_paths: dict[str, tuple[Path, ...]] = {}
+
 
 def mart_signature(destination: Path) -> MartSignature | None:
     """Detect generation or table changes without scanning source trees."""
-    if not (destination / MART_MANIFEST).is_file():
+    manifest_path = destination / MART_MANIFEST
+    if not manifest_path.is_file():
         if destination.exists() or destination.is_symlink():
             raise DataLakeError("active data mart is incomplete")
         return None
     try:
-        stats = [(destination / name).stat() for name in (MART_MANIFEST, *TABLE_FILES)]
+        paths = _signature_paths.get(str(destination))
+        if paths is None:
+            paths = (manifest_path, *(destination / name for name in TABLE_FILES))
+            if len(_signature_paths) >= _SIGNATURE_LIMIT:
+                _signature_paths.clear()
+            _signature_paths[str(destination)] = paths
+        stats = [path.stat() for path in paths]
         optional = destination / RUONIA_TABLE
         if optional.is_file():
             stats.append(optional.stat())

@@ -15,10 +15,8 @@ from moex_spread_lab.core.constants import (
 from moex_spread_lab.core.w0 import sha256_file
 
 from .bar_types import BarSeries, DataLakeError, resolve_h1_source
-from .io import dataset_lock
 from .legacy_series import LegacyJsonBarStore
-from .mart_manifest import MartSignature, mart_signature
-from .mart_reader import MartReader
+from .mart_reader import MartReader, acquire_mart_reader
 from .parquet_store import ParquetBarStore
 
 
@@ -37,22 +35,10 @@ class MarketDataStore:
         self._cache: OrderedDict[tuple[Any, ...], BarSeries] = OrderedDict()
         self._cache_lock = Lock()
         self._sha_cache: dict[tuple[str, int, int], str] = {}
-        self._mart: MartReader | None = None
-        self._mart_signature: MartSignature | None = None
         self._mart_lock = Lock()
 
     def _mart_reader(self) -> MartReader | None:
-        mart_dir = self.root / "data/mart"
-        if not self.root.is_dir():
-            return None
-        with dataset_lock(self.root), self._mart_lock:
-            sig = mart_signature(mart_dir)
-            if sig is None:
-                return None
-            if self._mart is None or sig != self._mart_signature:
-                self._mart = MartReader(self.root)
-                self._mart_signature = sig
-            return self._mart
+        return acquire_mart_reader(self.root)
 
     def _legacy_sha256(self, legacy_path: Path) -> str:
         resolved = legacy_path.resolve()

@@ -27,6 +27,9 @@ from .derived_cache import (
     # Redundant alias keeps the historical w0 export for data/retention callers.
     sha256_file as sha256_file,
 )
+from moex_spread_lab.constants import (
+    W0_ID_HASH_PREFIX_BYTES,
+)
 
 type JsonScalar = bool | int | float | str | None
 type JsonValue = JsonScalar | list["JsonValue"] | dict[str, "JsonValue"]
@@ -164,7 +167,7 @@ def write_json(path: Path, value: Any) -> None:
 
 
 def _run_id(identity: dict[str, Any]) -> str:
-    return sha256_bytes(canonical_bytes(identity))[:16]
+    return sha256_bytes(canonical_bytes(identity))[:W0_ID_HASH_PREFIX_BYTES]
 
 
 # Public name for cross-package use; retain the existing private entry point.

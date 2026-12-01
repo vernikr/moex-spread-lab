@@ -11,6 +11,9 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
+from moex_spread_lab.constants import (
+    READ_CHUNK_BYTES,
+)
 
 
 def canonical_bytes(value: Any) -> bytes:
@@ -30,7 +33,7 @@ def sha256_bytes(value: bytes) -> str:
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1024 * 1024), b""):
+        for block in iter(lambda: handle.read(READ_CHUNK_BYTES), b""):
             digest.update(block)
     return digest.hexdigest()
 

@@ -8,6 +8,12 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Literal, Protocol, cast, runtime_checkable
 
 from .settings import ResearchSettings
+from moex_spread_lab.constants import (
+    DEFAULT_INITIAL_CAPITAL as DEFAULT_INITIAL_CAPITAL_RUB,
+    DEFAULT_SLIPPAGE_TICKS,
+    DEFAULT_FAR_POINT_VALUE_RUB,
+    GRID_SNAP_EPSILON,
+)
 
 
 def _empty_mapping() -> dict[str, Any]:
@@ -102,7 +108,7 @@ class ParameterSpec:
         if not self.min_value <= value <= self.max_value:
             return False
         grid = (value - self.min_value) / self.step
-        return math.isclose(grid, round(grid), rel_tol=0.0, abs_tol=1e-9)
+        return math.isclose(grid, round(grid), rel_tol=0.0, abs_tol=GRID_SNAP_EPSILON)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -165,10 +171,10 @@ class WindowSnapshot:
     carry_study: Mapping[str, Any] | None = None
     benchmark: Any = None
     cost_profile: Mapping[str, Any] | None = None
-    initial_capital_rub: float = 30_000.0
-    slippage_ticks: float = 1.0
+    initial_capital_rub: float = DEFAULT_INITIAL_CAPITAL_RUB
+    slippage_ticks: float = DEFAULT_SLIPPAGE_TICKS
     native_spread_order: bool = True
-    far_point_value_rub: float = 1.0
+    far_point_value_rub: float = DEFAULT_FAR_POINT_VALUE_RUB
     extra: Mapping[str, Any] = field(default_factory=_empty_mapping)
 
     def truncated(self, count: int) -> WindowSnapshot:
@@ -245,7 +251,7 @@ class StrategyPlugin(Protocol):
         params: Mapping[str, Any],
         fill: str,
         *,
-        far_point_value_rub: float = 1.0,
+        far_point_value_rub: float = DEFAULT_FAR_POINT_VALUE_RUB,
     ) -> list[EntryBandPoint]:
         raise NotImplementedError(far_point_value_rub)
 

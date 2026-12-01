@@ -16,6 +16,9 @@ import warnings
 from contextlib import suppress
 from pathlib import Path
 from typing import Any, NamedTuple, cast
+from moex_spread_lab.constants import (
+    FASTCORE_STDERR_TAIL_CHARS,
+)
 
 _LOCK = threading.Lock()
 _CACHE: dict[bool, Any] = {}
@@ -174,7 +177,7 @@ def _build_and_install(request: _BuildRequest) -> Path:
     try:
         res = subprocess.run(cmd, env=_compiler_env(), check=False, capture_output=True, text=True)
         if res.returncode != 0:
-            stderr_tail = (res.stderr or "").strip()[-500:]
+            stderr_tail = (res.stderr or "").strip()[-FASTCORE_STDERR_TAIL_CHARS:]
             _drop_stale_binary(so_path, stamp_path)
             _write_stamp(fail_path, request.desired)
             if request.sanitize:

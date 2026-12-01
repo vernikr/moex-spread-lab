@@ -29,6 +29,22 @@ KIBIBYTE = 1024                # why: binary 1024 bytes; IO buffer granularity, 
 MEBIBYTE = 1024 * 1024         # why: binary 1 MiB; stream/chunk read granularity, not a tunable.
 
 # ---------------------------------------------------------------------------
+# Core — research settings, identity, grid math (shared single source)
+# ---------------------------------------------------------------------------
+MIN_DAILY_VOLUME = 100                # why: minimum daily spread volume for a contract to be tradable; below this it is too thin to fill reliably.
+MAX_QUANTITY = 50                     # why: max contracts per leg a single pilot position may hold; caps concentration/exposure per spread.
+MAX_RESEARCH_CAPITAL_RUB = 1_000_000_000.0  # why: ceiling on research-mode initial capital; above this the backtest no longer represents the small-account pilot.
+MIN_RESEARCH_CAPITAL_RUB = 0.01       # why: floor on research capital input (one kopeck); smaller is a data-entry error, not a real allocation.
+MAX_VALIDATION_PERCENT = 50           # why: maximum share of history kept for out-of-sample validation; bounds how much a search may withhold from training.
+DEFAULT_VALIDATION_PERCENT = 0        # why: default validation share is zero — train and evaluate on the full window unless the user opts in.
+DEFAULT_RANDOM_SEED = 0               # why: seed 0 means draw a fresh random seed every run; any other value makes all random choices reproducible.
+MAX_RANDOM_SEED = 2_147_483_647       # why: largest signed 32-bit int; bounds the seed range for reproducible runs.
+GRID_SNAP_EPSILON = 1e-9              # why: tolerance for treating a grid step as an integer multiple; below this a value is considered on-grid.
+W0_ID_HASH_PREFIX_BYTES = 16          # why: leading bytes of the identity hash used as a short run id; long enough to avoid collisions, short enough to read.
+FASTCORE_STDERR_TAIL_CHARS = 500       # why: characters of compiler stderr kept when a native _fastcore build fails; enough to see the real error without flooding logs.
+DEFAULT_FAR_POINT_VALUE_RUB = 1.0     # why: default far-leg point value (rub per point) when the instrument provides none; 1.0 keeps notional math in rub per point.
+
+# ---------------------------------------------------------------------------
 # Accounting — risk, margin stress, capital (versioned judgment, not safety)
 # ---------------------------------------------------------------------------
 DEFAULT_INITIAL_CAPITAL = 30_000.0    # why: starting paper capital for a single spread pilot; small enough to cap first-loss exposure while still producing a meaningful P&L signal.

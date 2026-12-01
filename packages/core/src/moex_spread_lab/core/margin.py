@@ -7,9 +7,12 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from .w0 import W0Error
+from moex_spread_lab.constants import (
+    MARGIN_RATE,
+)
 
 MARGIN_METHOD = "constant_10pct_larger_leg"
-MARGIN_RATE = 0.10
+
 
 
 def margin_metadata() -> dict[str, str | float]:

@@ -18,20 +18,34 @@ from typing import Any, cast
 from .margin import MARGIN_METHOD, margin_metadata
 from .timeframes import DEFAULT_TIMEFRAME, get_timeframe
 from .w0 import W0Error, load_object
+from moex_spread_lab.constants import (
+    DEFAULT_VALIDATION_PERCENT,
+    DEFAULT_INITIAL_CAPITAL as DEFAULT_INITIAL_CAPITAL_RUB,
+    MIN_DAILY_VOLUME,
+    MAX_QUANTITY,
+    MAX_RESEARCH_CAPITAL_RUB,
+    DEFAULT_RANDOM_SEED,
+    MAX_RANDOM_SEED,
+    MAX_VALIDATION_PERCENT,
+    MIN_RESEARCH_CAPITAL_RUB,
+    MARGIN_RATE,
+    MAX_SLIPPAGE_TICKS,
+    DEFAULT_SLIPPAGE_TICKS,
+)
 
-DEFAULT_VALIDATION_PERCENT = 0
-DEFAULT_INITIAL_CAPITAL_RUB = 30_000.0
+
+
 INITIAL_CAPITAL = DEFAULT_INITIAL_CAPITAL_RUB
-MIN_DAILY_VOLUME = 100
-MAX_QUANTITY = 50
-MAX_RESEARCH_CAPITAL_RUB = 1_000_000_000.0
+
+
+
 DEFAULT_PRICE_FILL = "reference_same_bar"
 VALID_PRICE_FILLS = ("next_open", "next_close", "reference_same_bar")
 # 0 means "draw a fresh seed for every run"; any other value makes every random
 # choice of the project reproducible.
 
-DEFAULT_RANDOM_SEED = 0
-MAX_RANDOM_SEED = 2_147_483_647
+
+
 # Schema marker embedded in ResearchSettings.metadata() so stored run identities are
 # self-describing when fields are added; older readers ignore unknown top-level keys.
 RESEARCH_SETTINGS_SCHEMA = "research-settings.v1"
@@ -41,7 +55,7 @@ def validation_percent(value: object) -> float:
     if type(value) not in (int, float):
         raise W0Error("Доля проверки должна быть числом от 0 до 50%.")
     numeric = cast(int | float, value)
-    if not 0 <= numeric <= 50 or not math.isfinite(numeric):
+    if not 0 <= numeric <= MAX_VALIDATION_PERCENT or not math.isfinite(numeric):
         raise W0Error("Доля проверки должна быть числом от 0 до 50%.")
     return int(numeric) if int(numeric) == numeric else numeric
 
@@ -62,7 +76,7 @@ def _validated_initial_capital(value: object) -> float:
         )
     numeric = cast(int | float, value)
     if (
-        not 0.01 <= numeric <= MAX_RESEARCH_CAPITAL_RUB
+        not MIN_RESEARCH_CAPITAL_RUB <= numeric <= MAX_RESEARCH_CAPITAL_RUB
         or not math.isfinite(numeric)
         or round(numeric, 2) != numeric
     ):
@@ -76,7 +90,7 @@ def _validated_slippage(value: object) -> float:
     if type(value) not in (int, float):
         raise W0Error("Проскальзывание должно быть числом от 0 до 10 тиков.")
     numeric = cast(int | float, value)
-    if not 0 <= numeric <= 10 or not math.isfinite(numeric):
+    if not 0 <= numeric <= MAX_SLIPPAGE_TICKS or not math.isfinite(numeric):
         raise W0Error("Проскальзывание должно быть числом от 0 до 10 тиков.")
     return float(numeric)
 
@@ -145,7 +159,7 @@ class ResearchSettings:
     validation_percent: float = DEFAULT_VALIDATION_PERCENT
     allow_failed_volume: bool = True
     allow_failed_capital: bool = True
-    slippage_ticks: float = 1.0
+    slippage_ticks: float = DEFAULT_SLIPPAGE_TICKS
     initial_capital_rub: float = DEFAULT_INITIAL_CAPITAL_RUB
     timeframe: str = DEFAULT_TIMEFRAME
     price_fill: str = DEFAULT_PRICE_FILL
@@ -175,8 +189,8 @@ def _validated_patch(value: object) -> dict[str, object]:
     if not isinstance(value, dict):
         raise W0Error("Неизвестные или пустые настройки расчёта.")
     mapping = dict(cast(dict[str, object], value))
-    rate = mapping.pop("margin_rate", 0.10)
-    if type(rate) not in (int, float) or rate != 0.10:
+    rate = mapping.pop("margin_rate", MARGIN_RATE)
+    if type(rate) not in (int, float) or rate != MARGIN_RATE:
         raise W0Error("Ставка ГО фиксирована: 10%.")
     schema = mapping.pop("schema", RESEARCH_SETTINGS_SCHEMA)
     if schema != RESEARCH_SETTINGS_SCHEMA:

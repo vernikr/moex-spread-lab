@@ -12,7 +12,16 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, cast
 
-from moex_spread_lab.core.constants import ISS_BACKOFF_BASE_S, ISS_DELAY_S
+from moex_spread_lab.core.constants import (
+    ISS_BACKOFF_BASE_S,
+    ISS_DELAY_S,
+    REFRESH_DOWNLOAD_PCT_SPAN,
+    REFRESH_DOWNLOAD_PCT_START,
+    REFRESH_PCT_APPLYING,
+    REFRESH_PCT_CONTRACTS,
+    REFRESH_PCT_REQUIRED_READY,
+    REFRESH_PCT_VALIDATING,
+)
 from moex_spread_lab.core.w0 import canonical_bytes, sha256_bytes
 from moex_spread_lab.data import universe as _universe
 
@@ -196,7 +205,10 @@ def _collect(
             progress(
                 {
                     "stage": "downloading",
-                    "percent": int(10 + 75 * (idx - 1) / max(total, 1)),
+                    "percent": int(
+                        REFRESH_DOWNLOAD_PCT_START
+                        + REFRESH_DOWNLOAD_PCT_SPAN * (idx - 1) / max(total, 1)
+                    ),
                     "current": idx,
                     "total": total,
                     "label": f"Сбор обязательного набора: {idx} из {total} ({seg['id']})",
@@ -213,7 +225,7 @@ def _collect(
             progress(
                 {
                     "stage": "contracts",
-                    "percent": 86,
+                    "percent": REFRESH_PCT_CONTRACTS,
                     "label": "Загрузка недостающих спецификаций контрактов…",
                 }
             )
@@ -229,7 +241,7 @@ def _collect(
             progress(
                 {
                     "stage": "validating",
-                    "percent": 88,
+                    "percent": REFRESH_PCT_VALIDATING,
                     "label": "Проверка полного набора перед применением…",
                 }
             )
@@ -247,7 +259,13 @@ def _run(
     cancelled: Callable[[], None] | None,
 ) -> dict[str, Any]:
     if progress:
-        progress({"stage": "checking", "percent": 5, "label": "Проверка обязательного набора…"})
+        progress(
+            {
+                "stage": "checking",
+                "percent": REFRESH_PCT_REQUIRED_READY,
+                "label": "Проверка обязательного набора…",
+            }
+        )
     plan = required_inputs(
         root,
         registry=options.registry,
@@ -279,7 +297,11 @@ def _run(
         )
     if progress:
         progress(
-            {"stage": "applying", "percent": 92, "label": "Проверка и применение полного набора…"}
+            {
+                "stage": "applying",
+                "percent": REFRESH_PCT_APPLYING,
+                "label": "Проверка и применение полного набора…",
+            }
         )
     manifest_options = {
         "registry": options.registry,

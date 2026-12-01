@@ -20,15 +20,14 @@ from __future__ import annotations
 # ---------------------------------------------------------------------------
 # Shared units & calendar time — genuinely derived quantities (documented)
 # ---------------------------------------------------------------------------
-SECONDS_PER_DAY = 86_400  # why: 24h * 60m * 60s; basis for per-day accrual of rates/costs.
-HOURS_PER_DAY = 24  # why: hours in a calendar day; interval basis for daily candles.
-MINUTES_PER_HOUR = 60  # why: minutes in an hour; interval basis for 1h candles.
-DAYS_PER_YEAR = 365  # why: calendar days used to annualize cost/rate math (not 252 trading days, which would understate).
+# 365 and 86 400 are NOT declared here: they are permanent entries of the gate's
+# non-magic allowlist (scripts/check_magic_numbers.py), because "a year has 365 days"
+# and "a day has 86 400 seconds" need no owner and no rationale — the literal reads
+# as the unit itself (`days / 365`, `total_seconds() / 86_400`). Declaring a constant
+# for them produced six names with zero references (issue #402, slice A).
 QUARTER_TRADING_DAYS = (
     91  # why: ~one quarter of MOEX trading days; horizon for ruonia carry accounting.
 )
-KIBIBYTE = 1024  # why: binary 1024 bytes; IO buffer granularity, not a tunable.
-MEBIBYTE = 1024 * 1024  # why: binary 1 MiB; stream/chunk read granularity, not a tunable.
 
 # ---------------------------------------------------------------------------
 # Core — research settings, identity, grid math (shared single source)
@@ -115,6 +114,18 @@ READ_CHUNK_BYTES = (
 # ---------------------------------------------------------------------------
 # Data — retention & compression
 # ---------------------------------------------------------------------------
+# Refresh pipeline stage milestones — the percentage a stage CLAIMS when it starts.
+# They are not elapsed-time measurements: the pipeline jumps from "downloading" (10..85)
+# straight to a fixed milestone so the bar never runs backwards while contracts load or
+# the staged set is validated. Tunable only in the sense that re-ordering the pipeline
+# forces re-numbering; they carry no business meaning beyond monotonicity.
+REFRESH_PCT_REQUIRED_READY = 5  # why: the mandatory-set check is the first real step; it claims 5% so the bar leaves zero visibly.
+REFRESH_PCT_CONTRACTS = 86  # why: contract specs load after data pulls are done; 86% sits just above the 10..85 download band.
+REFRESH_PCT_VALIDATING = 88  # why: validating the staged set is a short step between contracts and the apply; 88% keeps it visible but brief.
+REFRESH_PCT_APPLYING = 92  # why: apply is the last long step; 8% is left for the report.
+REFRESH_DOWNLOAD_PCT_START = 10  # why: downloading starts at 10% (some of the bar is spent before the first request returns).
+REFRESH_DOWNLOAD_PCT_SPAN = 75  # why: downloading owns 10..85 of the bar; the remaining 15% belongs to contracts, validation and apply.
+
 ZSTD_LEVEL = 19  # why: zstd compression level for cold archives; high enough for meaningful size reduction without the long compress time of levels 20+.
 
 # ---------------------------------------------------------------------------

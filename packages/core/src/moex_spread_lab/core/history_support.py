@@ -59,3 +59,11 @@ def unsupported_message(secid: str) -> str:
         f"{UNSUPPORTED_REASON}: {secid} — расчёт поддерживается с {FX_SUPPORTED_FROM}; "
         "для более ранних дат нет подтверждённых исторических своп-пунктов."
     )
+
+
+def require_clipped_sample(support: dict[str, Any], observations: int) -> None:
+    """A narrowed full window must still be a usable sample; prefix cuts are separate."""
+    if support.get("excluded_dates") and observations < 2:
+        raise W0Error(
+            "few_supported_observations: после ограничения истории осталось меньше двух расчётных дат."
+        )

@@ -45,13 +45,15 @@ def test_other_instruments_are_unchanged():
 
 
 @pytest.mark.parametrize("pair_id", ["CNYRUBF/CRM4", "CNYRUBF/CRU3"])
-@pytest.mark.parametrize("mode", ["crossing", "excluded", "modern_missing"])
+@pytest.mark.parametrize("mode", ["crossing", "excluded", "modern_missing", "insufficient"])
 def test_funding_coverage_uses_supported_suffix_without_relaxing_missing_data(
     tmp_path, monkeypatch, pair_id, mode
 ):
     days = ["2022-12-02", FX_SUPPORTED_FROM, "2022-12-06"]
     if mode == "excluded":
         days = days[:1]
+    elif mode == "insufficient":
+        days = days[:2]
     monkeypatch.setitem(HISTORY_WINDOWS, pair_id, (days[0], days[-1]))
     far = pair_id.split("/")[1]
     pair = {

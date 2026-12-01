@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from moex_spread_lab.core.history_support import (
+    require_clipped_sample,
     require_supported_days,
     support_metadata,
     supported_day,
@@ -184,6 +185,13 @@ class ProofFunding:
             require_supported_days(
                 pair["near"], self.coverage_days(pair, strategy, apply_support=False)
             )
+        if cutoff is None:
+            require_clipped_sample(
+                support_metadata(
+                    pair["near"], self.coverage_days(pair, strategy, apply_support=False)
+                ),
+                len(days),
+            )
         needed = book.require(days, through=cutoff)
         if not needed:
             raise W0Error("Нет расчётных дат в выбранном периоде.")
@@ -278,6 +286,7 @@ class FundingWindow:
     ) -> None:
         require_supported_days(book.secid, days := tuple(days))
         self.support = support or {}
+        require_clipped_sample(self.support, len(days))
         self.settlement_days = None if settlement_days is None else frozenset(settlement_days)
         self.book = book
         self.days = tuple(sorted(days))

@@ -7,7 +7,7 @@ from typing import Any
 
 from moex_spread_lab.accounting.costs import TAKER_RATE_PERCENT
 from moex_spread_lab.core._fastcore_loader import clean_obj
-from moex_spread_lab.core.settings import INITIAL_CAPITAL, MIN_DAILY_VOLUME
+from moex_spread_lab.core.settings import DEFAULT_INITIAL_CAPITAL_RUB, MIN_DAILY_VOLUME
 
 from .contracts import ASSETS, stress_ok
 from .proof_ledger import (
@@ -228,7 +228,7 @@ def build_proof_payload(
         quantity=meta["quantity"],
         slippage=meta["slippage"],
         terms=meta["terms"],
-        initial_capital=meta.get("initial_capital", INITIAL_CAPITAL),
+        initial_capital=meta.get("initial_capital", DEFAULT_INITIAL_CAPITAL_RUB),
     )
     envelopes = _base_proof_envelope(ctx)
     if flags.get("metrics_only", False):

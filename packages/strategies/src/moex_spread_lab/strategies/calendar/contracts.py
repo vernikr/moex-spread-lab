@@ -20,7 +20,7 @@ from moex_spread_lab.core.constants import (
     MIN_H1_CALENDAR_OBSERVATIONS as MIN_H1_CALENDAR_OBSERVATIONS,
 )
 from moex_spread_lab.core.margin import MARGIN_RATE
-from moex_spread_lab.core.settings import INITIAL_CAPITAL, MIN_DAILY_VOLUME
+from moex_spread_lab.core.settings import DEFAULT_INITIAL_CAPITAL_RUB, MIN_DAILY_VOLUME
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.data.universe.assets import (
     ASSETS as ASSETS,
@@ -151,7 +151,9 @@ def positive_spread_volume_rows(rows: list[dict[str, Any]]) -> list[dict[str, An
     ]
 
 
-def stress_ok(margin: float, quantity: int = 1, initial_capital: float = INITIAL_CAPITAL) -> bool:
+def stress_ok(
+    margin: float, quantity: int = 1, initial_capital: float = DEFAULT_INITIAL_CAPITAL_RUB
+) -> bool:
     buffers = (DEFAULT_STRESS_VM_BUFFER + DEFAULT_UNCERTAINTY_BUFFER) * quantity
     return 3 * margin * quantity + buffers <= initial_capital
 

@@ -8,7 +8,7 @@ from typing import Any, TypedDict, cast
 
 from moex_spread_lab.accounting.costs import tariff_profile
 from moex_spread_lab.core.contracts import InstrumentContext, WindowSnapshot
-from moex_spread_lab.core.settings import INITIAL_CAPITAL
+from moex_spread_lab.core.settings import DEFAULT_INITIAL_CAPITAL_RUB
 from moex_spread_lab.core.universe import CALENDAR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error
 
@@ -224,7 +224,7 @@ def execute_calendar_proof(
     slippage: float = req["slippage"]
     registry: StrategyRegistry = req["registry"]
     through: str | None = req.get("through")
-    initial_capital: float = req.get("initial_capital", INITIAL_CAPITAL)
+    initial_capital: float = req.get("initial_capital", DEFAULT_INITIAL_CAPITAL_RUB)
     metrics_only: bool = bool(req.get("metrics_only", False))
     sizing_intents: bool = bool(req.get("sizing_intents", False))
     cache: dict[str, Any] | None = req.get("cache")

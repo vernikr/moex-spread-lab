@@ -17,7 +17,7 @@ from typing import Any, Protocol, cast
 
 from moex_spread_lab.core import code_digest as _code_digest
 from moex_spread_lab.core.settings import (
-    INITIAL_CAPITAL,
+    DEFAULT_INITIAL_CAPITAL_RUB,
     MIN_DAILY_VOLUME,
     ResearchSettings,
 )
@@ -322,7 +322,10 @@ def _materialize_base_catalog(
 ) -> dict[str, Any]:
     tf_map = {
         tf: _strip_capital_fields(
-            build_fn(service, ResearchSettings(timeframe=tf, initial_capital_rub=INITIAL_CAPITAL))
+            build_fn(
+                service,
+                ResearchSettings(timeframe=tf, initial_capital_rub=DEFAULT_INITIAL_CAPITAL_RUB),
+            )
         )
         for tf in MATERIALIZED_TIMEFRAMES
     }

@@ -13,7 +13,7 @@ from moex_spread_lab.accounting.account_risk import (
     DEFAULT_UNCERTAINTY_BUFFER,
 )
 from moex_spread_lab.core.margin import maximum_contracts_margin
-from moex_spread_lab.core.settings import INITIAL_CAPITAL, MIN_DAILY_VOLUME
+from moex_spread_lab.core.settings import DEFAULT_INITIAL_CAPITAL_RUB, MIN_DAILY_VOLUME
 from moex_spread_lab.core.timeframes import DEFAULT_TIMEFRAME, TimeframeSpec, get_timeframe
 from moex_spread_lab.core.w0 import W0Error, validate_contract_terms
 from moex_spread_lab.data import universe as _catalog
@@ -482,7 +482,7 @@ def catalog(
     *,
     registry: Sequence[dict[str, str]] = PAIRS,
     funding: FundingStatuses | None = None,
-    initial_capital: float = INITIAL_CAPITAL,
+    initial_capital: float = DEFAULT_INITIAL_CAPITAL_RUB,
     timeframe: str = DEFAULT_TIMEFRAME,
     fetch_fn: Callable[..., dict[str, Any]] = fetch_history,
     through: str | None = None,

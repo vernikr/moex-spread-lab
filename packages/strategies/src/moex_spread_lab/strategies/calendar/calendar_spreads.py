@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from moex_spread_lab.core.settings import INITIAL_CAPITAL
+from moex_spread_lab.core.settings import DEFAULT_INITIAL_CAPITAL_RUB
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.data import MarketDataStore
 from moex_spread_lab.data.iss.history_eligibility import history_eligibility_signature
@@ -304,7 +304,7 @@ class CalendarData:
         return wins
 
     def catalog(
-        self, *, initial_capital: float = INITIAL_CAPITAL, timeframe: str = "1d"
+        self, *, initial_capital: float = DEFAULT_INITIAL_CAPITAL_RUB, timeframe: str = "1d"
     ) -> dict[str, Any]:
         if timeframe == "1h":
             loaded = self._load()
@@ -340,7 +340,7 @@ class CalendarData:
         selection: dict[str, Any],
         *,
         through: str | None = None,
-        initial_capital: float = INITIAL_CAPITAL,
+        initial_capital: float = DEFAULT_INITIAL_CAPITAL_RUB,
         timeframe: str | None = None,
         metrics_only: bool = False,
         sizing_intents: bool = False,

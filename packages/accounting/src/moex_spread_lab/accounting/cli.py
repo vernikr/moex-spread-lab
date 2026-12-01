@@ -9,7 +9,7 @@ from typing import Any, cast
 from moex_spread_lab.core.w0 import W0Error, load_contracts, write_json
 
 from .account_risk import (
-    DEFAULT_INITIAL_CAPITAL,
+    DEFAULT_INITIAL_CAPITAL_RUB,
     DEFAULT_KEY_RATE,
     DEFAULT_STRESS_VM_BUFFER,
     DEFAULT_UNCERTAINTY_BUFFER,
@@ -26,7 +26,7 @@ def register(subparsers: Any) -> None:
     account_risk_parser.add_argument("--carry-study", type=Path)
     account_risk_parser.add_argument("--output", type=Path, required=True)
     account_risk_parser.add_argument(
-        "--initial-capital", type=float, default=DEFAULT_INITIAL_CAPITAL
+        "--initial-capital", type=float, default=DEFAULT_INITIAL_CAPITAL_RUB
     )
     account_risk_parser.add_argument(
         "--stress-vm-buffer", type=float, default=DEFAULT_STRESS_VM_BUFFER

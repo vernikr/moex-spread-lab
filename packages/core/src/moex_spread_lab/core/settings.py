@@ -16,9 +16,7 @@ from tempfile import NamedTemporaryFile
 from typing import Any, cast
 
 from moex_spread_lab.core.constants import (
-    DEFAULT_INITIAL_CAPITAL as DEFAULT_INITIAL_CAPITAL_RUB,
-)
-from moex_spread_lab.core.constants import (
+    DEFAULT_INITIAL_CAPITAL_RUB,
     DEFAULT_RANDOM_SEED,
     DEFAULT_SLIPPAGE_TICKS,
     DEFAULT_VALIDATION_PERCENT,
@@ -41,9 +39,6 @@ from moex_spread_lab.core.constants import (
 from .margin import MARGIN_METHOD, margin_metadata
 from .timeframes import DEFAULT_TIMEFRAME, get_timeframe
 from .w0 import W0Error, load_object
-
-INITIAL_CAPITAL = DEFAULT_INITIAL_CAPITAL_RUB
-
 
 DEFAULT_PRICE_FILL = "reference_same_bar"
 VALID_PRICE_FILLS = ("next_open", "next_close", "reference_same_bar")

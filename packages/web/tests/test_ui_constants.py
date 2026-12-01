@@ -62,7 +62,7 @@ def test_ui_registry_mirrors_the_server_values_it_must_match() -> None:
     server = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(server)
     mirrors = {
-        "DEFAULT_INITIAL_CAPITAL_RUB": "DEFAULT_INITIAL_CAPITAL",
+        "DEFAULT_INITIAL_CAPITAL_RUB": "DEFAULT_INITIAL_CAPITAL_RUB",
         "FALLBACK_MIN_DAILY_VOLUME": "MIN_DAILY_VOLUME",
         "DEFAULT_VALIDATION_PERCENT_MAX": "MAX_VALIDATION_PERCENT",
         "DEFAULT_SLIPPAGE_TICKS": "DEFAULT_SLIPPAGE_TICKS",

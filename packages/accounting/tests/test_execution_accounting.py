@@ -539,7 +539,7 @@ def test_carry_study_observations_reach_the_account_risk_screen(tmp_path: Path) 
 
 def test_account_risk_cli_defaults_come_from_the_constants() -> None:
     from moex_spread_lab.accounting.account_risk import (
-        DEFAULT_INITIAL_CAPITAL,
+        DEFAULT_INITIAL_CAPITAL_RUB,
         DEFAULT_KEY_RATE,
         DEFAULT_STRESS_VM_BUFFER,
         DEFAULT_UNCERTAINTY_BUFFER,
@@ -551,7 +551,7 @@ def test_account_risk_cli_defaults_come_from_the_constants() -> None:
     args = parser.parse_args(
         ["account-risk-check", "--contracts", "contracts.json", "--output", "risk.json"]
     )
-    assert args.initial_capital == DEFAULT_INITIAL_CAPITAL
+    assert args.initial_capital == DEFAULT_INITIAL_CAPITAL_RUB
     assert args.stress_vm_buffer == DEFAULT_STRESS_VM_BUFFER
     assert args.uncertainty_buffer == DEFAULT_UNCERTAINTY_BUFFER
     assert args.key_rate == DEFAULT_KEY_RATE

@@ -7,7 +7,7 @@ from typing import Any
 
 from moex_spread_lab.accounting.costs import tariff_profile
 from moex_spread_lab.core.margin import pair_margin
-from moex_spread_lab.core.settings import INITIAL_CAPITAL, MIN_DAILY_VOLUME
+from moex_spread_lab.core.settings import DEFAULT_INITIAL_CAPITAL_RUB, MIN_DAILY_VOLUME
 
 from ..calendar_eval import evaluate_variants, read_benchmark, row_dict
 from ..calendar_ruonia.engine import implied_ruonia_deviation_pp, window_dividend_rub
@@ -223,7 +223,11 @@ def _evaluate_asset_study(
                 "windows_with_trades": len(by_window),
                 "windows_net_positive": sum(a > 0 for a in by_window.values()),
                 "excess_pp_per_year_on_allocation": round(
-                    b["excess_over_lqdt_on_margin_rub"] / INITIAL_CAPITAL / eval_years * 100, 3
+                    b["excess_over_lqdt_on_margin_rub"]
+                    / DEFAULT_INITIAL_CAPITAL_RUB
+                    / eval_years
+                    * 100,
+                    3,
                 ),
             }
         )

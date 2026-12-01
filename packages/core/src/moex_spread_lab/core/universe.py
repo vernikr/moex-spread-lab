@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from .settings import (
     DEFAULT_INITIAL_CAPITAL_RUB,
-    INITIAL_CAPITAL,
     MAX_QUANTITY,
     MIN_DAILY_VOLUME,
 )
@@ -20,7 +19,6 @@ CALENDAR_UNIVERSE = "calendar_native"
 __all__ = [
     "CALENDAR_UNIVERSE",
     "DEFAULT_INITIAL_CAPITAL_RUB",
-    "INITIAL_CAPITAL",
     "MAX_QUANTITY",
     "MIN_DAILY_VOLUME",
     "PAIR_UNIVERSE",

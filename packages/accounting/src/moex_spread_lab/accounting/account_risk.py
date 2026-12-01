@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from moex_spread_lab.core.constants import (
-    DEFAULT_INITIAL_CAPITAL,
+    DEFAULT_INITIAL_CAPITAL_RUB,
     DEFAULT_KEY_RATE,
     DEFAULT_STRESS_VM_BUFFER,
     DEFAULT_UNCERTAINTY_BUFFER,
@@ -79,7 +79,7 @@ def assess_vtb_pair(  # noqa: PLR0913  # public keyword-only stress screen API p
     near: str,
     far: str,
     *,
-    initial_capital: float = DEFAULT_INITIAL_CAPITAL,
+    initial_capital: float = DEFAULT_INITIAL_CAPITAL_RUB,
     stress_vm_buffer: float = DEFAULT_STRESS_VM_BUFFER,
     uncertainty_buffer: float = DEFAULT_UNCERTAINTY_BUFFER,
     key_rate: float = DEFAULT_KEY_RATE,

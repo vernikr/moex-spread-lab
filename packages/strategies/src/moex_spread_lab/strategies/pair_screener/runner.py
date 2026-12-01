@@ -11,7 +11,7 @@ from typing import Any, cast
 
 from moex_spread_lab.accounting.account_risk import assess_vtb_pair
 from moex_spread_lab.accounting.costs import tariff_profile
-from moex_spread_lab.core.constants import DEFAULT_INITIAL_CAPITAL
+from moex_spread_lab.core.constants import DEFAULT_INITIAL_CAPITAL_RUB
 from moex_spread_lab.core.settings import MAX_QUANTITY, EvaluationSplit, read_settings
 from moex_spread_lab.core.timeframes import TimeframeSpec, get_timeframe
 
@@ -107,7 +107,7 @@ class _BranchReq:
     execution: dict[str, float | int]
     through: str | None
     share: float
-    initial_capital: float = DEFAULT_INITIAL_CAPITAL
+    initial_capital: float = DEFAULT_INITIAL_CAPITAL_RUB
 
 
 def _run_mean_reversion_branch(req: _BranchReq) -> StrategyRunOutcome:

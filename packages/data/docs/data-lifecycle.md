@@ -237,3 +237,32 @@ their missing-rate/session failures. This intake change neither fills missing
 rates nor proves clearing semantics, effective historical contract terms, or
 that every funded hourly route is supported (see #412). Those economic evidence
 checks must not be weakened to make refresh succeed.
+
+### Equivalent-query reuse without forged source responses
+
+When an exact required history query is unavailable, explicit refresh may reuse
+an original response for the **same SECID** from any registered history namespace.
+It must pass offline full pagination/cursor validation, receipt eligibility,
+source URL/field checks and required-column checks. A dated leg requires its own
+settlement prices and volume, not a perpetual's SWAPRATE column; a funded leg
+still requires SWAPRATE. Nothing is copied between different contracts.
+
+The source query must cover the requested interval. A narrower query is admissible
+only when the target's exact ISS description proves its first-trade and expiry
+dates and the source covers the entire relevant instrument-life intersection.
+Observed first/last rows, candle volume, guessed listing dates and a tick-size donor
+are not lifetime evidence. The description URL and response hash remain attached.
+
+Reuse writes an explicit `data/w1/history-views.json` descriptor, not fake ISS pages
+with rewritten URLs or invented cursors. Original response bytes are retained
+unchanged under their original query names in generation-owned history. All three
+legacy history namespaces are promoted on first migration so that adding calendar
+source pages cannot shadow or drop the rest of the calendar snapshot.
+
+The final candidate rechecks each view's exact target, lifetime evidence and bound
+source-page checksums; the mart binds the descriptors in its canonical manifest.
+Runtime individual and batched history readers read the original mart pages,
+recheck source identity/cursors/checksums/columns, filter only to the target dates,
+and expose original source-query lineage in result provenance. No absent date,
+optional field or rate is synthesized. Failed or unproven reuse falls back to the
+normal explicit download; failure still blocks the entire global publication.

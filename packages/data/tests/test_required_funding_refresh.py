@@ -237,3 +237,66 @@ def test_no_source_row_is_not_fabricated(tmp_path, options, monkeypatch):
     reader = MartReader(tmp_path)
     for page in reader.history_pages():
         assert [r["TRADEDATE"] for r in reader.history_rows(page["page"])] == [FIRST, LAST]
+
+
+def test_equivalent_calendar_query_is_published_as_a_view_not_fake_raw_page(
+    tmp_path, options, monkeypatch
+):
+    from moex_spread_lab.data.lake.history_reuse import read_views
+    from moex_spread_lab.data.lake.mart_history_views import read_mart_history_view
+
+    monkeypatch.setitem(universe.HISTORY_WINDOWS, PAIR["pair_id"], ("2026-01-01", "2026-10-27"))
+    path = tmp_path / "data/w1/current-intake.json"
+    document = json.loads(path.read_bytes())
+    for term in document["instruments"]:
+        if term["secid"] == PAIR["far"]:
+            term.update(
+                {
+                    "first_trade": FIRST,
+                    "expiry": LAST,
+                    "source_vintage": "exact_description",
+                    "source": {
+                        "url": f"https://iss.moex.com/iss/securities/{PAIR['far']}.json",
+                        "raw_response_sha256": "b" * 64,
+                    },
+                }
+            )
+    path.write_text(json.dumps(document))
+    fields = ("TRADEDATE", "SECID", "SETTLEPRICE", "VOLUME")
+    name = f"{PAIR['far']}-2026-05-01-2026-06-30-0.json"
+    page = {
+        "url": iss_http.history_url(PAIR["far"], "2026-05-01", "2026-06-30", 0, fields),
+        "cached_at": "2026-11-29T12:00:00+00:00",
+        "raw_response_sha256": "a" * 64,
+        "payload": {
+            "history": {
+                "columns": fields,
+                "data": [[FIRST, PAIR["far"], 100, 0], [LAST, PAIR["far"], 101, 0]],
+            },
+            "history.cursor": {"columns": ["INDEX", "TOTAL"], "data": [[0, 2]]},
+        },
+    }
+    source = tmp_path / "data/spread-history-cache" / name
+    source.write_text(json.dumps(page))
+    original = source.read_bytes()
+    calls = []
+    report = _refresh(tmp_path, options, calls)
+    assert report["applied"], report
+    assert not any("/iss/history/" in url and PAIR["far"] in url for url in calls)
+    views = read_views(tmp_path)
+    assert len(views) == 1
+    assert (
+        next(r for r in _history_reports(report) if not r["funding"])["equivalent_source"]
+        == views[0]
+    )
+    assert source.read_bytes() == original
+    assert (tmp_path / HISTORY_GENERATION / "spread-history-cache" / name).read_bytes() == original
+    assert not list(
+        (tmp_path / HISTORY_GENERATION / "carry-history-cache").glob(f"{PAIR['far']}-*.json")
+    )
+    validate_required_history(tmp_path)
+    rows, hashes = read_mart_history_view(MartReader(tmp_path), views[0])
+    assert [r["SETTLEPRICE"] for r in rows] == [100, 101]
+    assert hashes == ["a" * 64]
+    assert all("SWAPRATE" not in r for r in rows)
+    assert _refresh(tmp_path, options, [])["unchanged"]

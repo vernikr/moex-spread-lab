@@ -22,6 +22,14 @@ from moex_spread_lab.data.iss.iss_http import (
 )
 
 from .bar_types import DataLakeError
+from .history_reuse import (
+    VIEWS_PATH,
+    find_equivalent_history,
+    history_directory,
+    query_key,
+    read_views,
+    validate_view,
+)
 
 HISTORY_GENERATION = "data/w1/history"
 HISTORY_REQUIREMENTS = "data/w1/history-requirements.json"
@@ -45,11 +53,6 @@ def required_history(segments: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "funding": leg == "near",
             }
     return [queries[key] for key in sorted(queries)]
-
-
-def history_directory(root: Path, folder: str) -> Path:
-    generated = root / HISTORY_GENERATION / folder
-    return generated if generated.is_dir() else root / "data" / folder
 
 
 def _prefix(query: dict[str, Any]) -> str:
@@ -135,12 +138,17 @@ def _obtain(
     query: dict[str, Any],
     opener: Callable[..., Any],
     cancelled: Callable[[], None],
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], dict[str, Any] | None, dict[str, bytes]]:
     _seed(root, directory, query)
     try:
-        return _verified(directory, query)
+        result = _verified(directory, query)
+        return result, None, _query_files(directory, query, result)
     except (OSError, ValueError):
         pass
+    cancelled()
+    reused = find_equivalent_history(root, query)
+    if reused is not None:
+        return reused
     cancelled()
     _discard_invalid_pages(directory, query)
     # Invalid source-count evidence must not keep an otherwise eligible bad page reusable.
@@ -148,7 +156,7 @@ def _obtain(
     try:
         result = _read(directory, query, opener=opener)
         _validate_rows(result, query)
-        return result
+        return result, None, _query_files(directory, query, result)
     except IssHistoryError as exc:
         if any(word in str(exc).lower() for word in ("cursor", "неполная", "invalid", "columns")):
             for page in directory.glob(f"{_prefix(query)}*.json"):
@@ -168,6 +176,7 @@ def prepare_history(
     files: dict[str, bytes] = {}
     reports: list[dict[str, Any]] = []
     queries = required_history(segments)
+    views: list[dict[str, Any]] = []
     for index, query in enumerate(queries, start=1):
         cancelled()
         if progress:
@@ -181,9 +190,11 @@ def prepare_history(
         report: dict[str, Any] = {"id": f"history:{query['folder']}:{_prefix(query)}", **query}
         try:
             _validate_query(query)
-            result = _obtain(root, directory, query, opener, cancelled)
+            result, view, query_files = _obtain(root, directory, query, opener, cancelled)
             cancelled()
-            files.update(_query_files(directory, query, result))
+            files.update(query_files)
+            if view is not None:
+                views.append(view)
             reports.append(
                 {
                     **report,
@@ -193,6 +204,7 @@ def prepare_history(
                     "pages": len(result["page_cache"]),
                     "page_cache": result["page_cache"],
                     "validation_scope": "complete_source_response",
+                    "equivalent_source": view,
                     "published_zero_rows": sum(row.get("SWAPRATE") == 0 for row in result["rows"])
                     if query["funding"]
                     else None,
@@ -213,6 +225,9 @@ def prepare_history(
             "queries": queries,
         }
         files[HISTORY_REQUIREMENTS] = canonical_bytes(body)
+        files[VIEWS_PATH] = canonical_bytes(
+            {"schema_version": "msl.history-views.v1", "views": views}
+        )
     return files, reports
 
 
@@ -227,6 +242,18 @@ def _validate_query(query: dict[str, Any]) -> None:
             raise DataLakeError("invalid required history date")
     if query["from"] > query["till"]:
         raise DataLakeError("invalid required history window")
+
+
+def _required_result(
+    root: Path, query: dict[str, Any], views: dict[str, dict[str, Any]]
+) -> dict[str, Any]:
+    _validate_query(query)
+    view = views.get(query_key(query))
+    if view is not None and view["target"] != query:
+        raise DataLakeError("history view does not match required query")
+    if view is not None:
+        return validate_view(root, view)
+    return _verified(root / HISTORY_GENERATION / query["folder"], query)
 
 
 def validate_required_history(root: Path, expected: list[dict[str, Any]] | None = None) -> None:
@@ -245,12 +272,13 @@ def validate_required_history(root: Path, expected: list[dict[str, Any]] | None 
     queries: object = document.get("queries")
     if not isinstance(queries, list) or (expected is not None and queries != expected):
         raise DataLakeError("required history inventory differs from refresh plan")
+    views = {query_key(v["target"]): v for v in read_views(root)}
     for raw_query in cast(list[Any], queries):
         if not isinstance(raw_query, dict):
             raise DataLakeError("invalid required history query")
         query = cast(dict[str, Any], raw_query)
-        _validate_query(query)
-        _verified(root / HISTORY_GENERATION / query["folder"], query)
+        result = _required_result(root, query, views)
+        _validate_rows(result, query)
 
 
 def history_requirements_digest(root: Path) -> str | None:

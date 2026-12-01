@@ -29,7 +29,9 @@ from moex_spread_lab.data.iss.iss_http import (
     IssHistoryError,
     history_url,
 )
+from moex_spread_lab.data.lake.history_reuse import query_key
 from moex_spread_lab.data.lake.io import dataset_lock
+from moex_spread_lab.data.lake.mart_history_views import read_mart_history_view
 from moex_spread_lab.data.lake.mart_manifest import MartSignature, mart_signature
 from moex_spread_lab.data.lake.mart_reader import MartReader, acquire_mart_reader
 
@@ -279,7 +281,29 @@ def _fetch_index_history(
     except ValueError:
         return None
     pages = index.pages_by_dir.get(cache_rel, {})
-    all_rows, hashes, page_count, page_cache = _paginate_mart_history(index, pages, query)
+    target = {
+        "folder": cache_rel.removeprefix("data/"),
+        "secid": query.secid,
+        "from": query.from_date,
+        "till": query.till_date,
+    }
+    view = next(
+        (
+            v
+            for v in index.reader.manifest.get("history_views", [])
+            if query_key(v["target"]) == query_key(target)
+        ),
+        None,
+    )
+    if view is not None:
+        try:
+            all_rows, hashes = read_mart_history_view(index.reader, view)
+        except ValueError as exc:
+            raise query.error(str(exc)) from exc
+        page_count = len(view["pages"])
+        page_cache = [{"source": "equivalent_query", "page": p["path"]} for p in view["pages"]]
+    else:
+        all_rows, hashes, page_count, page_cache = _paginate_mart_history(index, pages, query)
     deduped = {str(row["TRADEDATE"]): row for row in all_rows if row.get("TRADEDATE")}
     rows = [deduped[key] for key in sorted(deduped)]
     if not rows and (not query.allow_empty or all_rows):
@@ -297,6 +321,7 @@ def _fetch_index_history(
             "endpoint": "MOEX ISS futures history",
             "raw_response_sha256": hashes,
             "rights_status": "accepted_project_assumption_personal_use",
+            **({"equivalent_query": view} if view is not None else {}),
         },
     }
 

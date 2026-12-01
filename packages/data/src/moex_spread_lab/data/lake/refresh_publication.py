@@ -45,7 +45,7 @@ def _copy_inputs(root: Path, candidate: Path) -> None:
         target.mkdir(parents=True)
     # Promote retained funding evidence into the atomic generation once. Never mutate
     # the serving legacy cache while fetching or publish newly downloaded pages there.
-    for folder in ("carry-history-cache", "carry-screen-history-cache"):
+    for folder in ("spread-history-cache", "carry-history-cache", "carry-screen-history-cache"):
         source_cache = root / "data" / folder
         generation_cache = candidate / HISTORY_GENERATION / folder
         if source_cache.is_dir() and not generation_cache.exists():

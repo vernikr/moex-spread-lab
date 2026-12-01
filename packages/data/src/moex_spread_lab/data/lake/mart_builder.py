@@ -23,6 +23,7 @@ from .history_refresh import (
     history_requirements_digest,
     validate_required_history,
 )
+from .history_reuse import read_views, validate_view
 from .inputs_manifest import INPUTS_MANIFEST_SCHEMA, manifest_path, resolve_candle_source
 from .io import atomic_write_json
 from .mart_benchmark import benchmark_table
@@ -170,6 +171,9 @@ def build_mart(root: Path, destination: Path, *, shared_root: Path | None = None
     manifest = _load_manifest(root)
     contracts, contract_hashes = _contracts(root, manifest)
     validate_required_history(root)
+    views = read_views(root)
+    for view in views:
+        validate_view(root, view)
     series, candles = candle_table(root, _candle_paths(root))
     _verify_pair_sources(root, manifest, series)
     parts: list[tuple[pa.Table, pa.Table]] = []
@@ -198,6 +202,7 @@ def build_mart(root: Path, destination: Path, *, shared_root: Path | None = None
         "inputs_manifest_sha256": manifest["manifest_sha256"],
         "contract_input_sha256": contract_hashes,
         "history_requirements_sha256": history_requirements_digest(root),
+        "history_views": views,
         "benchmark_input_sha256": benchmark_hash,
         "ruonia_input_sha256": ruonia_hash,
         "candle_series": series,

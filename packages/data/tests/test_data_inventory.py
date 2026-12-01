@@ -76,8 +76,9 @@ def test_generation_funding_evidence_is_not_a_disposable_cache(tmp_path):
         "w1/history/carry-history-cache/CNYRUBF-page.json",
         "w1/history/carry-screen-history-cache/SBERF-page.json",
         "w1/history-requirements.json",
+        "w1/history-views.json",
     ):
         write_json(tmp_path, path, {})
     entries = build_data_inventory(tmp_path)["files"]
-    assert len(entries) == 3
+    assert len(entries) == 4
     assert all(entry["classification"] == "active_input" for entry in entries)

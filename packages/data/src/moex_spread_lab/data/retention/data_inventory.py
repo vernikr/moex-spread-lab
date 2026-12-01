@@ -51,6 +51,13 @@ _EXACT_POLICIES: dict[str, _Policy] = {
         ("pair screen", "coverage health", "data-verify"),
         "Deterministic offline coverage manifest (msl.inputs-manifest.v1).",
     ),
+    "w1/history-views.json": _Policy(
+        "w1/history-views",
+        "active_input",
+        "keep",
+        ("funding proof", "offline mart rebuild"),
+        "Verified same-instrument query views preserve original response and lifetime lineage.",
+    ),
     "w1/history-requirements.json": _Policy(
         "w1/history-requirements",
         "active_input",

@@ -58,8 +58,9 @@ _TRADE_KEYS = "pair entry exit direction quantity entry_spread exit_spread gross
 _ACCOUNT_KEYS = "variant trades winners gross_rub costs_rub net_rub lqdt_on_pair_margin_while_open_rub excess_over_lqdt_on_margin_rub trade_list"
 
 
-def row_dict(keys: str, values: Sequence[Any]) -> dict[str, Any]:
-    return dict(zip(keys.split(), values, strict=True))
+def row_dict(keys: str | tuple[str, ...], values: Sequence[Any]) -> dict[str, Any]:
+    """Build a strict row; precompiled keys avoid per-observation string allocation."""
+    return dict(zip(keys.split() if isinstance(keys, str) else keys, values, strict=True))
 
 
 def select_parameters(params: Mapping[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:

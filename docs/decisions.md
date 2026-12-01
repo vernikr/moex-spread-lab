@@ -103,3 +103,7 @@ Offline calendar EOD loading pins one verified Data Mart generation for the sync
 ### Hourly source resolution within a verified generation (#400)
 
 `MartReader.resolve_h1` owns the unchanged screen/daily-folder/hourly-folder source precedence and diagnostics. The general market store delegates to it; calendar H1 decoding uses its already verified reader rather than reacquiring a potentially different generation just to resolve the source path. Missing H1 series are cached by mart digest alongside successful reads, but every call still revalidates the active generation first. A new generation invalidates both positive and negative entries; invalid/corrupt marts are not masked by a cached absence. The existing `allow_fetch`-dependent missing-source diagnostic remains unchanged. Legacy source resolution and network policy are unchanged.
+
+## Shared hourly row keys (#400)
+
+Hourly window rows use a precompiled immutable key tuple rather than splitting the same schema string for every observation. `row_dict` accepts this tuple as well as its existing string form and preserves insertion order and strict key/value length validation. Row dictionaries remain independent, but their schema key strings are shared. This removes repeated schema parsing and key-string allocation without caching market data, changing row values or altering causal execution/funding rules.

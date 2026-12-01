@@ -19,7 +19,47 @@ from .h1_candles import (
     select_h1_source_mode,
 )
 
-_H1_ROW_KEYS = "date timestamp session_date benchmark_mark_date spread open_spread spread_price spread_open_price near_close far_close near_price far_price near_open_price far_open_price near_open far_open near_volume far_volume spread_volume spread_trades spread_last_trade min_volume liquidity_cumulative_before liquidity_cumulative prior_bar_volume volume_eligible signal_eligible has_open_quote dev_pp ruonia_rate ruonia_rate_date fx_rate_date days_to_near_expiry dividend_in_window margin mult near_price_raw far_price_raw spread_open"
+_H1_ROW_KEYS = (
+    "date",
+    "timestamp",
+    "session_date",
+    "benchmark_mark_date",
+    "spread",
+    "open_spread",
+    "spread_price",
+    "spread_open_price",
+    "near_close",
+    "far_close",
+    "near_price",
+    "far_price",
+    "near_open_price",
+    "far_open_price",
+    "near_open",
+    "far_open",
+    "near_volume",
+    "far_volume",
+    "spread_volume",
+    "spread_trades",
+    "spread_last_trade",
+    "min_volume",
+    "liquidity_cumulative_before",
+    "liquidity_cumulative",
+    "prior_bar_volume",
+    "volume_eligible",
+    "signal_eligible",
+    "has_open_quote",
+    "dev_pp",
+    "ruonia_rate",
+    "ruonia_rate_date",
+    "fx_rate_date",
+    "days_to_near_expiry",
+    "dividend_in_window",
+    "margin",
+    "mult",
+    "near_price_raw",
+    "far_price_raw",
+    "spread_open",
+)
 _H1_WINDOW_KEYS = "pair spread_instrument near far first_date last_date near_expiry rows observations timeframe price_source price_source_label native_fallback_reason has_native_spread_volume native_spread_order liquidity_source liquidity_gate liquidity_gate_unit liquidity_volume_label liquidity_rule session_count source_hashes"
 _SOURCE_KEYS = "near_candles_sha256 far_candles_sha256"
 

@@ -131,9 +131,7 @@ def _prepare_remote(ctx: _Preparation) -> _RemoteCohort | _Obj:
 def _local_case(ctx: _Preparation, target: _Obj, native: _Obj) -> Any:
     inputs = ctx.inputs
     if ctx.checked and target["universe"] == CALENDAR_UNIVERSE:
-        ctx.calendar.check_training_window(
-            target["asset"], target["pair"], native.get("quantity", 1), inputs.settings
-        )
+        ctx.calendar.check_training_liquidity(target["asset"], target["pair"], inputs.settings)
     # Initialization is not a trial; a clamped seed must not drop a window.
     initial: _Obj = dict(cast(Mapping[str, Any], native["parameters"]))
     strategy = cast(str, native["strategy"])

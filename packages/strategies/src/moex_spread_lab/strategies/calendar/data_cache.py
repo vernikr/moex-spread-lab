@@ -27,7 +27,6 @@ from .contracts import (
     positive_spread_volume_rows,
     ruonia,
     spread_id,
-    stress_ok,
     terms,
 )
 from .proof_runner import execute_calendar_proof
@@ -206,10 +205,8 @@ def slice_window_through(window: dict[str, Any], day: str) -> dict[str, Any]:
     }
 
 
-def validate_training_window(
-    window_fn: Any, asset: str, pair: str, quantity: int, settings: Any
-) -> None:
-    if settings.allow_failed_volume and settings.allow_failed_capital:
+def validate_training_liquidity(window_fn: Any, asset: str, pair: str, settings: Any) -> None:
+    if settings.allow_failed_volume:
         return
     timeframe = getattr(settings, "timeframe", "1d")
     window = window_fn(asset, pair, timeframe)
@@ -221,18 +218,13 @@ def validate_training_window(
         )
         cutoff = EvaluationSplit.from_dates(observations, settings.validation_percent).training[-1]
         window = slice_window_through(window, cutoff)
-    if not settings.allow_failed_volume:
-        vol_ok = (
-            window["tradable_every_session"]
-            if timeframe == "1h"
-            else window["min_spread_volume"] >= MIN_DAILY_VOLUME
-        )
-        if not vol_ok:
-            raise W0Error("Не пройдено правило ликвидности на обучении.")
-    if not settings.allow_failed_capital and not stress_ok(
-        window["max_pair_margin_rub"], quantity, settings.initial_capital_rub
-    ):
-        raise W0Error("Не пройден стресс-тест капитала на обучении.")
+    vol_ok = (
+        window["tradable_every_session"]
+        if timeframe == "1h"
+        else window["min_spread_volume"] >= MIN_DAILY_VOLUME
+    )
+    if not vol_ok:
+        raise W0Error("Не пройдено правило ликвидности на обучении.")
 
 
 def _validate_proof_selection(

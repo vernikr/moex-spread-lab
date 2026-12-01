@@ -77,10 +77,9 @@ def worker_init_cohort(
     for idx, target, native, checked in items:
         try:
             if checked and target["universe"] == CALENDAR_UNIVERSE:
-                calendar.check_training_window(
+                calendar.check_training_liquidity(
                     target["asset"],
                     target["pair"],
-                    native.get("quantity", 1),
                     settings,
                 )
             case = _prepare_worker_case(svc, native, settings, benchmark, calendar)

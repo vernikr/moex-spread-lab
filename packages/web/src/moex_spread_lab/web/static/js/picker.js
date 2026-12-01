@@ -1,3 +1,25 @@
+import {
+  COLUMN_RESIZE_COARSE_STEP_PX,
+  COLUMN_RESIZE_STEP_PX,
+  LAYOUT_NARROW_VIEWPORT_PX,
+  LAYOUT_OTHER_COLUMNS_RESERVE_PX,
+  LAYOUT_STORAGE_KEY,
+  MIN_PICK_PANEL_HEIGHT_PX,
+  NORM_COLUMN_INITIAL_PX,
+  NORM_COLUMN_MAX_PX,
+  NORM_COLUMN_MIN_PX,
+  PERCENT_BASE,
+  SELECTION_COLUMN_INITIAL_PX,
+  SELECTION_COLUMN_MAX_PX,
+  SELECTION_COLUMN_MIN_PX,
+  SELECTION_SPLIT_INITIAL_PCT,
+  SELECTION_SPLIT_MAX_PCT,
+  SELECTION_SPLIT_MIN_PCT,
+  SPLIT_HANDLE_FALLBACK_PX,
+  SPLIT_PERSIST_PRECISION,
+  SPLIT_RESIZE_COARSE_STEP_PCT,
+  SPLIT_RESIZE_STEP_PCT,
+} from './constants.js';
 import { $, GROUP_RU, el, emit } from './dom.js';
 import { refreshGroupProfile } from './plateau-lamps.js';
 import { currentPair, pairHasLocalData, state, targetKey } from './state.js';
@@ -169,17 +191,34 @@ export function buildPicker() {
   initAll('all-windows', () => state.branches.get(state.branchId)?.children || []);
 }
 
-const COLUMN_LAYOUT_KEY = 'moex-proof-layout-v1';
+const COLUMN_LAYOUT_KEY = LAYOUT_STORAGE_KEY;
 const RESIZABLE_COLUMNS = [
-  { key: 'selection', cssVar: '--selection-width', handleId: 'resize-selection', min: 220, max: 560, initial: 296 },
-  { key: 'norm', cssVar: '--norm-width', handleId: 'resize-norm', min: 190, max: 480, initial: 262 },
+  {
+    key: 'selection',
+    cssVar: '--selection-width',
+    handleId: 'resize-selection',
+    min: SELECTION_COLUMN_MIN_PX,
+    max: SELECTION_COLUMN_MAX_PX,
+    initial: SELECTION_COLUMN_INITIAL_PX,
+  },
+  {
+    key: 'norm',
+    cssVar: '--norm-width',
+    handleId: 'resize-norm',
+    min: NORM_COLUMN_MIN_PX,
+    max: NORM_COLUMN_MAX_PX,
+    initial: NORM_COLUMN_INITIAL_PX,
+  },
 ];
-const desiredColumnWidths = { selection: 296, norm: 262 };
-const columnWidths = { selection: 296, norm: 262 };
-const SELECTION_SPLIT_MIN = 15;
-const SELECTION_SPLIT_MAX = 85;
-const SELECTION_SPLIT_INITIAL = 50;
-const MIN_PICK_PANEL_HEIGHT = 96;
+const desiredColumnWidths = {
+  selection: SELECTION_COLUMN_INITIAL_PX,
+  norm: NORM_COLUMN_INITIAL_PX,
+};
+const columnWidths = { selection: SELECTION_COLUMN_INITIAL_PX, norm: NORM_COLUMN_INITIAL_PX };
+const SELECTION_SPLIT_MIN = SELECTION_SPLIT_MIN_PCT;
+const SELECTION_SPLIT_MAX = SELECTION_SPLIT_MAX_PCT;
+const SELECTION_SPLIT_INITIAL = SELECTION_SPLIT_INITIAL_PCT;
+const MIN_PICK_PANEL_HEIGHT = MIN_PICK_PANEL_HEIGHT_PX;
 let desiredSelectionSplit = SELECTION_SPLIT_INITIAL;
 let selectionSplit = SELECTION_SPLIT_INITIAL;
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
@@ -188,10 +227,10 @@ function selectionSplitBounds() {
   const container = $('selection-lists');
   const handle = $('resize-selection-lists');
   if (!container) return { min: SELECTION_SPLIT_MIN, max: SELECTION_SPLIT_MAX };
-  const avail = container.clientHeight - (handle ? handle.offsetHeight : 10);
-  if (avail <= MIN_PICK_PANEL_HEIGHT * 2) return { min: 50, max: 50 };
-  const minPct = Math.max(SELECTION_SPLIT_MIN, (MIN_PICK_PANEL_HEIGHT / avail) * 100);
-  const maxPct = Math.min(SELECTION_SPLIT_MAX, 100 - (MIN_PICK_PANEL_HEIGHT / avail) * 100);
+  const avail = container.clientHeight - (handle ? handle.offsetHeight : SPLIT_HANDLE_FALLBACK_PX);
+  if (avail <= MIN_PICK_PANEL_HEIGHT * 2) return { min: SELECTION_SPLIT_INITIAL, max: SELECTION_SPLIT_INITIAL };
+  const minPct = Math.max(SELECTION_SPLIT_MIN, (MIN_PICK_PANEL_HEIGHT / avail) * PERCENT_BASE);
+  const maxPct = Math.min(SELECTION_SPLIT_MAX, PERCENT_BASE - (MIN_PICK_PANEL_HEIGHT / avail) * PERCENT_BASE);
   return { min: minPct, max: Math.max(minPct, maxPct) };
 }
 
@@ -222,7 +261,10 @@ function applyColumnWidth(name, value, remember = true) {
   const requested = clamp(Math.round(value), col.min, col.max);
   if (remember) desiredColumnWidths[name] = requested;
   const other = columnWidths[col.key === 'selection' ? 'norm' : 'selection'];
-  const maximum = window.innerWidth <= 940 ? col.max : clamp($('layout').clientWidth - 336 - other, col.min, col.max);
+  const maximum =
+    window.innerWidth <= LAYOUT_NARROW_VIEWPORT_PX
+      ? col.max
+      : clamp($('layout').clientWidth - LAYOUT_OTHER_COLUMNS_RESERVE_PX - other, col.min, col.max);
   const width = clamp(requested, col.min, maximum);
   columnWidths[name] = width;
   $('layout').style.setProperty(col.cssVar, `${width}px`);
@@ -245,7 +287,11 @@ function persistColumnWidths() {
   try {
     localStorage.setItem(
       COLUMN_LAYOUT_KEY,
-      JSON.stringify({ ...desiredColumnWidths, selectionSplit: Math.round(desiredSelectionSplit * 10) / 10 }),
+      JSON.stringify({
+        ...desiredColumnWidths,
+        selectionSplit:
+          Math.round(desiredSelectionSplit * SPLIT_PERSIST_PRECISION) / SPLIT_PERSIST_PRECISION,
+      }),
     );
   } catch (_) {}
 }
@@ -304,7 +350,9 @@ export function initColumnResizers() {
     handle.addEventListener('keydown', event => {
       const next =
         event.key === 'ArrowLeft' || event.key === 'ArrowRight'
-          ? columnWidths[col.key] + (event.key === 'ArrowRight' ? 1 : -1) * (event.shiftKey ? 40 : 10)
+          ? columnWidths[col.key] +
+            (event.key === 'ArrowRight' ? 1 : -1) *
+              (event.shiftKey ? COLUMN_RESIZE_COARSE_STEP_PX : COLUMN_RESIZE_STEP_PX)
           : event.key === 'Home'
             ? col.min
             : event.key === 'End'
@@ -335,7 +383,7 @@ export function initColumnResizers() {
       } catch (_) {}
       const move = e => {
         if (e.pointerId !== pointerId) return;
-        const pct = ((startTopHeight + e.clientY - startY) / avail) * 100;
+        const pct = ((startTopHeight + e.clientY - startY) / avail) * PERCENT_BASE;
         applySelectionSplit(pct);
       };
       const finish = e => {
@@ -362,7 +410,9 @@ export function initColumnResizers() {
     rowHandle.addEventListener('keydown', event => {
       const next =
         event.key === 'ArrowUp' || event.key === 'ArrowDown'
-          ? selectionSplit + (event.key === 'ArrowDown' ? 1 : -1) * (event.shiftKey ? 10 : 2)
+          ? selectionSplit +
+            (event.key === 'ArrowDown' ? 1 : -1) *
+              (event.shiftKey ? SPLIT_RESIZE_COARSE_STEP_PCT : SPLIT_RESIZE_STEP_PCT)
           : event.key === 'Home'
             ? SELECTION_SPLIT_MIN
             : event.key === 'End'

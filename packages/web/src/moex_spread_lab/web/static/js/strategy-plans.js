@@ -1,3 +1,8 @@
+import {
+  GRID_STEP_EPSILON,
+  PROGRESS_PERCENT_MAX,
+  PROGRESS_PERCENT_MIN,
+} from './constants.js';
 import { $, finishProgress } from './dom.js';
 import {
   calendarStrategySupported,
@@ -95,7 +100,7 @@ function specAccepts(s, value) {
   if (s.kind === 'int' && !Number.isInteger(value)) return false;
   if (value < s.min_value || value > s.max_value) return false;
   const grid = (value - s.min_value) / s.step;
-  return Math.abs(grid - Math.round(grid)) <= 1e-6;
+  return Math.abs(grid - Math.round(grid)) <= GRID_STEP_EPSILON;
 }
 
 function specsAcceptPoint(strategyId, params, options) {
@@ -157,7 +162,10 @@ export function tuneButton(busy = state.tuning, pctVal = null) {
     $('tune-label').textContent = 'Подобрать стратегию и параметры';
     return;
   }
-  const p = pctVal == null ? null : Math.max(0, Math.min(100, Math.round(pctVal)));
+  const p =
+    pctVal == null
+      ? null
+      : Math.max(PROGRESS_PERCENT_MIN, Math.min(PROGRESS_PERCENT_MAX, Math.round(pctVal)));
   btn.style.setProperty('--tune-pct', (p ?? 0) + '%');
   $('tune-label').textContent = p == null ? 'Идёт подбор…' : `Подбор · ${p}%`;
 }

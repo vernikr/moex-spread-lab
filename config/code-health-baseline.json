@@ -73,7 +73,8 @@
       "universe",
       "catalog",
       "cli_parsers",
-      "registry"
+      "registry",
+      "constants"
     ],
     "declarative_suffixes": [
       ".html",

@@ -1,3 +1,11 @@
+import {
+  CHART_PANE_ORDINAL_WITHOUT_FUNDING,
+  CHART_PANE_ORDINAL_WITH_FUNDING,
+  TIP_CURSOR_OFFSET_X_PX,
+  TIP_CURSOR_OFFSET_Y_PX,
+  TIP_EDGE_MARGIN_PX,
+  TIP_EDGE_MARGIN_Y_PX,
+} from './constants.js';
 /** Lightweight-charts orchestration: panes, chart creation, series wiring and crosshair binding. */
 
 import { $, cls, COLORS, chartTime, displayTime, escapeHtml, fmt, humanCost, rub, signed } from './dom.js';
@@ -120,7 +128,9 @@ export function buildCharts() {
   const fundingPane = showFunding
     ? makePane(root, 'h-fund', '6 · ФАНДИНГ: начислено (+) / списано (−)', `по удерживаемой позиции · нетто ${rub(totalFunding, 2)}`, [['фондирование', COLORS.fund]])
     : null;
-  const cumNo = showFunding ? 7 : 6;
+  // Pane numbering is positional: the cumulative pane keeps the same ordinal whether or not
+  // the funding pane is present, so the reader's mental map survives a toggle.
+  const cumNo = showFunding ? CHART_PANE_ORDINAL_WITH_FUNDING : CHART_PANE_ORDINAL_WITHOUT_FUNDING;
   const cumPane = makePane(
     root,
     'h-cum',
@@ -282,11 +292,15 @@ function bindCrosshairTooltips({ root, tipDiv, chartMeta, L, seriesByTime, event
         }
       })();
       const anchorX = paneEl.offsetLeft + leftScaleW + pt.x;
-      let left = anchorX + 16;
-      let top = paneEl.offsetTop + pt.y + 8;
-      if (left + tipDiv.offsetWidth > wb.width - 8) left = Math.max(8, anchorX - tipDiv.offsetWidth - 16);
-      const minTop = root.scrollTop + 4;
-      const maxTop = Math.max(minTop, root.scrollTop + wb.height - tipDiv.offsetHeight - 4);
+      let left = anchorX + TIP_CURSOR_OFFSET_X_PX;
+      let top = paneEl.offsetTop + pt.y + TIP_CURSOR_OFFSET_Y_PX;
+      if (left + tipDiv.offsetWidth > wb.width - TIP_EDGE_MARGIN_PX)
+        left = Math.max(TIP_EDGE_MARGIN_PX, anchorX - tipDiv.offsetWidth - TIP_CURSOR_OFFSET_X_PX);
+      const minTop = root.scrollTop + TIP_EDGE_MARGIN_Y_PX;
+      const maxTop = Math.max(
+        minTop,
+        root.scrollTop + wb.height - tipDiv.offsetHeight - TIP_EDGE_MARGIN_Y_PX,
+      );
       top = Math.min(Math.max(minTop, top), maxTop);
       tipDiv.style.left = left + 'px';
       tipDiv.style.top = top + 'px';

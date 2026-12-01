@@ -1,3 +1,39 @@
+import {
+  AXIS_FONT_SIZE_PX,
+  CHART_BORDER_COLOR,
+  CHART_CROSSHAIR_HORZ_COLOR,
+  CHART_CROSSHAIR_LABEL_BG,
+  CHART_CROSSHAIR_VERT_COLOR,
+  CHART_DRAWDOWN_ZERO_PRICE,
+  CHART_FONT_COLOR,
+  CHART_FUNDING_ZERO_PRICE,
+  CHART_GRID_COLOR,
+  CHART_LAST_TRADE_COLOR,
+  CHART_LINE_STYLE_DASHED,
+  CHART_LINE_STYLE_SOLID,
+  CHART_LINE_WIDTH_MAIN,
+  CHART_LINE_WIDTH_REFERENCE,
+  CHART_MARKER_SIZE_DEFAULT,
+  CHART_MARKER_SIZE_SELECTED,
+  CHART_MIN_MOVE_ONE,
+  CHART_PRECISION_ZERO,
+  CHART_PRICE_FORMAT_CUSTOM,
+  CHART_PRICE_FORMAT_PERCENT,
+  CHART_PRICE_FORMAT_PRICE,
+  CHART_PRICE_FORMAT_VOLUME,
+  CHART_TICK_MARK_MONTH,
+  CHART_TICK_MARK_YEAR,
+  CHART_TIME_SCALE_RIGHT_OFFSET,
+  CHART_TRADE_FLAT_COLOR,
+  CHART_TRADE_LONG_DIRECTION,
+  CHART_TRADE_LOSS_COLOR,
+  CHART_TRADE_SHORT_DIRECTION,
+  CHART_TRADE_WIN_COLOR,
+  CHART_VOLUME_BASE_LEVEL,
+  CHART_ZERO_LINE_COLOR,
+  LEGEND_MIN_SERIES_FOR_TOGGLE,
+} from './constants.js';
+
 /** Lightweight-charts panes and series: collapsible panes, validation markers, per-pane data, price formats and trade markers. */
 
 import { COLORS, axisDateParts, axisDateText, chartTime, el, fmt, px, rub } from './dom.js';
@@ -7,26 +43,45 @@ import { isIntraday, legQuoteIsRuble, state } from './state.js';
 /** Base chart options; leg panes hide the time axis, the cumulative pane adds a left scale. */
 export function chartOpts() {
   return {
-    layout: { background: { color: 'transparent' }, textColor: '#8ea3b6', fontSize: 10, attributionLogo: false },
-    grid: { vertLines: { color: '#1b2a3a' }, horzLines: { color: '#1b2a3a' } },
+    layout: {
+      background: { color: 'transparent' },
+      textColor: CHART_FONT_COLOR,
+      fontSize: AXIS_FONT_SIZE_PX,
+      attributionLogo: false,
+    },
+    grid: { vertLines: { color: CHART_GRID_COLOR }, horzLines: { color: CHART_GRID_COLOR } },
     crosshair: {
-      vertLine: { color: '#cfe3f2b3', width: 1, style: 2, labelBackgroundColor: '#2a4a63' },
-      horzLine: { color: '#9bbbd499', width: 1, style: 2, labelBackgroundColor: '#2a4a63' },
+      vertLine: {
+        color: CHART_CROSSHAIR_VERT_COLOR,
+        width: CHART_LINE_WIDTH_REFERENCE,
+        style: CHART_LINE_STYLE_DASHED,
+        labelBackgroundColor: CHART_CROSSHAIR_LABEL_BG,
+      },
+      horzLine: {
+        color: CHART_CROSSHAIR_HORZ_COLOR,
+        width: CHART_LINE_WIDTH_REFERENCE,
+        style: CHART_LINE_STYLE_DASHED,
+        labelBackgroundColor: CHART_CROSSHAIR_LABEL_BG,
+      },
     },
     handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
     handleScale: { mouseWheel: false },
     timeScale: {
-      borderColor: '#293b4e',
-      rightOffset: 3,
+      borderColor: CHART_BORDER_COLOR,
+      rightOffset: CHART_TIME_SCALE_RIGHT_OFFSET,
       timeVisible: false,
       secondsVisible: false,
       tickMarkFormatter: (time, type) => {
         const p = axisDateParts(time);
         if (!p) return null;
-        return type === 0 ? p.year : type === 1 ? p.month + '.' + p.year : p.day + '.' + p.month;
+        return type === CHART_TICK_MARK_YEAR
+          ? p.year
+          : type === CHART_TICK_MARK_MONTH
+            ? p.month + '.' + p.year
+            : p.day + '.' + p.month;
       },
     },
-    rightPriceScale: { borderColor: '#293b4e' },
+    rightPriceScale: { borderColor: CHART_BORDER_COLOR },
     autoSize: true,
     localization: { locale: 'ru-RU', timeFormatter: time => axisDateText(time) ?? String(time) },
   };
@@ -45,16 +100,19 @@ export function paneOptions(opts) {
     o.timeScale.visible = false;
     return o;
   };
-  const cumFrom = () => ({ ...cloneOpts(opts), leftPriceScale: { visible: true, borderColor: '#293b4e' } });
+  const cumFrom = () => ({
+    ...cloneOpts(opts),
+    leftPriceScale: { visible: true, borderColor: CHART_BORDER_COLOR },
+  });
   return { legFrom, cumFrom };
 }
 
 export function buildMarkers() {
   const m = [];
   for (const t of state.payload.trades) {
-    const dir = t.side === 'long_spread' ? 1 : -1;
+    const dir = t.side === 'long_spread' ? CHART_TRADE_LONG_DIRECTION : CHART_TRADE_SHORT_DIRECTION;
     const sel = t.number === state.selectedTrade;
-    const size = sel ? 2 : 1;
+    const size = sel ? CHART_MARKER_SIZE_SELECTED : CHART_MARKER_SIZE_DEFAULT;
     m.push({
       time: chartTime(t.entry.date),
       position: dir > 0 ? 'belowBar' : 'aboveBar',
@@ -92,11 +150,11 @@ export function buildSeries({
   showLast,
   calendarProxy,
 }) {
-  const lineSeries = (chart, color, width = 2, dashed = false, priceFormat = null) =>
+  const lineSeries = (chart, color, width = CHART_LINE_WIDTH_MAIN, dashed = false, priceFormat = null) =>
     chart.addSeries(LWC.LineSeries, {
       color,
       lineWidth: width,
-      lineStyle: dashed ? 2 : 0,
+      lineStyle: dashed ? CHART_LINE_STYLE_DASHED : CHART_LINE_STYLE_SOLID,
       priceLineVisible: false,
       lastValueVisible: false,
       crosshairMarkerVisible: true,
@@ -104,15 +162,19 @@ export function buildSeries({
     });
   const axisRub = v => (Number.isFinite(v) ? Math.round(v) + ' ₽' : '—');
   const legPriceFormat = legQuoteIsRuble()
-    ? { type: 'custom', formatter: axisRub, minMove: 1 }
-    : { type: 'price', precision: 0, minMove: 1 };
-  const nearSeries = lineSeries(cNear, COLORS.near, 2, false, legPriceFormat);
-  const farSeries = lineSeries(cFar, COLORS.far, 2, false, legPriceFormat);
+    ? { type: CHART_PRICE_FORMAT_CUSTOM, formatter: axisRub, minMove: CHART_MIN_MOVE_ONE }
+    : { type: CHART_PRICE_FORMAT_PRICE, precision: CHART_PRECISION_ZERO, minMove: CHART_MIN_MOVE_ONE };
+  const nearSeries = lineSeries(cNear, COLORS.near, CHART_LINE_WIDTH_MAIN, false, legPriceFormat);
+  const farSeries = lineSeries(cFar, COLORS.far, CHART_LINE_WIDTH_MAIN, false, legPriceFormat);
   nearSeries.setData(S.map(r => ({ time: chartTime(r.date), value: r.near })));
   farSeries.setData(S.map(r => ({ time: chartTime(r.date), value: r.far })));
 
-  const rawSpreadFormat = { type: 'percent', precision: 0, minMove: 1 };
-  const rawSpreadSeries = lineSeries(cSpreadRaw, COLORS.spread, 2, false, rawSpreadFormat);
+  const rawSpreadFormat = {
+    type: CHART_PRICE_FORMAT_PERCENT,
+    precision: CHART_PRECISION_ZERO,
+    minMove: CHART_MIN_MOVE_ONE,
+  };
+  const rawSpreadSeries = lineSeries(cSpreadRaw, COLORS.spread, CHART_LINE_WIDTH_MAIN, false, rawSpreadFormat);
   const sRaw = spreadDisplayValues(S, 'raw');
   rawSpreadSeries.setData(S.map((r, i) => (sRaw[i] != null ? { time: chartTime(r.date), value: sRaw[i] } : { time: chartTime(r.date) })));
   rawSpreadPane._signalLevels = {};
@@ -121,29 +183,37 @@ export function buildSeries({
     ['sell', 'sell_level_rel', '#f0a36d'],
   ]) {
     if (S.some(r => r[key] != null)) {
-      const line = lineSeries(cSpreadRaw, color, 1, false, rawSpreadFormat);
+      const line = lineSeries(cSpreadRaw, color, CHART_LINE_WIDTH_REFERENCE, false, rawSpreadFormat);
       line.setData(S.map(r => (r[key] != null ? { time: chartTime(r.date), value: r[key] } : { time: chartTime(r.date) })));
       rawSpreadPane._signalLevels[name] = line;
     }
   }
   rawSpreadPane.dataset.signalLines = String(Object.keys(rawSpreadPane._signalLevels).length);
   if (hasLast) {
-    const rawLt = lineSeries(cSpreadRaw, '#88a1b5', 1, true, rawSpreadFormat);
+    const rawLt = lineSeries(cSpreadRaw, CHART_LAST_TRADE_COLOR, CHART_LINE_WIDTH_REFERENCE, true, rawSpreadFormat);
     rawLt.setData(S.map(r => (r.spread_last_trade_rel != null ? { time: chartTime(r.date), value: r.spread_last_trade_rel } : { time: chartTime(r.date) })));
   }
 
-  const spreadDisplayFormat = { type: 'price', precision: 0, minMove: 1 };
-  const spreadSeries = lineSeries(cSpread, COLORS.spread, 2, false, spreadDisplayFormat);
+  const spreadDisplayFormat = {
+    type: CHART_PRICE_FORMAT_PRICE,
+    precision: CHART_PRECISION_ZERO,
+    minMove: CHART_MIN_MOVE_ONE,
+  };
+  const spreadSeries = lineSeries(cSpread, COLORS.spread, CHART_LINE_WIDTH_MAIN, false, spreadDisplayFormat);
   const sDisp = spreadDisplayValues(S);
   spreadSeries.setData(S.map((r, i) => (sDisp[i] != null ? { time: chartTime(r.date), value: sDisp[i] } : { time: chartTime(r.date) })));
   if (showLast) {
-    const lt = lineSeries(cSpread, '#88a1b5', 1, true, spreadDisplayFormat);
+    const lt = lineSeries(cSpread, CHART_LAST_TRADE_COLOR, CHART_LINE_WIDTH_REFERENCE, true, spreadDisplayFormat);
     lt.setData(S.map(r => (r.spread_last_trade_rel != null ? { time: chartTime(r.date), value: r.spread_last_trade_rel } : { time: chartTime(r.date) })));
   }
 
   const volumeOf = r => (state.universe === 'pair_screen' || calendarProxy ? Math.min(r.near_volume ?? 0, r.far_volume ?? 0) : r.spread_volume) ?? 0;
   const volSeries = cVol.addSeries(LWC.HistogramSeries, {
-    priceFormat: { type: 'volume', precision: 0, minMove: 1 },
+    priceFormat: {
+      type: CHART_PRICE_FORMAT_VOLUME,
+      precision: CHART_PRECISION_ZERO,
+      minMove: CHART_MIN_MOVE_ONE,
+    },
     priceLineVisible: false,
     lastValueVisible: false,
   });
@@ -151,12 +221,19 @@ export function buildSeries({
     S.map(r => ({
       time: chartTime(r.date),
       value: volumeOf(r),
-      color: (L[r.date]?.mark_pnl_rub ?? 0) >= 0 ? '#2f8f6a' : '#a24d47',
+      color: (L[r.date]?.mark_pnl_rub ?? 0) >= 0 ? CHART_TRADE_WIN_COLOR : CHART_TRADE_LOSS_COLOR,
     })),
   );
   const rule = state.payload.window.min_daily_volume_rule;
   if (rule != null && !isIntraday(state.payload.selection?.timeframe)) {
-    volSeries.createPriceLine({ price: rule, color: COLORS.loss, lineStyle: 2, lineWidth: 1, axisLabelVisible: true, title: 'правило' });
+    volSeries.createPriceLine({
+      price: rule,
+      color: COLORS.loss,
+      lineStyle: CHART_LINE_STYLE_DASHED,
+      lineWidth: CHART_LINE_WIDTH_REFERENCE,
+      axisLabelVisible: true,
+      title: 'правило',
+    });
   }
 
   let fundSeries = null;
@@ -164,24 +241,46 @@ export function buildSeries({
     fundSeries = cFund.addSeries(LWC.HistogramSeries, {
       priceLineVisible: false,
       lastValueVisible: false,
-      base: 0,
-      priceFormat: { type: 'custom', formatter: axisRub, minMove: 1 },
+      base: CHART_VOLUME_BASE_LEVEL,
+      priceFormat: {
+      type: CHART_PRICE_FORMAT_CUSTOM,
+      formatter: axisRub,
+      minMove: CHART_MIN_MOVE_ONE,
+    },
     });
     fundSeries.setData(
-      S.map(r => (r.funding_rub != null ? { time: chartTime(r.date), value: r.funding_rub, color: r.funding_rub >= 0 ? '#5b8f6a' : '#a24d47' } : { time: chartTime(r.date) })),
+      S.map(r => (r.funding_rub != null ? { time: chartTime(r.date), value: r.funding_rub, color: r.funding_rub >= 0 ? CHART_TRADE_WIN_COLOR : CHART_TRADE_LOSS_COLOR } : { time: chartTime(r.date) })),
     );
-    fundSeries.createPriceLine({ price: 0, color: '#3b5367', lineStyle: 0, lineWidth: 1, axisLabelVisible: false, title: '' });
+    fundSeries.createPriceLine({
+      price: CHART_FUNDING_ZERO_PRICE,
+      color: CHART_ZERO_LINE_COLOR,
+      lineStyle: CHART_LINE_STYLE_SOLID,
+      lineWidth: CHART_LINE_WIDTH_REFERENCE,
+      axisLabelVisible: false,
+      title: '',
+    });
   }
 
   const cumSeries = cCum.addSeries(LWC.LineSeries, {
     color: COLORS.spread,
-    lineWidth: 2,
+    lineWidth: CHART_LINE_WIDTH_MAIN,
     priceLineVisible: false,
     lastValueVisible: false,
-    priceFormat: { type: 'custom', formatter: axisRub, minMove: 1 },
+    priceFormat: {
+      type: CHART_PRICE_FORMAT_CUSTOM,
+      formatter: axisRub,
+      minMove: CHART_MIN_MOVE_ONE,
+    },
   });
   cumSeries.setData(state.payload.ledger.map(r => ({ time: chartTime(r.date), value: r.cumulative_net_rub })));
-  cumSeries.createPriceLine({ price: 0, color: '#3b5367', lineStyle: 0, lineWidth: 1, axisLabelVisible: false, title: '' });
+  cumSeries.createPriceLine({
+    price: CHART_DRAWDOWN_ZERO_PRICE,
+    color: CHART_ZERO_LINE_COLOR,
+    lineStyle: CHART_LINE_STYLE_SOLID,
+    lineWidth: CHART_LINE_WIDTH_REFERENCE,
+    axisLabelVisible: false,
+    title: '',
+  });
 
   let peak = -Infinity;
   state.drawdownByDate = {};
@@ -193,13 +292,17 @@ export function buildSeries({
   });
   const ddSeries = cCum.addSeries(LWC.LineSeries, {
     color: COLORS.warn,
-    lineWidth: 1,
-    lineStyle: 2,
+    lineWidth: CHART_LINE_WIDTH_REFERENCE,
+    lineStyle: CHART_LINE_STYLE_DASHED,
     priceLineVisible: false,
     lastValueVisible: false,
     crosshairMarkerVisible: false,
     priceScaleId: 'left',
-    priceFormat: { type: 'custom', formatter: axisRub, minMove: 1 },
+    priceFormat: {
+      type: CHART_PRICE_FORMAT_CUSTOM,
+      formatter: axisRub,
+      minMove: CHART_MIN_MOVE_ONE,
+    },
   });
   ddSeries.setData(ddPoints);
 
@@ -259,7 +362,7 @@ export function makePane(parent, heightClass, title, tagline, legend, collapsibl
     if (tagline) left.append(el('span', 'tagline', '  ' + tagline));
   }
   head.append(left);
-  if (legend?.length > 1) {
+  if (legend?.length > LEGEND_MIN_SERIES_FOR_TOGGLE) {
     const lg = el('span', 'legend');
     for (const [label, color] of legend) {
       const s = el('span');
@@ -298,5 +401,5 @@ export function markValidationStart(chart, pane, day) {
 function markerColor(t, sel) {
   if (sel) return '#ffffff';
   if (t.open_at_end) return COLORS.warn;
-  return t.net_rub > 0 ? COLORS.win : t.net_rub < 0 ? COLORS.loss : '#d7e6f3';
+  return t.net_rub > 0 ? COLORS.win : t.net_rub < 0 ? COLORS.loss : CHART_TRADE_FLAT_COLOR;
 }

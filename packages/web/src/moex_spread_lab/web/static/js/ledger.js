@@ -1,3 +1,11 @@
+import {
+  CSV_MIME_TYPE,
+  FX_POINT_VALUE_DRIFT_ALERT_RUB,
+  LEDGER_BASE_COLUMNS,
+  LEDGER_RECONCILIATION_TOLERANCE_RUB,
+  LEDGER_TOTALS_PREFIX_COLUMNS,
+  OBJECT_URL_REVOKE_MS,
+} from './constants.js';
 import { ledgerIndex, refreshSelection } from './charts.js';
 import { $, FILL_RU, GROUP_RU, cls, displayTime, el, escapeHtml, fmt, humanCost, humanReason, pct, pp, px, rub, signed, status } from './dom.js';
 import { isIntraday, proofLabel, rowPeriod, state, strategyLabel, timeframeLabel } from './state.js';
@@ -90,7 +98,9 @@ function toggleCard(tr, ev) {
   }
   const card = el('tr', 'card');
   const cell = el('td');
-  cell.colSpan = 10 + (state.universe === 'calendar_native' && state.payload.window?.has_native_spread_volume !== false ? 1 : 0);
+  cell.colSpan =
+    LEDGER_BASE_COLUMNS +
+    (state.universe === 'calendar_native' && state.payload.window?.has_native_spread_volume !== false ? 1 : 0);
   card.append(cell);
   const wrap = el('div', 'cardgrid');
   for (const { t, side } of ev) wrap.append(fillCard(t, side));
@@ -113,7 +123,7 @@ export function renderEvidence() {
   provEl.textContent = provKeys.length ? `происхождение: ${provKeys.length} хэшей входных данных` : 'происхождение: не записано';
   provEl.title = provKeys.map(k => `${k}: ${String(prov[k])}`).join('\n');
   const recon = p.summary.ledger_reconciliation_rub;
-  const reconOk = Math.abs(recon) < 0.5;
+  const reconOk = Math.abs(recon) < LEDGER_RECONCILIATION_TOLERANCE_RUB;
   $('ev-recon').replaceChildren(el('span', reconOk ? 'pos' : 'warn', reconOk ? `✓ сверяется (${fmt(recon, 2)} ₽)` : `⚠ расхождение ${fmt(recon, 2)} ₽`));
 }
 
@@ -181,7 +191,7 @@ export function renderTable() {
   const s = state.payload.summary;
   const tot = el('tr', 'totals');
   td(tot, 'Итого · вся история');
-  for (let i = 0; i < 5 + extra; i++) td(tot, '');
+  for (let i = 0; i < LEDGER_TOTALS_PREFIX_COLUMNS + extra; i++) td(tot, '');
   td(tot, rub(s.gross_rub, 2), true, cls(s.gross_rub));
   const totalFunding = state.payload.ledger.reduce((sum, row) => sum + (row.funding_rub ?? 0), 0);
   td(tot, signed(totalFunding), true, cls(totalFunding));
@@ -189,10 +199,13 @@ export function renderTable() {
   td(tot, rub(s.net_rub, 2), true, cls(s.net_rub));
   tbody.append(tot);
 
-  const recon = el('tr', 'recon ' + (Math.abs(s.ledger_reconciliation_rub) < 0.5 ? 'ok' : 'warn'));
+  const recon = el(
+    'tr',
+    'recon ' + (Math.abs(s.ledger_reconciliation_rub) < LEDGER_RECONCILIATION_TOLERANCE_RUB ? 'ok' : 'warn'),
+  );
   td(recon, 'Сверка');
   const rctd = el('td', '');
-  rctd.colSpan = 9 + extra;
+  rctd.colSpan = LEDGER_BASE_COLUMNS - 1 + extra;
   rctd.innerHTML = `нетто − кумулятив = <b>${rub(s.ledger_reconciliation_rub, 2)}</b>${s.fx_point_value_drift_rub != null ? ` &nbsp;·&nbsp; дрейф стоимости пункта FX ${rub(s.fx_point_value_drift_rub, 2)}` : ''} &nbsp;·&nbsp; издержки по сторонам: биржа + проскальзывание; брокер 0`;
   recon.append(rctd);
   tbody.append(recon);
@@ -200,7 +213,7 @@ export function renderTable() {
   if (s.open_positions) {
     const nt = el('tr', 'note');
     const ntd = el('td', '');
-    ntd.colSpan = 10 + extra;
+    ntd.colSpan = LEDGER_BASE_COLUMNS + extra;
     ntd.textContent = 'Есть принудительная отметка в конце данных — это не исполняемая сделка и не реализованный результат.';
     nt.append(ntd);
     tbody.append(nt);
@@ -260,12 +273,12 @@ export function downloadCsv() {
       ].map(csvCell).join(','),
     );
   }
-  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const blob = new Blob([lines.join('\n')], { type: CSV_MIME_TYPE });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `proof-${state.universe}-${proofLabel().replaceAll('/', '-')}-${state.payload.run_id}.csv`;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  setTimeout(() => URL.revokeObjectURL(a.href), OBJECT_URL_REVOKE_MS);
 }
 
 export function copyRunId() {
@@ -353,9 +366,12 @@ export function renderSummary() {
     t.append(tile('Округление сделок', rub(s.displayed_trade_net_rounding_delta_rub, 2), '', 'сумма показанных сделок − нетто без промежуточного округления'));
   }
   if (s.max_excess_drawdown_rub != null) t.append(tile('Макс. изб. просадка', `−${fmt(s.max_excess_drawdown_rub, 2)} ₽`, 'warn'));
-  const reconOk = Math.abs(s.ledger_reconciliation_rub) < 0.5;
+  const reconOk = Math.abs(s.ledger_reconciliation_rub) < LEDGER_RECONCILIATION_TOLERANCE_RUB;
   t.append(tile('Сверка журнала', rub(s.ledger_reconciliation_rub, 2), reconOk ? 'pos' : 'warn', 'нетто − кумулятив'));
-  if (s.fx_point_value_drift_rub != null && Math.abs(s.fx_point_value_drift_rub) >= 0.005) {
+  if (
+    s.fx_point_value_drift_rub != null &&
+    Math.abs(s.fx_point_value_drift_rub) >= FX_POINT_VALUE_DRIFT_ALERT_RUB
+  ) {
     t.append(tile('Дрейф стоимости пункта', rub(s.fx_point_value_drift_rub, 2), 'warn'));
   }
 }

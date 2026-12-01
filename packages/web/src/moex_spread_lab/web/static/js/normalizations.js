@@ -1,3 +1,22 @@
+import {
+  EMA_HALF_LIFE_SHORT,
+  GARCH_ALPHA,
+  GARCH_BETA,
+  GARCH_OMEGA_FLOOR,
+  KALMAN_OBSERVATION_VARIANCE,
+  KALMAN_PROCESS_VARIANCE,
+  MAD_TO_SIGMA,
+  NORM_WINDOW_LONG,
+  NORM_WINDOW_SHORT,
+  OLS_MIN_POINTS,
+  OU_DEGENERATE_PHI_EPSILON,
+  OU_MAX_PHI,
+  OU_MIN_OBSERVATIONS,
+  OU_MIN_PAIRS,
+  STOCH_NEUTRAL_MIDPOINT,
+  STOCH_RANGE_MAX,
+  STOCH_RANGE_MIN,
+} from './constants.js';
 import { $ } from './dom.js';
 
 export const NORM_HINTS = {
@@ -64,7 +83,7 @@ function _computeSpreadValues(S, mode) {
   const median = a => {
     if (!a.length) return 0;
     const b = [...a].sort((x, y) => x - y);
-    const m = b.length >> 1;
+    const m = Math.floor(b.length / 2);
     return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2;
   };
   const mad = a => {
@@ -106,7 +125,7 @@ function _computeSpreadValues(S, mode) {
   };
   const winStats = (W, i) => raw.slice(Math.max(0, i - W + 1), i + 1).filter(v => v != null);
   let ema = null;
-  if (mode === 'ema10' || mode === 'ewma10') ema = emaState(raw, 10);
+  if (mode === 'ema10' || mode === 'ewma10') ema = emaState(raw, EMA_HALF_LIFE_SHORT);
   if (mode === 'garch') {
     let sig2 = null;
     let last = null;
@@ -135,13 +154,13 @@ function _computeSpreadValues(S, mode) {
       }
       const prev = sig2;
       z[t] = prev > 0 ? d / Math.sqrt(prev * lag) : 0;
-      sig2 = 1e-10 + 0.1 * stepVar + 0.85 * prev;
+      sig2 = GARCH_OMEGA_FLOOR + GARCH_ALPHA * stepVar + GARCH_BETA * prev;
     }
     return z;
   }
   if (mode === 'kalman') {
     let lvl = null, P = 1;
-    const Q = 1e-4, R = 1e-2;
+    const Q = KALMAN_PROCESS_VARIANCE, R = KALMAN_OBSERVATION_VARIANCE;
     const zs = new Array(n).fill(null);
     for (let i = 0; i < n; i++) {
       const v = raw[i];
@@ -169,7 +188,7 @@ function _computeSpreadValues(S, mode) {
       continue;
     }
     if (mode === 'rm20' || mode === 'rm60') {
-      out[t] = cur - mean(winStats(mode === 'rm20' ? 20 : 60, t));
+      out[t] = cur - mean(winStats(mode === 'rm20' ? NORM_WINDOW_SHORT : NORM_WINDOW_LONG, t));
       continue;
     }
     if (mode === 'ema10') {
@@ -178,20 +197,20 @@ function _computeSpreadValues(S, mode) {
       continue;
     }
     if (mode === 'ols20' || mode === 'ols60') {
-      const W = mode === 'ols20' ? 20 : 60;
+      const W = mode === 'ols20' ? NORM_WINDOW_SHORT : NORM_WINDOW_LONG;
       const from = Math.max(0, t - W + 1);
       const pts = [];
       for (let i = from; i <= t; i++) if (raw[i] != null) pts.push([i - from, raw[i]]);
       const k = pts.length;
-      if (k < 3) { out[t] = cur - mean(pts.map(q => q[1])); continue; }
+      if (k < OLS_MIN_POINTS) { out[t] = cur - mean(pts.map(q => q[1])); continue; }
       const f = olsFit(pts);
       out[t] = cur - (f.a + f.b * (t - from));
       continue;
     }
     if (mode === 'ou60') {
-      const from = Math.max(0, t - 59);
+      const from = Math.max(0, t - (NORM_WINDOW_LONG - 1));
       const pts = raw.slice(from, t + 1).filter(v => v != null);
-      if (pts.length < 10) { out[t] = null; continue; }
+      if (pts.length < OU_MIN_OBSERVATIONS) { out[t] = null; continue; }
       const m = mean(pts);
       // Only genuinely adjacent bars form AR(1) pairs: joining `raw[i - 1]` to `raw[i + g]`
       // across a gap would pool `phi^(g+1)` transitions with 1-step ones and bias `phi`
@@ -202,13 +221,13 @@ function _computeSpreadValues(S, mode) {
         sx += raw[i - 1]; sy += raw[i]; sxy += raw[i - 1] * raw[i]; sxx += raw[i - 1] * raw[i - 1];
         cnt++;
       }
-      if (cnt < 9) { out[t] = cur - m; continue; }
+      if (cnt < OU_MIN_PAIRS) { out[t] = cur - m; continue; }
       const vx = cnt * sxx - sx * sx;
       const phi = vx !== 0 ? (cnt * sxy - sx * sy) / vx : 0;
       const a = (sy - phi * sx) / cnt;
       // A negative `phi` is a valid mean-reverting fit (overshooting return to equilibrium);
       // only a non-stationary or degenerate `phi -> 1` falls back to the window mean.
-      if (!isFinite(phi) || Math.abs(phi) >= 0.999 || Math.abs(1 - phi) < 1e-6) {
+      if (!isFinite(phi) || Math.abs(phi) >= OU_MAX_PHI || Math.abs(1 - phi) < OU_DEGENERATE_PHI_EPSILON) {
         out[t] = cur - m;
         continue;
       }
@@ -216,7 +235,7 @@ function _computeSpreadValues(S, mode) {
       continue;
     }
     if (mode === 'rz20') {
-      const a = winStats(20, t);
+      const a = winStats(NORM_WINDOW_SHORT, t);
       const m = mean(a), sd = std(a);
       out[t] = sd > 0 ? (cur - m) / sd : 0;
       continue;
@@ -227,16 +246,16 @@ function _computeSpreadValues(S, mode) {
       continue;
     }
     if (mode === 'mad20') {
-      const a = winStats(20, t);
-      const med = median(a), sd = 1.4826 * mad(a);
+      const a = winStats(NORM_WINDOW_SHORT, t);
+      const med = median(a), sd = MAD_TO_SIGMA * mad(a);
       out[t] = sd > 0 ? (cur - med) / sd : 0;
       continue;
     }
     if (mode === 'stoch20') {
-      const a = winStats(20, t);
-      if (a.length < 2) { out[t] = 50; continue; }
+      const a = winStats(NORM_WINDOW_SHORT, t);
+      if (a.length < 2) { out[t] = STOCH_NEUTRAL_MIDPOINT; continue; }
       const hi = Math.max(...a), lo = Math.min(...a);
-      out[t] = hi > lo ? (100 * (cur - lo)) / (hi - lo) : 50;
+      out[t] = hi > lo ? ((STOCH_RANGE_MAX - STOCH_RANGE_MIN) * (cur - lo)) / (hi - lo) + STOCH_RANGE_MIN : STOCH_NEUTRAL_MIDPOINT;
       continue;
     }
     out[t] = cur;

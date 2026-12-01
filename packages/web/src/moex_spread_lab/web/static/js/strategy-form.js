@@ -1,3 +1,10 @@
+import {
+  GROUP_BLUR_DELAY_MS,
+  GROUP_EDIT_DELAY_MS,
+  MONEY_DECIMALS,
+  PERCENT_BASE,
+  STRATEGY_SWITCH_DELAY_MS,
+} from './constants.js';
 import { $, bindBackdropClose, el, emit, fmt } from './dom.js';
 import { bindLamp, hidePlateauTip, paintPlateaus, refreshGroupProfile, stopProfile } from './plateau-lamps.js';
 import {
@@ -121,7 +128,7 @@ function syncPairHint() {
   const p = pairAvailability(currentPair());
   const reasonKey = pairCatalogSlot($('strategy').value);
   $('pair-hint').textContent = p
-    ? `${CATSTATUS_RU[p.status] || pairUnavailable(p, reasonKey)} · маржа ≈ ${p.max_pair_margin_rub != null ? fmt((p.max_pair_margin_rub / state.preferences.initial_capital_rub) * 100, 2) + '% капитала' : '—'}${p.expiry ? ' · экспирация дальней ноги ' + p.expiry : ''}`
+    ? `${CATSTATUS_RU[p.status] || pairUnavailable(p, reasonKey)} · маржа ≈ ${p.max_pair_margin_rub != null ? fmt((p.max_pair_margin_rub / state.preferences.initial_capital_rub) * PERCENT_BASE, MONEY_DECIMALS) + '% капитала' : '—'}${p.expiry ? ' · экспирация дальней ноги ' + p.expiry : ''}`
     : '';
 }
 
@@ -215,7 +222,7 @@ export function renderSharedEditor(req) {
     ...specs.map(spec =>
       createParameterField(spec, 'group-' + spec.name, req.parameters, input => {
         bindLamp(input);
-        input.addEventListener('input', () => sharedEdited(220));
+        input.addEventListener('input', () => sharedEdited(GROUP_EDIT_DELAY_MS));
         input.addEventListener('keydown', e => {
           if (e.key === 'Enter') {
             e.preventDefault();
@@ -298,7 +305,7 @@ function bindFocusInput(input) {
     }
   });
   input.addEventListener('blur', () => {
-    if (dirtyInputs.delete(input)) emit('moex:schedule', 140);
+    if (dirtyInputs.delete(input)) emit('moex:schedule', GROUP_BLUR_DELAY_MS);
   });
 }
 
@@ -327,7 +334,7 @@ export function bindStrategyGlobalListeners() {
     syncFn();
     restoreForm();
     clearGroup();
-    emit('moex:schedule', 100);
+    emit('moex:schedule', STRATEGY_SWITCH_DELAY_MS);
   };
   $('strategy').addEventListener('change', onSoloChange(fillStrategy));
   $('cstrategy').addEventListener('change', onSoloChange(syncCalendarParams));

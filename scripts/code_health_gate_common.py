@@ -21,7 +21,10 @@ FILE_BUDGETS: dict[str, dict[str, int]] = {
     # C99 kernel: one translation unit, LOC only.
     "kernel": {"soft_loc": 900, "hard_loc": 1350},
 }
-DECLARATIVE_STEMS = ("contracts", "universe", "catalog", "cli_parsers", "registry")
+# Registries of declared values are read, not reasoned through, so they keep the
+# declarative budget. `constants` is the magic-number registry (issue #401); each
+# entry is one documented value plus its rationale, exactly like a contract table.
+DECLARATIVE_STEMS = ("contracts", "universe", "catalog", "cli_parsers", "registry", "constants")
 DECLARATIVE_COMPOUND_STEMS = tuple(f"_{stem}" for stem in DECLARATIVE_STEMS)
 DECLARATIVE_SUFFIXES = (".html", ".css")
 DECLARATIVE_DIRS = ("universe",)

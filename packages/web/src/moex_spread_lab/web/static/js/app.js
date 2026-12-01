@@ -1,3 +1,15 @@
+import {
+  PROGRESS_BOOT_TOOLS_CEIL_PCT,
+  PROGRESS_BOOT_TOOLS_PCT,
+  PROGRESS_BOOT_TOOLS_TAU_MS,
+  PROGRESS_CHART_PLATEAU_CEIL_PCT,
+  PROGRESS_CHART_PREPARE_CEIL_PCT,
+  PROGRESS_CHART_RUN_CEIL_PCT,
+  PROGRESS_CHART_TAU_MS,
+  PROGRESS_FAST_RESERVE_PCT,
+  PROGRESS_PLATEAU_IDLE_TAU_MS,
+  SCHEDULE_DELAY_MS,
+} from './constants.js';
 import { applyNormHint, buildCharts, destroyCharts, fitChartsToVisibleArea } from './charts.js';
 import { buildShortfallBanner, intakeCommandFor } from './data-reasons.js';
 import { $, api, apiStream, bindBackdropClose, el, finishProgress, fmt, signed, startProgress, startWaiting, status, updateProgressChannel } from './dom.js';
@@ -52,7 +64,7 @@ function invalidateProof(fromSearch = false) {
   paintPlateaus();
 }
 
-function scheduleShow(delay = 90) {
+function scheduleShow(delay = SCHEDULE_DELAY_MS) {
   invalidateProof();
   state.autoRunTimer = setTimeout(() => {
     state.autoRunTimer = null;
@@ -141,7 +153,13 @@ async function show(fromSearch = false) {
   const controller = new AbortController();
   state.proofController = controller;
   $('period-result').hidden = true;
-  startProgress('chart', 'Запуск расчёта окна…', 8, 32, 900);
+  startProgress(
+    'chart',
+    'Запуск расчёта окна…',
+    PROGRESS_FAST_RESERVE_PCT,
+    PROGRESS_CHART_PREPARE_CEIL_PCT,
+    PROGRESS_CHART_TAU_MS,
+  );
   status('');
   paintPlateaus(null, 'Выполняется расчёт…');
   let primaryShown = false;
@@ -165,15 +183,29 @@ async function show(fromSearch = false) {
   try {
     const next = await apiStream('/api/proof/run', { ...request, include_plateau: false, dataset_epoch: epoch }, controller.signal, ev => {
       if (!fresh()) return;
-      const ceil = ev.stage === 'prepare' ? 32 : 56;
-      updateProgressChannel('chart', ev.percent || 0, ev.label || 'Расчёт окна…', ceil, ev.stage === 'run' ? 900 : 0);
+      // Preparation may only claim its own share of the bar; the fit stage owns the rest,
+      // which is why the ceiling switches by stage instead of following the raw percentage.
+      const ceil = ev.stage === 'prepare' ? PROGRESS_CHART_PREPARE_CEIL_PCT : PROGRESS_CHART_RUN_CEIL_PCT;
+      updateProgressChannel(
+        'chart',
+        ev.percent || 0,
+        ev.label || 'Расчёт окна…',
+        ceil,
+        ev.stage === 'run' ? PROGRESS_CHART_TAU_MS : PROGRESS_PLATEAU_IDLE_TAU_MS,
+      );
     });
     if (!fresh() || !showPrimary(next)) return;
     if (state.chartWithLamps) {
       paintPlateaus(null, 'Оценка устойчивости…');
       const profile = await apiStream('/api/proof/plateau', { ...request, scope: 'single', dataset_epoch: epoch }, controller.signal, ev => {
         if (!fresh()) return;
-        updateProgressChannel('chart', ev.percent || 0, ev.label || 'Оценка устойчивости…', 98, 0);
+        updateProgressChannel(
+          'chart',
+          ev.percent || 0,
+          ev.label || 'Оценка устойчивости…',
+          PROGRESS_CHART_PLATEAU_CEIL_PCT,
+          PROGRESS_PLATEAU_IDLE_TAU_MS,
+        );
         paintPlateaus(null, `${ev.label || 'Оценка устойчивости…'} (${Math.round(ev.percent || 0)}%)`);
       });
       if (!fresh() || state.payload?.run_id !== next.run_id) return;
@@ -266,7 +298,13 @@ bindSettings(show);
     try { boot = await api('/api/bootstrap'); }
     finally { performance.measure('boot:/api/bootstrap', { start, end: performance.now() }); }
     const { settings, catalog: c, strategies: strategiesRegistry, timeframes, coverage, dataset_epoch: epoch } = boot;
-    updateProgressChannel('boot', 74, 'Построение списка инструментов…', 78, 200);
+    updateProgressChannel(
+      'boot',
+      PROGRESS_BOOT_TOOLS_PCT,
+      'Построение списка инструментов…',
+      PROGRESS_BOOT_TOOLS_CEIL_PCT,
+      PROGRESS_BOOT_TOOLS_TAU_MS,
+    );
     if (strategiesRegistry) installStrategyRegistry(strategiesRegistry);
     installTimeframeOptions(timeframes || c.timeframes || []);
     if (settings) setPreferences(settings);

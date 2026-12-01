@@ -1,3 +1,6 @@
+import {
+  DEFAULT_INITIAL_CAPITAL_RUB,
+} from './constants.js';
 import { px } from './dom.js';
 import { shortReason } from './data-reasons.js';
 
@@ -33,7 +36,7 @@ export const state = {
     allow_failed_volume: true,
     allow_failed_capital: true,
     slippage_ticks: 1,
-    initial_capital_rub: 30000,
+    initial_capital_rub: DEFAULT_INITIAL_CAPITAL_RUB,
     timeframe: '1d',
     price_fill: 'reference_same_bar',
     random_seed: 0,

@@ -1,3 +1,13 @@
+import {
+  FALLBACK_MIN_DAILY_VOLUME,
+  ISO_MONTH_LEN,
+  PROGRESS_WINDOWS_CEIL_PCT,
+  PROGRESS_WINDOWS_FLOOR_PCT,
+  PROGRESS_WINDOWS_TAU_MS,
+  STRESS_MARGIN_MULTIPLE,
+  WINDOW_READINGS_DELAY_MS,
+  WORKING_BUFFER_RUB,
+} from './constants.js';
 import { $, FILL_RU, apiStream, cls, el, emit, finishProgress, fmt, signed, startProgress, updateProgressChannel } from './dom.js';
 import { shortReason } from './data-reasons.js';
 import { settingsKey, state, strategyLabel, targetKey } from './state.js';
@@ -20,14 +30,21 @@ export function windowGates(row, l) {
   const c = l.meta || {};
   const cal = l.target.universe === 'calendar_native';
   const volume = cal ? (c.min_liquidity_volume ?? c.min_spread_volume) : c.min_leg_daily_volume;
-  const rule = (cal ? c.liquidity_gate : null) ?? c.min_daily_volume_rule ?? state.catalog.min_daily_volume ?? 100;
+  const rule =
+    (cal ? c.liquidity_gate : null) ??
+    c.min_daily_volume_rule ??
+    state.catalog.min_daily_volume ??
+    FALLBACK_MIN_DAILY_VOLUME;
   const unit = cal ? c.liquidity_gate_unit || 'контр./день' : 'контр./день';
   const label = cal ? c.liquidity_volume_label || 'объём календарного спреда' : 'минимальный дневной объём ног';
   const volumeOk = cal
     ? (c.tradable_every_session ?? c.tradable_every_day)
     : (c.tradable_every_day ?? (volume != null ? volume >= rule : null));
   const margin = c.max_pair_margin_rub;
-  const capitalOk = margin != null ? 3 * margin + 10000 <= state.preferences.initial_capital_rub : null;
+  const capitalOk =
+    margin != null
+      ? STRESS_MARGIN_MULTIPLE * margin + WORKING_BUFFER_RUB <= state.preferences.initial_capital_rub
+      : null;
   row.querySelector('[data-gate=volume]').replaceChildren(
     gateIndicator(
       volumeOk,
@@ -49,7 +66,7 @@ export const recentWindows = b =>
     (a, x) => String(x.to || '').localeCompare(String(a.to || '')) || String(x.from || '').localeCompare(String(a.from || '')) || a.key.localeCompare(x.key),
   );
 
-const periodMonth = d => (d ? d.slice(0, 7).replace('-', '.') : '');
+const periodMonth = d => (d ? d.slice(0, ISO_MONTH_LEN).replace('-', '.') : '');
 
 function windowRow(l, onOpen, onCheck) {
   const row = el('tr', 'picker-row window-row' + (!l.enabled ? ' unavailable' : ''));
@@ -193,7 +210,7 @@ export function stopWindowReadings() {
   if (wl) wl.textContent = windowHeading();
 }
 
-export function refreshWindowReadings(delay = 220) {
+export function refreshWindowReadings(delay = WINDOW_READINGS_DELAY_MS) {
   stopWindowReadings();
   paintWindowReadings();
   const version = state.windowReadVersion;
@@ -208,7 +225,13 @@ export function refreshWindowReadings(delay = 220) {
     state.windowReadController = controller;
     const wanted = new Map(pending.map(p => [p.leaf.key, p]));
     const baseLabel = windowHeading();
-    startProgress('windows', `Окна: 0/${pending.length}`, 4, 12, 600);
+    startProgress(
+      'windows',
+      `Окна: 0/${pending.length}`,
+      PROGRESS_WINDOWS_FLOOR_PCT,
+      PROGRESS_WINDOWS_CEIL_PCT,
+      PROGRESS_WINDOWS_TAU_MS,
+    );
     $('window-label').textContent = `${baseLabel} · 0/${pending.length}`;
     try {
       const r = await apiStream('/api/proof/windows', { requests: pending.map(p => p.req), dataset_epoch: state.datasetEpoch }, controller.signal, ev => {

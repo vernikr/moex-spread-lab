@@ -1,3 +1,18 @@
+import {
+  PROGRESS_PERCENT_MIN,
+  PROGRESS_PLATEAU_IDLE_TAU_MS,
+  PROGRESS_SEARCH_CEIL_PCT,
+  PROGRESS_SEARCH_FINAL_PCT,
+  PROGRESS_SEARCH_MAX_STREAM_PCT,
+  PROGRESS_SEARCH_PREPARE_CEIL_PCT,
+  PROGRESS_SEARCH_PREPARE_FLOOR_PCT,
+  PROGRESS_SEARCH_PREPARE_HOLD_PCT,
+  PROGRESS_SEARCH_PREPARE_TAU_MS,
+  PROGRESS_SEARCH_REPEAT_CEIL_PCT,
+  PROGRESS_SEARCH_REPEAT_TAU_MS,
+  PROGRESS_SEARCH_START_PCT,
+  PROGRESS_SEARCH_STEP_PCT,
+} from './constants.js';
 import { $, apiStream, el, emit, finishProgress, fmt, pp, signed, startProgress, status, updateProgressChannel } from './dom.js';
 import { refreshChecks } from './picker.js';
 import { paintPlateaus, refreshGroupProfile, showGroupReading, stopProfile } from './plateau-lamps.js';
@@ -161,8 +176,14 @@ async function startTuning(runShow) {
   state.searchController = controller;
   state.searchUsesChecks = explicit;
   state.tuning = true;
-  tuneButton(true, 2);
-  startProgress('search', 'Подготовка к подбору Optuna…', 2, 10, 1500);
+  tuneButton(true, PROGRESS_SEARCH_START_PCT);
+  startProgress(
+    'search',
+    'Подготовка к подбору Optuna…',
+    PROGRESS_SEARCH_PREPARE_FLOOR_PCT,
+    PROGRESS_SEARCH_PREPARE_HOLD_PCT,
+    PROGRESS_SEARCH_PREPARE_TAU_MS,
+  );
   status('');
   clearGroup();
   try {
@@ -172,9 +193,23 @@ async function startTuning(runShow) {
       tuneState(`Optuna: подготовка окон (${explicit ? targets.length : 1}) · 2%`);
       result = await apiStream('/api/proof/optimize', { ...request, ...(explicit ? { targets } : {}), dataset_epoch: state.datasetEpoch }, controller.signal, ev => {
         if (!fresh()) return;
-        const pctVal = Math.max(0, Math.min(99, Math.round(ev.percent || 0)));
-        const ceil = ev.stage === 'prepare' ? 11 : ev.stage === 'search' ? Math.min(88, ev.percent + 1) : 99;
-        updateProgressChannel('search', ev.percent || 0, ev.label || 'Optuna…', ceil, ev.stage === 'prepare' ? 1500 : 0);
+        const pctVal = Math.max(
+          PROGRESS_PERCENT_MIN,
+          Math.min(PROGRESS_SEARCH_MAX_STREAM_PCT, Math.round(ev.percent || 0)),
+        );
+        const ceil =
+          ev.stage === 'prepare'
+            ? PROGRESS_SEARCH_PREPARE_CEIL_PCT
+            : ev.stage === 'search'
+              ? Math.min(PROGRESS_SEARCH_CEIL_PCT, ev.percent + PROGRESS_SEARCH_STEP_PCT)
+              : PROGRESS_SEARCH_MAX_STREAM_PCT;
+        updateProgressChannel(
+          'search',
+          ev.percent || 0,
+          ev.label || 'Optuna…',
+          ceil,
+          ev.stage === 'prepare' ? PROGRESS_SEARCH_PREPARE_TAU_MS : PROGRESS_PLATEAU_IDLE_TAU_MS,
+        );
         tuneButton(true, pctVal);
         tuneState(`${ev.label || 'Optuna…'} · ${pctVal}%`);
       });
@@ -202,7 +237,14 @@ async function startTuning(runShow) {
         if (fresh()) tuneState('Совместимых отмеченных окон нет. Подбор не запускался.');
         return;
       }
-      startProgress('search', 'Повторная подготовка окон…', 2, 12, 1200);
+      startProgress(
+        'search',
+        'Повторная подготовка окон…',
+        PROGRESS_SEARCH_PREPARE_FLOOR_PCT,
+        PROGRESS_SEARCH_REPEAT_CEIL_PCT,
+        PROGRESS_SEARCH_REPEAT_TAU_MS,
+  PROGRESS_SEARCH_START_PCT,
+      );
     }
     if (!fresh()) return;
     if (result.selected_parameters) {
@@ -218,7 +260,7 @@ async function startTuning(runShow) {
       }
     }
     adoptSearchProfile(result);
-    updateProgressChannel('search', 99, 'Обновление графика и сводки…');
+    updateProgressChannel('search', PROGRESS_SEARCH_FINAL_PCT, 'Обновление графика и сводки…');
     await runShow(true);
     if (!fresh()) return;
     displayGroup(result);

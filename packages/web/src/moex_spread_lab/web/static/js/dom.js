@@ -1,3 +1,19 @@
+import {
+  COPY_FEEDBACK_MS,
+  MS_PER_SECOND,
+  PCT_MAX_FRACTION_DIGITS,
+  PERCENT_BASE,
+  PRICE_DECIMALS_COARSE,
+  PRICE_DECIMALS_PRECISE,
+  PRICE_DECIMALS_STANDARD,
+  PRICE_TICKS_LARGE_ABS,
+  PRICE_TICKS_SMALL_ABS,
+  PROGRESS_INDETERMINATE_OPACITY,
+  PROGRESS_PERCENT_MAX,
+  PROGRESS_PERCENT_MIN,
+  PROGRESS_TICK_FAST_MS,
+  PROGRESS_TICK_IDLE_MS,
+} from './constants.js';
 export const $ = id => document.getElementById(id);
 
 export const emit = (name, detail) => document.dispatchEvent(new CustomEvent(name, { detail }));
@@ -13,10 +29,20 @@ export const fmt = (v, d = 0) =>
   v == null ? '—' : Number(v).toLocaleString('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d });
 
 export const rub = (v, d = 0) => (v == null ? '—' : `${v > 0 ? '+' : ''}${fmt(v, d)} ₽`);
-export const px = v => (v == null ? '—' : fmt(v, Math.abs(v) < 100 ? 4 : Math.abs(v) < 10000 ? 2 : 0));
+export const px = v =>
+  v == null
+    ? '—'
+    : fmt(
+        v,
+        Math.abs(v) < PRICE_TICKS_SMALL_ABS
+          ? PRICE_DECIMALS_PRECISE
+          : Math.abs(v) < PRICE_TICKS_LARGE_ABS
+            ? PRICE_DECIMALS_STANDARD
+            : PRICE_DECIMALS_COARSE,
+      );
 export const cls = v => (v > 0 ? 'pos' : v < 0 ? 'neg' : '');
 export const signed = v => (v == null ? '—' : `${v > 0 ? '+' : ''}${fmt(v, 2)}`);
-export const pct = v => Number(v).toLocaleString('ru-RU', { maximumFractionDigits: 10 }) + '%';
+export const pct = v => Number(v).toLocaleString('ru-RU', { maximumFractionDigits: PCT_MAX_FRACTION_DIGITS }) + '%';
 export const pp = v => (v == null ? 'нет оценки' : `${signed(v)} п.п./год`);
 
 export const FILL_RU = {
@@ -112,8 +138,8 @@ function renderProgressUi() {
   } else {
     ch.visual = ch.floor;
   }
-  const pctVal = Math.max(0, Math.min(100, Math.round(ch.visual)));
-  const elapsed = Math.floor((performance.now() - ch.startedAt) / 1000);
+  const pctVal = Math.max(PROGRESS_PERCENT_MIN, Math.min(PROGRESS_PERCENT_MAX, Math.round(ch.visual)));
+  const elapsed = Math.floor((performance.now() - ch.startedAt) / MS_PER_SECOND);
   const text = ch.indeterminate
     ? `${ch.label}${elapsed ? ` · ${elapsed} с` : ''}`
     : ch.label ? `${ch.label} · ${pctVal}%` : `${pctVal}%`;
@@ -122,8 +148,8 @@ function renderProgressUi() {
   if (ch.indeterminate) barWrap.removeAttribute('aria-valuenow');
   else barWrap.setAttribute('aria-valuenow', String(pctVal));
   barWrap.setAttribute('aria-valuetext', text);
-  bar.style.width = ch.indeterminate ? '100%' : pctVal + '%';
-  bar.style.opacity = ch.indeterminate ? '0.4' : '1';
+  bar.style.width = ch.indeterminate ? PERCENT_BASE + '%' : pctVal + '%';
+  bar.style.opacity = ch.indeterminate ? String(PROGRESS_INDETERMINATE_OPACITY) : '1';
   pill.hidden = false;
   pill.textContent = text;
 }
@@ -131,7 +157,7 @@ function renderProgressUi() {
 export function startProgress(channel, label, floor = 2, ceiling = floor, tauMs = 0) {
   const ceil = Math.max(floor, ceiling);
   progressChannels.set(channel, { label, floor, ceiling: ceil, tauMs, startedAt: performance.now(), visual: floor });
-  if (ceil > floor && tauMs > 0 && !progressTicker) progressTicker = setInterval(renderProgressUi, 80);
+  if (ceil > floor && tauMs > 0 && !progressTicker) progressTicker = setInterval(renderProgressUi, PROGRESS_TICK_FAST_MS);
   renderProgressUi();
 }
 
@@ -141,7 +167,7 @@ export function startWaiting(channel, label) {
     label, floor: 0, ceiling: 0, visual: 0, indeterminate: true,
     startedAt: previous?.indeterminate ? previous.startedAt : performance.now(),
   });
-  if (!progressTicker) progressTicker = setInterval(renderProgressUi, 250);
+  if (!progressTicker) progressTicker = setInterval(renderProgressUi, PROGRESS_TICK_IDLE_MS);
   renderProgressUi();
 }
 
@@ -159,19 +185,19 @@ export function finishProgress(channel) {
   }
   const barWrap = $('render-progress');
   barWrap.classList.add('active');
-  barWrap.setAttribute('aria-valuenow', '100');
-  $('render-progress-bar').style.width = '100%';
+  barWrap.setAttribute('aria-valuenow', String(PROGRESS_PERCENT_MAX));
+  $('render-progress-bar').style.width = PERCENT_BASE + '%';
   clearTimeout(progressHideTimer);
   progressHideTimer = setTimeout(() => {
     progressHideTimer = null;
     renderProgressUi();
-  }, 160);
+  }, COPY_FEEDBACK_MS);
 }
 
 export function chartTime(value) {
   if (typeof value !== 'string' || !value.includes('T')) return value;
   const ms = Date.parse(/(?:Z|[+-]\d\d:\d\d)$/i.test(value) ? value : value + '+03:00');
-  return Number.isFinite(ms) ? Math.floor(ms / 1000) : value;
+  return Number.isFinite(ms) ? Math.floor(ms / MS_PER_SECOND) : value;
 }
 
 const MOSCOW_DATE = { timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit' };
@@ -180,12 +206,12 @@ const moscowDateTimeFormatter = new Intl.DateTimeFormat('ru-RU', { ...MOSCOW_DAT
 
 export function displayTime(value) {
   const stamp = chartTime(value);
-  return typeof stamp === 'number' ? moscowDateTimeFormatter.format(new Date(stamp * 1000)) : value;
+  return typeof stamp === 'number' ? moscowDateTimeFormatter.format(new Date(stamp * MS_PER_SECOND)) : value;
 }
 
 export function axisDateParts(time) {
   if (typeof time === 'number') {
-    const [day, month, year] = moscowDateFormatter.format(new Date(time * 1000)).split('.');
+    const [day, month, year] = moscowDateFormatter.format(new Date(time * MS_PER_SECOND)).split('.');
     return { day, month, year };
   }
   if (typeof time === 'string') {

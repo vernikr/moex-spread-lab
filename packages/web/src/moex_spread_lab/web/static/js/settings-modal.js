@@ -1,3 +1,8 @@
+import {
+  DEFAULT_VALIDATION_PERCENT_MAX,
+  PARAM_INPUT_DECIMALS,
+  PERCENT_BASE,
+} from './constants.js';
 import { bindDataRefresh, syncRefreshButtonStatus } from './data-refresh.js';
 import { $, FILL_RU, api, bindBackdropClose, el, emit, fmt, pct, status } from './dom.js';
 import { buildPicker, findAvailableBranch, openBranch } from './picker.js';
@@ -106,10 +111,10 @@ function previewSplit() {
   const n = $('validation-percent');
   const v = n.valueAsNumber;
   $('split-preview').textContent = !n.validity.valid
-    ? 'Введите число от 0 до 50%.'
+    ? `Введите число от 0 до ${DEFAULT_VALIDATION_PERCENT_MAX}%.`
     : v === 0
-      ? 'Обучение — 100%. Проверка отключена. Результат считается по всей истории обучения.'
-      : `Обучение — ${pct(100 - v)}, проверка — ${pct(v)}. Результат считается только по проверке.`;
+      ? `Обучение — ${pct(PERCENT_BASE)}. Проверка отключена. Результат считается по всей истории обучения.`
+      : `Обучение — ${pct(PERCENT_BASE - v)}, проверка — ${pct(v)}. Результат считается только по проверке.`;
   if (n.validity.valid) $('validation-range').value = v;
 }
 
@@ -215,7 +220,7 @@ export function bindSettings(runShow) {
   });
   bindBackdropClose(dlg, () => dlg.close(), () => state.savingSettings);
   $('validation-range').addEventListener('input', e => {
-    n.value = Number(e.target.valueAsNumber.toFixed(1));
+    n.value = Number(e.target.valueAsNumber.toFixed(PARAM_INPUT_DECIMALS));
     previewSplit();
   });
   n.addEventListener('input', previewSplit);

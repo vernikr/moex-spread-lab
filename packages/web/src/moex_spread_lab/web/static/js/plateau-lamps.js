@@ -1,3 +1,18 @@
+import {
+  AXIS_DECIMALS_FRACTIONAL,
+  AXIS_DECIMALS_INTEGRAL,
+  GROUP_PROFILE_DELAY_MS,
+  PROGRESS_PLATEAU_IDLE_TAU_MS,
+  PROGRESS_PLATEAU_PREPARE_CEIL_PCT,
+  PROGRESS_PLATEAU_PREPARE_FLOOR_PCT,
+  PROGRESS_PLATEAU_PREPARE_TAU_MS,
+  PROGRESS_PLATEAU_SCORE_CEIL_PCT,
+  PROGRESS_PLATEAU_STAGE_CEIL_PCT,
+  PROGRESS_PLATEAU_STAGE_TAU_MS,
+  TIP_CURSOR_OFFSET_Y_PX,
+  TIP_EDGE_MARGIN_PX,
+  TIP_EDGE_MARGIN_Y_PX,
+} from './constants.js';
 import { $, apiStream, el, emit, finishProgress, fmt, pct, signed, startProgress, updateProgressChannel } from './dom.js';
 import { settingsKey, state } from './state.js';
 import { activeInputs, groupSpec, pointError, sharedInputs, sharedRequest } from './strategy-plans.js';
@@ -20,8 +35,17 @@ function showPlateauTip(lamp) {
   const r = lamp.getBoundingClientRect();
   const w = tip.offsetWidth;
   const h = tip.offsetHeight;
-  tip.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, r.right - w / 2))}px`;
-  tip.style.top = `${Math.max(8, r.bottom + h + 12 > innerHeight ? r.top - h - 5 : r.bottom + 5)}px`;
+  // A tooltip is kept fully on screen: it flips above the lamp when the space below is
+  // too small for the text, otherwise it hangs from the lamp's bottom edge.
+  const gap = TIP_EDGE_MARGIN_Y_PX + TIP_CURSOR_OFFSET_Y_PX / 2;
+  tip.style.left = `${Math.max(
+    TIP_EDGE_MARGIN_PX,
+    Math.min(innerWidth - w - TIP_EDGE_MARGIN_PX, r.right - w / 2),
+  )}px`;
+  tip.style.top = `${Math.max(
+    TIP_EDGE_MARGIN_PX,
+    r.bottom + h + gap > innerHeight ? r.top - h - gap : r.bottom + gap,
+  )}px`;
 }
 
 function drawLamps(inputs, plateau, empty, group) {
@@ -44,7 +68,7 @@ function drawLamps(inputs, plateau, empty, group) {
       lines.push('Справочный same-bar расчёт, не проверка исполнимой доходности.');
     }
     if (field) {
-      const fmtAxis = v => fmt(v, Number.isInteger(v) ? 0 : 1);
+      const fmtAxis = v => fmt(v, Number.isInteger(v) ? AXIS_DECIMALS_INTEGRAL : AXIS_DECIMALS_FRACTIONAL);
       lines.push(`Текущее значение: ${fmtAxis(field.value)}`);
       const e = !group && state.payload?.evaluation;
       const reportReason = e?.result?.reason;
@@ -129,7 +153,7 @@ export function stopProfile() {
   finishProgress('plateau');
 }
 
-export function refreshGroupProfile(delay = 140) {
+export function refreshGroupProfile(delay = GROUP_PROFILE_DELAY_MS) {
   if (!state.sharedStrategy || !state.checked.size) return;
   const { body, key } = groupSpec();
   if (state.profileKey === key) return;
@@ -145,12 +169,24 @@ export function refreshGroupProfile(delay = 140) {
   state.profileTimer = setTimeout(async () => {
     const controller = new AbortController();
     state.profileController = controller;
-    startProgress('plateau', 'Светофор группы: подготовка…', 4, 38, 1500);
+    startProgress(
+      'plateau',
+      'Светофор группы: подготовка…',
+      PROGRESS_PLATEAU_PREPARE_FLOOR_PCT,
+      PROGRESS_PLATEAU_PREPARE_CEIL_PCT,
+      PROGRESS_PLATEAU_PREPARE_TAU_MS,
+    );
     try {
       const r = await apiStream('/api/proof/plateau', { ...body, dataset_epoch: state.datasetEpoch }, controller.signal, ev => {
         if (version !== state.profileVersion) return;
         const pctVal = Math.round(ev.percent || 0);
-        updateProgressChannel('plateau', ev.percent || 0, ev.label || 'Светофор группы…', ev.stage === 'prepare' ? 45 : 98, ev.stage === 'plateau' ? 1200 : 0);
+        updateProgressChannel(
+          'plateau',
+          ev.percent || 0,
+          ev.label || 'Светофор группы…',
+          ev.stage === 'prepare' ? PROGRESS_PLATEAU_STAGE_CEIL_PCT : PROGRESS_PLATEAU_SCORE_CEIL_PCT,
+          ev.stage === 'plateau' ? PROGRESS_PLATEAU_STAGE_TAU_MS : PROGRESS_PLATEAU_IDLE_TAU_MS,
+        );
         setGroupState('loading', `${ev.label || 'Светофор группы…'} (${pctVal}%)`);
       });
       if (version !== state.profileVersion) return;

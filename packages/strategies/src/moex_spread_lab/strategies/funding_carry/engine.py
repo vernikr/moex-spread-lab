@@ -12,7 +12,10 @@ from pathlib import Path
 from typing import Any, cast
 
 from moex_spread_lab.accounting.account_risk import assess_vtb_pair
-from moex_spread_lab.core.constants import DEFAULT_INITIAL_CAPITAL_RUB
+from moex_spread_lab.core.constants import (
+    CARRY_BENCHMARK_CACHE_CAP,
+    DEFAULT_INITIAL_CAPITAL_RUB,
+)
 from moex_spread_lab.core.derived_cache import HashedJSONCache
 from moex_spread_lab.core.w0 import W0Error, load_contracts, read_hashed_json
 
@@ -28,7 +31,7 @@ from .study import CARRY_SCHEMA, CarryStrategyError, _round
 __all__ = ["build_carry_strategy", "transaction_cost_profile"]
 
 _BENCHMARK_CACHE: HashedJSONCache[tuple[str, int, int], tuple[dict[str, dict[str, Any]], str]] = (
-    HashedJSONCache(64)
+    HashedJSONCache(CARRY_BENCHMARK_CACHE_CAP)
 )
 _TRADE_KEYS = "entry_decision_date entry_execution_date exit_decision_date exit_execution_date status gross_pnl transaction_costs net_pnl"
 

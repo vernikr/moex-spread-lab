@@ -12,6 +12,7 @@ from moex_spread_lab.accounting.costs import (
     side_cost,
     tariff_profile,
 )
+from moex_spread_lab.core.constants import PERPETUAL_EXECUTION_PAYMENT_RATE
 from moex_spread_lab.core.margin import contracts_margin, margin_metadata
 
 from .study import CARRY_SCHEMA, STRATEGY_SCHEMA, CarryStrategyError, _round
@@ -202,9 +203,11 @@ def build_carry_report(
                 "window_start_date": s.assign_start,
                 "status": assign_status,
                 "policy": "exit_before_perpetual_execution_window",
-                "payment_rate": 0.03,
+                "payment_rate": PERPETUAL_EXECUTION_PAYMENT_RATE,
                 "payment_modelled": False,
-                "payment_note": "No 3% execution payment is added unless the window is observable in the input.",
+                "payment_note": (
+                    "No 3% execution payment is added unless the window is observable in the input."
+                ),
                 "source": "MOEX notice n89495",
             },
         },

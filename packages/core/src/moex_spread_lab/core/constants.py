@@ -90,6 +90,7 @@ EXIT_BUFFER_DAYS = 2  # why: calendar days kept as a buffer before a contract's 
 MIN_H1_CALENDAR_OBSERVATIONS = 22  # why: minimum 1h observations a calendar spread needs before its edge is trusted; below this the estimate is unstable.
 DIVIDEND_SHARES_PER_CONTRACT = 100  # why: shares per contract used in dividend accrual for the ruonia carry model; instrument convention.
 MAX_GAP = 3  # why: maximum allowed calendar gap (in sessions) between legs of a pair before the pair is rejected as non-comparable.
+CARRY_BENCHMARK_CACHE_CAP = 64  # why: how many LQDT benchmark series the funding-carry engine keeps hashed in memory; the pilot reads one series per cash-leg benchmark, so 64 covers a full session's rotation.
 REFERENCE_ROUND_TRIP_COST = (
     4 * 5.5 + 2 * 2.0
 )  # why: reference round-trip cost (bps-equivalent): 4 legs at 5.5 commission each plus 2 entry/exit crossings at 2.0; baseline for the screener cost gate.
@@ -152,6 +153,12 @@ WORKSTATION_PORT = (
 )
 READINESS_TIMEOUT_S = 60.0  # why: how long to wait for the remote workstation to report ready before giving up a sync.
 READINESS_INTERVAL_S = 0.25  # why: poll interval while waiting for workstation readiness; responsive without busy-spinning.
+
+# ---------------------------------------------------------------------------
+# Strategies — perpetual-futures execution payments (documented MOEX terms)
+# ---------------------------------------------------------------------------
+PERPETUAL_EXECUTION_PAYMENT_RATE = 0.03  # why: MOEX charges 3% for executing a perpetual-futures position inside the assignment window (notice n89495, quoted in docs/development/point-in-time-evidence-audit.md); a documented exchange term, not a tunable, and the model adds it only when the window is observable.
+PERPETUAL_EXECUTION_WINDOW_DAYS = 10  # why: the same notice gives a 10-trading-day instruction window for that execution; the carry model must not treat a window longer than this as observable.
 
 # ---------------------------------------------------------------------------
 # Proof — search, replay, landscape (stability/seed judgment)

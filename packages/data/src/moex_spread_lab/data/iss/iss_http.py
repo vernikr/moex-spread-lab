@@ -20,6 +20,15 @@ from zoneinfo import ZoneInfo
 
 from moex_spread_lab.core.derived_cache import HashedJSONCache as _HashedJSONCache
 from moex_spread_lab.core.w0 import W0Error
+from moex_spread_lab.constants import (
+    ISS_CANDLE_PAGE_SIZE as CANDLE_PAGE_SIZE,
+    ISS_HISTORY_PAGE_SIZE as HISTORY_PAGE_SIZE,
+    ISS_SLOW_TIMEOUT_S,
+    ISS_DELAY_S,
+    ISS_BACKOFF_BASE_S,
+    ISS_BACKOFF_CAP_S,
+    HTTP_CACHE_ENTRIES,
+)
 
 ISS_MODULE_SCHEMA = "iss-intake.v1"
 DEFAULT_ISS_BASE_URL = "https://iss.moex.com"
@@ -37,7 +46,7 @@ CANDLE_INTERVAL_LABELS: dict[int, str] = {
     24: "1d",
     31: "1mo",
 }
-CANDLE_PAGE_SIZE = 500
+
 CANDLE_FIELDS = ("open", "close", "high", "low", "value", "volume", "begin", "end")
 
 SECURITY_FIELDS = (
@@ -285,7 +294,7 @@ fetch_json = _fetch_json
 
 
 HISTORY_SCHEMA = "iss-history.v1"
-HISTORY_PAGE_SIZE = 100
+
 HISTORY_FIELDS = (
     "BOARDID",
     "TRADEDATE",
@@ -307,7 +316,7 @@ class IssHistoryError(W0Error):
 
 
 HISTORY_JSON_CACHE: _HashedJSONCache[tuple[str, int, int, int, int], tuple[dict[str, Any], str]] = (
-    _HashedJSONCache(4096)
+    _HashedJSONCache(HTTP_CACHE_ENTRIES)
 )
 
 
@@ -329,7 +338,7 @@ class _HistoryFetchConfig:
 def fetch_history_json(
     url: str,
     *,
-    timeout: float = 30.0,
+    timeout: float = ISS_SLOW_TIMEOUT_S,
     opener: Callable[..., Any] = urllib.request.urlopen,
     error: type[W0Error] = IssHistoryError,
 ) -> tuple[dict[str, Any], str]:
@@ -342,7 +351,7 @@ def fetch_history_json(
             if attempt == 3:
                 raise error(f"history request failed: {url}: {exc}") from exc
             attempt += 1
-            time.sleep(min(2.0, 0.25 * attempt))
+            time.sleep(min(ISS_BACKOFF_CAP_S, ISS_BACKOFF_BASE_S * attempt))
     value = decode_json(
         raw,
         error=error,
@@ -502,7 +511,7 @@ def fetch_history(  # noqa: PLR0913 - explicit keyword arguments preserve the pu
     *,
     cache_dir: Path | None = None,
     delay_seconds: float = 0.1,
-    timeout: float = 30.0,
+    timeout: float = ISS_SLOW_TIMEOUT_S,
     opener: Callable[..., Any] = urllib.request.urlopen,
     fields: tuple[str, ...] = HISTORY_FIELDS,
     allow_empty: bool = False,

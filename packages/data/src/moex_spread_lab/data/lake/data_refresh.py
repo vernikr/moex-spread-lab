@@ -32,6 +32,12 @@ from .refresh_merge import (
     plan_single_target,
     timestamp_date,
 )
+from moex_spread_lab.constants import (
+    ISS_TIMEOUT_S,
+    ISS_DELAY_S,
+    RAW_TTL_DAYS,
+    CHUNK_DAYS,
+)
 
 _REFRESH_OPTIONS = frozenset(
     {
@@ -81,7 +87,7 @@ def _parse_refresh_config(
     if not 1 <= workers <= 4:
         raise DataRefreshError("refresh workers must be between 1 and 4")
     overlap_sessions = int(options.get("overlap_sessions", 5))
-    raw_ttl_days = int(options.get("raw_ttl_days", 30))
+    raw_ttl_days = int(options.get("raw_ttl_days", RAW_TTL_DAYS))
     if overlap_sessions < 0 or raw_ttl_days < 0:
         raise DataRefreshError("overlap_sessions and raw_ttl_days must not be negative")
     until = parse_date(till_date, "till_date")
@@ -104,13 +110,13 @@ def _parse_refresh_config(
         board=board,
         base_url=options.get("base_url", DEFAULT_ISS_BASE_URL),
         overlap_sessions=overlap_sessions,
-        chunk_days=int(options.get("chunk_days", 90)),
+        chunk_days=int(options.get("chunk_days", CHUNK_DAYS)),
         workers=workers,
         full_refresh=bool(options.get("full_refresh", False)),
         raw_ttl_days=raw_ttl_days,
         pin_raw=bool(options.get("pin_raw", False)),
-        timeout=float(options.get("timeout", 20.0)),
-        delay_seconds=float(options.get("delay_seconds", 0.1)),
+        timeout=float(options.get("timeout", ISS_TIMEOUT_S)),
+        delay_seconds=float(options.get("delay_seconds", ISS_DELAY_S)),
         retries=int(options.get("retries", 3)),
         fetcher=options.get("fetcher", fetch_candle_series),
     )

@@ -49,6 +49,9 @@ from .iss_http import (
 from .iss_http import (
     url as _url,
 )
+from moex_spread_lab.constants import (
+    ISS_TIMEOUT_S,
+)
 
 __all__ = [
     "CANDLE_FIELDS",
@@ -265,7 +268,7 @@ def fetch_iss_catalog(
     *,
     base_url: str = DEFAULT_ISS_BASE_URL,
     board: str = DEFAULT_BOARD,
-    timeout: float = 20.0,
+    timeout: float = ISS_TIMEOUT_S,
     near_secid: str = DEFAULT_NEAR,
     far_secid: str = DEFAULT_FAR,
     opener: Callable[..., Any] = urllib.request.urlopen,

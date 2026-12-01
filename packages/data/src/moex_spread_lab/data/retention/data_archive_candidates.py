@@ -31,6 +31,10 @@ from .data_retention import (
     _safe_data_path,
     _validate_archive_path,
 )
+from moex_spread_lab.constants import (
+    READ_CHUNK_BYTES,
+    ZSTD_LEVEL,
+)
 
 SCHEMA = "data-archive-candidates.v1"
 GROUPS = {
@@ -197,7 +201,7 @@ def verify_archive(path: Path, manifest: JsonObject) -> None:
             _data_retention.verify_tar(
                 tar, _entries(manifest), "manifest.json", canonical_bytes(manifest)
             )
-        while stream.read(1024 * 1024):
+        while stream.read(READ_CHUNK_BYTES):
             pass
 
 
@@ -218,7 +222,7 @@ def _publish(
     try:
         with os.fdopen(fd, "wb") as raw:
             with (
-                zstd.ZstdCompressor(level=19, write_checksum=True).stream_writer(
+                zstd.ZstdCompressor(level=ZSTD_LEVEL, write_checksum=True).stream_writer(
                     raw, closefd=False
                 ) as stream,
                 tarfile.open(fileobj=stream, mode="w|") as tar,

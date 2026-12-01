@@ -18,6 +18,9 @@ from .mart_benchmark import benchmark_marks
 from .mart_candles import candle_series
 from .mart_manifest import verify_mart
 from .mart_ruonia import RUONIA_TABLE
+from moex_spread_lab.constants import (
+    MARKET_STORE_CACHE_CAP,
+)
 
 
 def _rows(table: pa.Table) -> list[dict[str, Any]]:
@@ -94,7 +97,7 @@ class MartReader:
         with self._cache_lock:
             self._cache[key] = value
             self._cache.move_to_end(key)
-            while len(self._cache) > 128:
+            while len(self._cache) > MARKET_STORE_CACHE_CAP:
                 self._cache.popitem(last=False)
 
     def _relative(self, path: Path) -> str:

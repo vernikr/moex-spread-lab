@@ -31,6 +31,12 @@ from .iss_http import (
 from .iss_http import (
     rows as _rows,
 )
+from moex_spread_lab.constants import (
+    ISS_TIMEOUT_S,
+    ISS_DELAY_S,
+    ISS_BACKOFF_CAP_S,
+    ISS_BACKOFF_BASE_S,
+)
 
 RawSinkCallback = Callable[[str, bytes, str, str], None]
 
@@ -148,7 +154,7 @@ def _fetch_network_candle_page(
         except IssIntakeError as exc:
             last_error = exc
             if attempt < req.retries:
-                time.sleep(min(2.0, 0.25 * (attempt + 1)))
+                time.sleep(min(ISS_BACKOFF_CAP_S, ISS_BACKOFF_BASE_S * (attempt + 1)))
     assert last_error is not None
     raise last_error
 
@@ -229,8 +235,8 @@ def fetch_candle_series(  # noqa: PLR0913 - explicit keyword arguments preserve 
     till_date: str,
     base_url: str = DEFAULT_ISS_BASE_URL,
     board: str = DEFAULT_BOARD,
-    timeout: float = 20.0,
-    delay_seconds: float = 0.1,
+    timeout: float = ISS_TIMEOUT_S,
+    delay_seconds: float = ISS_DELAY_S,
     cache_dir: Path | None = None,
     max_pages: int | None = None,
     retries: int = 3,

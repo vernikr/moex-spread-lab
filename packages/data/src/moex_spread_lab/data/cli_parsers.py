@@ -7,6 +7,12 @@ from pathlib import Path
 from typing import Any
 
 from moex_spread_lab.data.iss.catalog import DEFAULT_FAR, DEFAULT_ISS_BASE_URL, DEFAULT_NEAR
+from moex_spread_lab.constants import (
+    ISS_TIMEOUT_S,
+    ISS_DELAY_S,
+    RAW_TTL_DAYS,
+    CHUNK_DAYS,
+)
 
 Handler = Callable[[Any], int]
 
@@ -107,14 +113,14 @@ def register_lake_parsers(subparsers: Any, handler: Handler) -> None:
     ref.add_argument("--base-url", default=DEFAULT_ISS_BASE_URL)
     ref.add_argument("--board", default="RFUD")
     ref.add_argument("--overlap-sessions", type=int, default=5)
-    ref.add_argument("--chunk-days", type=int, default=90)
+    ref.add_argument("--chunk-days", type=int, default=CHUNK_DAYS)
     ref.add_argument("--workers", type=int, default=2)
     ref.add_argument("--full-refresh", action="store_true")
-    ref.add_argument("--raw-ttl-days", type=int, default=30)
+    ref.add_argument("--raw-ttl-days", type=int, default=RAW_TTL_DAYS)
     ref.add_argument("--pin-raw", action="store_true")
     ref.add_argument("--cache-dir", type=Path)
-    ref.add_argument("--timeout", type=float, default=20.0)
-    ref.add_argument("--delay-seconds", type=float, default=0.1)
+    ref.add_argument("--timeout", type=float, default=ISS_TIMEOUT_S)
+    ref.add_argument("--delay-seconds", type=float, default=ISS_DELAY_S)
     ref.add_argument("--retries", type=int, default=3)
     _add_format(ref)
 
@@ -161,8 +167,8 @@ def register_iss_and_benchmark_parsers(subparsers: Any, handler: Handler) -> Non
     cnd.add_argument("--cache-dir", type=Path, default=Path("data/w1/candles-cache"))
     cnd.add_argument("--base-url", default=DEFAULT_ISS_BASE_URL)
     cnd.add_argument("--board", default="RFUD")
-    cnd.add_argument("--timeout", type=float, default=20.0)
-    cnd.add_argument("--delay-seconds", type=float, default=0.1)
+    cnd.add_argument("--timeout", type=float, default=ISS_TIMEOUT_S)
+    cnd.add_argument("--delay-seconds", type=float, default=ISS_DELAY_S)
     cnd.add_argument("--max-pages", type=int)
     cnd.add_argument("--retries", type=int, default=3)
 
@@ -176,4 +182,4 @@ def register_iss_and_benchmark_parsers(subparsers: Any, handler: Handler) -> Non
     bench.add_argument("--till-date", required=True)
     bench.add_argument("--output", type=Path, required=True)
     bench.add_argument("--cache-dir", type=Path, default=Path("data/benchmark-cache"))
-    bench.add_argument("--delay-seconds", type=float, default=0.1)
+    bench.add_argument("--delay-seconds", type=float, default=ISS_DELAY_S)

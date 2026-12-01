@@ -29,6 +29,10 @@ from .refresh_orchestrator import (
     is_offline_only,
     required_inputs,
 )
+from moex_spread_lab.constants import (
+    ISS_TIMEOUT_S,
+    ISS_DELAY_S,
+)
 
 
 def _bounds(plan: dict[str, Any]) -> dict[tuple[str, str], tuple[str, str]]:
@@ -151,8 +155,8 @@ class IssRefreshFetcher:
                 from_date=from_date,
                 till_date=end,
                 retries=0,
-                timeout=20,
-                delay_seconds=0.1,
+                timeout=ISS_TIMEOUT_S,
+                delay_seconds=ISS_DELAY_S,
                 opener=self._open,
             )
         except IssIntakeError as exc:
@@ -179,7 +183,7 @@ class IssRefreshFetcher:
 
     def _contract_rows(self, suffix: str) -> list[dict[str, Any]]:
         url = f"https://iss.moex.com/iss/engines/futures/markets/forts/securities{suffix}.json"
-        payload, received, digest, _ = fetch_json_with_raw(url, timeout=20, opener=self._open)
+        payload, received, digest, _ = fetch_json_with_raw(url, timeout=ISS_TIMEOUT_S, opener=self._open)
         normalized = normalize_iss_payload(
             payload, url=url, received_at=received, raw_sha256=digest
         )
@@ -204,7 +208,7 @@ class IssRefreshFetcher:
             return "source_refused"
         url = f"https://iss.moex.com/iss/securities/{secid}.json"
         try:
-            payload, received, digest, _ = fetch_json_with_raw(url, timeout=20, opener=self._open)
+            payload, received, digest, _ = fetch_json_with_raw(url, timeout=ISS_TIMEOUT_S, opener=self._open)
             fields = description(payload, secid)
             try:
                 rows = self._contract_rows(f"/{secid}")

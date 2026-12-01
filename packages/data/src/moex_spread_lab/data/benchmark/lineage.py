@@ -25,6 +25,12 @@ import certifi
 from moex_spread_lab.core.w0 import W0Error
 
 from ..iss.iss_http import decode_rows
+from moex_spread_lab.constants import (
+    ISS_HISTORY_PAGE_SIZE as HISTORY_PAGE_SIZE,
+    RUSFAR_PAGE_SIZE,
+    ISS_SLOW_TIMEOUT_S,
+    ISS_DELAY_S,
+)
 
 BENCHMARK_SCHEMA = "lqdt-lineage.v1"
 MOEX_BASE = "https://iss.moex.com"
@@ -32,8 +38,8 @@ CBR_BASE = "https://www.cbr.ru"
 CHAIN = ("CBR_RUONIA", "FXMM", "RUSFAR", "VTBM", "LQDT")
 OBSERVED = {"VTBM", "LQDT"}
 RANK = {ticker: index for index, ticker in enumerate(CHAIN)}
-HISTORY_PAGE_SIZE = 100
-RUSFAR_PAGE_SIZE = 500
+
+
 RUONIA_HTML_PATTERN = re.compile(
     r"<td>\s*(\d{2}\.\d{2}\.\d{4})\s*</td>\s*<td[^>]*>\s*([\d,\.]+)\s*</td>", re.IGNORECASE
 )
@@ -178,7 +184,7 @@ def build_lineage(raw_sources: dict[str, list[dict[str, Any]]]) -> dict[str, Any
 def _fetch(url: str, accept: str) -> tuple[bytes, str, str]:
     request = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(request, timeout=30.0, context=TLS_CONTEXT) as response:
+        with urllib.request.urlopen(request, timeout=ISS_SLOW_TIMEOUT_S, context=TLS_CONTEXT) as response:
             raw: bytes = response.read()
             content_type = str(response.headers.get("Content-Type", ""))
     except (OSError, http.client.HTTPException) as exc:
@@ -245,7 +251,7 @@ def fetch_moex_history(
     from_date: str,
     till_date: str,
     *,
-    delay_seconds: float = 0.1,
+    delay_seconds: float = ISS_DELAY_S,
     board: str | None = None,
 ) -> dict[str, Any]:
     board_path = f"/boards/{board}" if board else ""
@@ -273,7 +279,7 @@ def fetch_moex_history(
 
 
 def fetch_rusfar_rates(
-    from_date: str, till_date: str, *, delay_seconds: float = 0.1
+    from_date: str, till_date: str, *, delay_seconds: float = ISS_DELAY_S
 ) -> dict[str, Any]:
     rows, meta = _fetch_iss_table(
         "/iss/engines/stock/markets/index/boards/MMIX/securities/RUSFAR/candles",

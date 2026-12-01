@@ -52,9 +52,17 @@ ISS_DELAY_S = 0.1              # why: minimum pause between ISS requests to stay
 ISS_BACKOFF_BASE_S = 0.25      # why: base sleep before a retry; grows with attempt count to back off politely under load.
 ISS_CANDLE_PAGE_SIZE = 500     # why: rows ISS returns per candle-history page; the endpoint's practical max before it truncates.
 ISS_HISTORY_PAGE_SIZE = 100    # why: rows ISS returns per reference/history page; smaller than candles because each row is wider.
+RUSFAR_PAGE_SIZE = 500         # why: rows the RUONIA/RUSFAR reference endpoint returns per page; its practical max before truncation.
 ISS_MAX_PAGES = 50             # why: cap on paginated ISS candle requests for one window; bounds runtime and guards against an unbounded loop on bad metadata.
+ISS_BACKOFF_CAP_S = 2.0        # why: ceiling on the ISS retry backoff so a stuck endpoint can never sleep for an unbounded time.
+ISS_BACKOFF_BASE_S = 0.25      # why: base seconds before an ISS retry; scales with attempt count to back off politely under load.
 HTTP_CACHE_ENTRIES = 4096      # why: in-memory cap for de-duplicated JSON responses; bounds memory while covering a working set of recent pulls.
 READ_CHUNK_BYTES = 1024 * 1024 # why: 1 MiB stream read granularity for archives/exports; balances syscall count against memory.
+
+# ---------------------------------------------------------------------------
+# Data — retention & compression
+# ---------------------------------------------------------------------------
+ZSTD_LEVEL = 19                # why: zstd compression level for cold archives; high enough for meaningful size reduction without the long compress time of levels 20+.
 
 # ---------------------------------------------------------------------------
 # Data — lake retention & stores

@@ -16,6 +16,10 @@ from .legacy_series import LegacyJsonBarStore
 from .mart_manifest import MartSignature, mart_signature
 from .mart_reader import MartReader
 from .parquet_store import ParquetBarStore
+from moex_spread_lab.constants import (
+    SHA_CACHE_CAP,
+    MARKET_STORE_CACHE_CAP,
+)
 
 
 class MarketDataStore:
@@ -58,7 +62,7 @@ class MarketDataStore:
         if cached is not None:
             return cached
         digest = sha256_file(resolved)
-        if len(self._sha_cache) > 4096:
+        if len(self._sha_cache) > SHA_CACHE_CAP:
             self._sha_cache.clear()
         self._sha_cache[sig] = digest
         return digest
@@ -179,6 +183,6 @@ class MarketDataStore:
             with self._cache_lock:
                 self._cache[key] = series
                 self._cache.move_to_end(key)
-                while len(self._cache) > 128:
+                while len(self._cache) > MARKET_STORE_CACHE_CAP:
                     self._cache.popitem(last=False)
         return series

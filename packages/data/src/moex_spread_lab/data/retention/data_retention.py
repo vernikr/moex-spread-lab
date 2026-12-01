@@ -23,6 +23,9 @@ from moex_spread_lab.core.w0 import (
 )
 
 from .data_inventory import DATA_INVENTORY_SCHEMA, _inspect_file, _policy
+from moex_spread_lab.constants import (
+    READ_CHUNK_BYTES,
+)
 
 DATA_ARCHIVE_SCHEMA = "data-archive.v1"
 _ARCHIVE_MANIFEST_NAME = "archive-manifest.json"
@@ -259,7 +262,7 @@ def _verify_tar_member(
     if entry is None or member.size != entry["logical_bytes"]:
         raise DataRetentionError("unexpected archive member or size")
     digest = hashlib.sha256()
-    while block := body.read(1024 * 1024):
+    while block := body.read(READ_CHUNK_BYTES):
         digest.update(block)
     if digest.hexdigest() != entry["sha256"]:
         raise DataRetentionError("archive member hash mismatch")

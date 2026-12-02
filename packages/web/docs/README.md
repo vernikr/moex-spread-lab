@@ -100,3 +100,9 @@ the summary is not an exhaustive audit of every member, and finite Optuna failur
 is not proof that no feasible parameter vector exists. Market-data availability,
 robustness sample size and capital/margin feasibility remain separate contracts.
 The 24-observation robustness warning is not by itself a search-admission rejection.
+
+When global settings invalidate an old snapshot, replay retains its strategy and
+signal parameters, not the resolved per-run capital, slippage, quantity or execution
+reference metadata that a cohort selection may embed. Timeframe and fill are renewed
+from the current research settings. The original snapshot stays immutable for its
+own tooltip/context; no old per-run metadata may override new global settings.

@@ -1,11 +1,19 @@
-import { state, targetKey } from './state.js';
+import { state, strategyFill, targetKey } from './state.js';
 import { formKey, leafPlan, proofPlanKey } from './strategy-plans.js';
 
 // Row history is independent of the editor draft and of which result is cached.
 export function windowPlan(leaf) {
   if (leaf.key === state.leafId) return leafPlan(leaf);
   const saved = state.windowSnapshots.get(leaf.key) || state.windowPlans.get(leaf.key);
-  if (saved) return { req: structuredClone(saved.req), common: saved.common };
+  if (saved) {
+    const req = structuredClone(saved.req);
+    // A completed selection may carry resolved execution metadata. It is evidence
+    // for its old run, not an override of newly chosen global research settings.
+    for (const key of ['initial_capital_rub', 'slippage_ticks', 'quantity', 'execution_reference']) delete req[key];
+    if ('timeframe' in req) req.timeframe = state.preferences.timeframe;
+    req.fill = strategyFill(req.strategy);
+    return { req, common: saved.common };
+  }
   const plan = leafPlan(leaf);
   state.windowPlans.set(leaf.key, { req: structuredClone(plan.req), common: plan.common });
   return plan;

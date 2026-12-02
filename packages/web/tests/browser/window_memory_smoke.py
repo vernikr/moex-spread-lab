@@ -68,7 +68,7 @@ def scenario(browser):
           const {rememberGroupWindows}=await import('/static/js/window-memory.js');
           const {paintWindowReadings}=await import('/static/js/window-table.js');
           const saved=state.windowSnapshots.get(memoryOther);
-          const selection={...saved.req,strategy:'convergence_to_ruonia',parameters:{threshold_pp:1}};
+          const selection={...saved.req,strategy:'convergence_to_ruonia',parameters:{threshold_pp:1},initial_capital_rub:1000,slippage_ticks:99,timeframe:'1d'};
           const reading={...state.windowReadings.get(saved.cacheKey),run_id:'group-new',trades:12,annualized_excess_pp:0.012345};
           rememberGroupWindows({selected_parameters:selection.parameters,group:{members:[{target:state.leaves.get(memoryOther).target,selection,window_reading:reading}]}});
           selection.parameters.threshold_pp=999;
@@ -99,15 +99,21 @@ def scenario(browser):
         expect(other).to_have_attribute("data-run-id", "newer-than-background")
         assert page.evaluate("""async () => {
           const {state}=await import('/static/js/state.js');
-          const {windowSnapshot}=await import('/static/js/window-memory.js');
+          const {windowSnapshot,windowPlan}=await import('/static/js/window-memory.js');
           const leaf=state.leaves.get(memoryOther), epoch=state.datasetEpoch;
           state.datasetEpoch='different-generation';
           const epochSafe=windowSnapshot(leaf)===null;
           state.datasetEpoch=epoch;
           state.preferences.initial_capital_rub++;
           const settingsSafe=windowSnapshot(leaf)===null;
+          const plan=windowPlan(leaf);
+          const overridesSafe=!('initial_capital_rub' in plan.req) && !('slippage_ticks' in plan.req);
+          const oldTimeframe=state.preferences.timeframe;
+          state.preferences.timeframe='1h';
+          const timeframeSafe=windowPlan(leaf).req.timeframe==='1h';
+          state.preferences.timeframe=oldTimeframe;
           state.preferences.initial_capital_rub--;
-          return epochSafe && settingsSafe;
+          return epochSafe && settingsSafe && overridesSafe && timeframeSafe;
         }""")
         # Opening the row restores its last simulated strategy and parameters.
         with post(page):

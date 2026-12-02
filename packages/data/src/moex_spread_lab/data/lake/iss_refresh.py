@@ -21,6 +21,7 @@ from moex_spread_lab.core.w0 import W0Error
 
 from ..iss.candle_availability import fetch_candle_availability
 from ..iss.candle_coverage import verified_inventory
+from ..iss.candle_sessions import reconcile_daily_candles, verified_daily_sessions
 from ..iss.catalog import normalize_iss_payload
 from ..iss.contract_description import contract_record, description
 from ..iss.iss_candles import fetch_candle_series
@@ -70,6 +71,8 @@ def _load_existing(
 def _covers(payload: dict[str, Any] | None, start: str, end: str) -> bool:
     if not payload or not verified_inventory(payload, start, end):
         return False
+    if payload["interval"] == 24 and not verified_daily_sessions(payload, start, end):
+        return False
     return all(
         cache_page_is_eligible({"cached_at": receipt.get("received_at")}, end)
         for receipt in payload["candle_inventory"]["receipts"]
@@ -96,6 +99,7 @@ def _merge(
         "candle_inventory": fetched["candle_inventory"],
         "source_availability": fetched["source_availability"],
         "retrieval": fetched["retrieval"],
+        "daily_sessions": fetched.get("daily_sessions"),
         "board": fetched["board"],
         "from": min(str(base.get("from") or start), start),
         "till": max(str(base.get("till") or end), end),
@@ -107,6 +111,9 @@ def _merge(
 
 def _failure(exc: W0Error) -> str:
     text = str(exc).lower()
+    code = text.split(":", 1)[0]
+    if code in {"candle_history_unverified", "candle_retrieval_gap", "candle_source_inconsistent"}:
+        return code
     if "certificate_verify_failed" in text or "certificate verify failed" in text:
         return "tls_error"
     if "404" in text:
@@ -146,6 +153,7 @@ class IssRefreshFetcher:
         self.contract_catalog: list[dict[str, Any]] | None = None
         self.completed: dict[tuple[str, str], tuple[str, bytes]] = {}
         self.availability: dict[str, dict[str, Any]] = {}
+        self.failure_detail: str | None = None
 
     def _open(self, request: urllib.request.Request | str, **kwargs: Any) -> Any:
         self.check_cancelled()
@@ -171,7 +179,12 @@ class IssRefreshFetcher:
                 delay_seconds=ISS_DELAY_S,
                 opener=self._open,
             )
+            if tf == "1d":
+                fetched["daily_sessions"] = reconcile_daily_candles(
+                    fetched, timeout=ISS_TIMEOUT_S, opener=self._open
+                )
         except IssIntakeError as exc:
+            self.failure_detail = str(exc)
             return _failure(exc)
         self.check_cancelled()
         fetched["source_availability"] = self.availability[secid]
@@ -274,6 +287,7 @@ class IssRefreshFetcher:
         )
 
     def __call__(self, seg: dict[str, Any]) -> SegmentFetchResult:
+        self.failure_detail = None
         files: dict[str, bytes] = {}
         for leg in ("near", "far"):
             secid, tf = seg[leg], seg["timeframe"]
@@ -282,7 +296,7 @@ class IssRefreshFetcher:
                 start, end = self.bounds.get(key, (seg["window_from"], seg["window_till"]))
                 result = self._fetch_leg(secid, tf, start, min(end, date.today().isoformat()))
                 if isinstance(result, str):
-                    return SegmentFetchResult(False, result)
+                    return SegmentFetchResult(False, result, detail=self.failure_detail)
                 self.completed[key] = result
             rel, raw = self.completed[key]
             files[rel] = raw

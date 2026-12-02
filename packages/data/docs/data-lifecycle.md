@@ -321,3 +321,36 @@ a mandatory window, invent a weekday/hourly calendar, explain a funding gap, or
 exclude a required dataset on their own. Cross-source daily/session-gap
 reconciliation remains a separate check. No synthetic bars or zero funding
 values are introduced by this contract.
+
+### Daily source reconciliation
+
+Global refresh additionally queries **board-specific** daily history with
+`TRADEDATE`, `SECID`, `BOARDID`, `NUMTRADES`, `VOLUME`, and `SETTLEPRICE` for each
+required daily inventory. A stable cursor total, advancing actual offsets,
+identity, bounds and ordered unique dates are verified; short history pages do
+not imply completion. Exact original history responses are retained as receipts
+in `iss-daily-candle-sessions.v1` and replayed at reuse, staging and publication.
+
+A missing candle on a published zero-trade day is recorded as `no_trade_days`,
+without filling a price or dropping settlement/funding events. Null trade counts
+remain explicitly `unknown_trade_count_days`, never zero. This is reconciliation
+against the published source inventory, not independent proof of all exchange
+sessions. Days absent from both source inventories are not invented as weekends,
+holidays or expected trading days.
+
+When history reports trades but the daily candle inventory has no bar, a fresh
+single-day candle query distinguishes a retrieval discrepancy (the bar is now
+returned) from a source contradiction (the source still returns no bar). Either
+blocks publication; the former requires retrying the full range, not silently
+patching the original receipt-bound inventory. Candles without matching published
+history also block the daily check. Reports retain the instrument/date detail.
+
+New daily global publications require `session_gaps=reconciled_published_history`
+in addition to usable observations and verified candle retrieval. This label
+means agreement with the captured history snapshot; unknown trade-count absences
+remain explicit in that evidence, not asserted as no-trade days. Legacy datasets
+are still usable for existing analysis but need this extra source verification
+before a new global refresh can publish them. Hourly inventory remains
+`not_assessed` for session reconciliation: calendar-date comparison against daily
+TRADEDATE is prohibited. This policy does not introduce synthetic candles or make
+positive turnover a prerequisite for held-position financing.

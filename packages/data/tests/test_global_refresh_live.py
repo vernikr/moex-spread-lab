@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from candle_evidence_fixtures import availability_response, with_inventory
+from candle_evidence_fixtures import availability_response, session_response, with_inventory
 from mart_test_fixtures import add_mart_support
 from moex_spread_lab.data import universe
 from moex_spread_lab.data.lake import refresh_publication
@@ -35,7 +35,7 @@ class JsonResponse(io.BytesIO):
 
 def candle_transport(calls, *, empty=False, price=100):
     def opener(request, **_kwargs):
-        availability = availability_response(request.full_url)
+        availability = availability_response(request.full_url) or session_response(request.full_url)
         if availability is not None:
             return JsonResponse(json.dumps(availability).encode())
         if int(parse_qs(urlsplit(request.full_url).query)["start"][0]):

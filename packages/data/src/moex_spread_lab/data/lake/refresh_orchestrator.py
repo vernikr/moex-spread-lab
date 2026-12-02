@@ -43,6 +43,9 @@ FAILURE_REASONS = frozenset(
         "tls_error",
         "invalid_data",
         "candle_retrieval_unverified",
+        "candle_history_unverified",
+        "candle_retrieval_gap",
+        "candle_source_inconsistent",
         "invalid_window",
     }
 )
@@ -53,6 +56,7 @@ class SegmentFetchResult:
     obtained: bool
     reason_code: str = "ok"
     payload_files: dict[str, bytes] | None = None
+    detail: str | None = None
 
 
 @dataclass(frozen=True)
@@ -161,7 +165,12 @@ def _fetch_segment(
         result = _fetch_with_backoff(seg, fetcher, options)
         if not result.obtained:
             code = result.reason_code if result.reason_code in FAILURE_REASONS else "invalid_data"
-            return {"id": seg["id"], "obtained": False, "reason_code": code}
+            return {
+                "id": seg["id"],
+                "obtained": False,
+                "reason_code": code,
+                **({"detail": result.detail} if result.detail else {}),
+            }
         try:
             staging.store(seg, result.payload_files or {})
         except (ValueError, OSError):

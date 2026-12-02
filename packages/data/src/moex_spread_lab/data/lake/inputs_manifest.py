@@ -17,6 +17,7 @@ from moex_spread_lab.core.w0 import (
 from moex_spread_lab.data import universe as _universe
 
 from ..iss.candle_coverage import verified_inventory
+from ..iss.candle_sessions import verified_daily_sessions
 from .bar_types import DataLakeError, resolve_h1_source
 from .contract_refresh import read_terms
 from .io import atomic_write_json
@@ -163,6 +164,19 @@ def _inventory_status(
     return False, "usable", "candle_retrieval_unverified"
 
 
+def _session_status(paths: tuple[Path, Path], start: str, end: str, timeframe: str) -> str:
+    if timeframe != "1d":
+        return "not_assessed"
+    try:
+        if all(
+            verified_daily_sessions(json.loads(path.read_bytes()), start, end) for path in paths
+        ):
+            return "reconciled_published_history"
+    except (OSError, ValueError):
+        pass
+    return "unverified"
+
+
 def _pair_tf_entry(
     root: Path,
     pair: dict[str, str],
@@ -205,7 +219,7 @@ def _pair_tf_entry(
         "status": status,
         "observations": "usable" if usable else "insufficient",
         "retrieval": "verified" if retrieved else "unverified",
-        "session_gaps": "not_assessed",
+        "session_gaps": _session_status((near_path, far_path), win_from, win_till, timeframe),
         "reason_code": code,
         "expiry": expiry,
     }

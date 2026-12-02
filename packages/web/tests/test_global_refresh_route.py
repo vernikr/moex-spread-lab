@@ -11,6 +11,7 @@ from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from typing import ClassVar
 
+from candle_evidence_fixtures import availability_response, session_response
 from moex_spread_lab.data import universe
 from moex_spread_lab.strategies.pair_screener import ScreenerInputs
 from moex_spread_lab.web.server import ScreenerStore, make_handler
@@ -22,16 +23,9 @@ class IssResponse(io.BytesIO):
 
 
 def transport(request, *, calls, **_kwargs):
-    if "/dates.json" in request.full_url:
-        return IssResponse(
-            json.dumps(
-                {"dates": {"columns": ["from", "till"], "data": [["2000-01-01", "2100-01-01"]]}}
-            ).encode()
-        )
-    if "/candleborders.json" in request.full_url:
-        return IssResponse(
-            json.dumps({"borders": {"columns": ["begin", "end", "interval"], "data": []}}).encode()
-        )
+    metadata = availability_response(request.full_url) or session_response(request.full_url)
+    if metadata is not None:
+        return IssResponse(json.dumps(metadata).encode())
     calls.append(request.full_url)
     if "/iss/history/" in request.full_url:
         secid = request.full_url.rsplit("/", 1)[-1].split(".")[0]

@@ -74,7 +74,13 @@ def _build_generation(
         if entry["status"] != "not_applicable"
     ]
     if any(
-        entry["status"] != "usable" or entry.get("retrieval") != "verified" for entry in required
+        entry["status"] != "usable"
+        or entry.get("retrieval") != "verified"
+        or (
+            entry["timeframe"] == "1d"
+            and entry.get("session_gaps") != "reconciled_published_history"
+        )
+        for entry in required
     ):
         raise DataLakeError("incomplete_pair_coverage")
     if require_contracts:

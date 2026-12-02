@@ -4,6 +4,9 @@ let controller = null;
 let refreshBlocked = true;
 let statusRequest = 0;
 const REASONS = {
+  candle_history_unverified: 'Дневные свечи не удалось сверить с опубликованными итогами. Прежний набор сохранён.',
+  candle_retrieval_gap: 'Контрольный запрос обнаружил потерянную дневную свечу. Повторите загрузку полного диапазона.',
+  candle_source_inconsistent: 'Источник сообщает о сделках, но не возвращает дневную свечу даже в контрольном запросе. Данные не применены.',
   historical_fx_swap_unsupported: 'Временно поддерживается расчёт с 2022-12-05: ранние своп-пункты не подтверждены. Ценовая история сохраняется.',
   tls_error: 'Не удалось проверить сертификат MOEX. Проверьте системное хранилище доверенных сертификатов; проверка TLS не отключается.',
   retryable: 'MOEX временно недоступна или ограничила частоту запросов. Автоматические повторы исчерпаны. Можно повторить загрузку недостающих данных позже.',
@@ -34,7 +37,7 @@ function renderReport(report) {
   if (report?.reason_code) rows.unshift({ id: 'Применение', reason_code: report.reason_code });
   list.replaceChildren(...rows.map(item => {
     const code = item.reason_code || item.reason;
-    return el('li', '', `${item.id}: ${REASONS[code] || 'Требуется проверка данных.'}${item.donor_secid ? ': ' + item.donor_secid : ''} (${code})`);
+    return el('li', '', `${item.id}: ${REASONS[code] || 'Требуется проверка данных.'}${item.donor_secid ? ': ' + item.donor_secid : ''} (${code})${item.detail ? ` — ${item.detail}` : ''}`);
   }));
   details.hidden = rows.length === 0;
   const retry = $('retry-missing-data');

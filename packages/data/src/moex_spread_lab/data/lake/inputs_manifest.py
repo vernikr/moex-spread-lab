@@ -16,6 +16,7 @@ from moex_spread_lab.core.w0 import (
 )
 from moex_spread_lab.data import universe as _universe
 
+from ..iss.candle_coverage import verified_inventory
 from .bar_types import DataLakeError, resolve_h1_source
 from .contract_refresh import read_terms
 from .io import atomic_write_json
@@ -25,7 +26,7 @@ if TYPE_CHECKING:
 
 INPUTS_MANIFEST_SCHEMA = "msl.inputs-manifest.v1"
 MANIFEST_RELATIVE_PATH = "data/inputs-manifest.json"
-VALID_STATUSES = frozenset({"complete", "partial", "absent", "not_applicable"})
+VALID_STATUSES = frozenset({"complete", "usable", "partial", "absent", "not_applicable"})
 
 
 def manifest_path(root: Path) -> Path:
@@ -146,6 +147,22 @@ def _leg_coverage(path: Path) -> tuple[set[str], str]:
     return _read_candle_dates(path), sha256_file(path)
 
 
+def _inventory_status(
+    paths: tuple[Path, Path], start: str, end: str, usable: bool
+) -> tuple[bool, str, str]:
+    try:
+        retrieved = all(
+            verified_inventory(json.loads(path.read_bytes()), start, end) for path in paths
+        )
+    except (OSError, ValueError):
+        retrieved = False
+    if not usable:
+        return retrieved, "partial", "few_observations"
+    if retrieved:
+        return True, "usable", "ok"
+    return False, "usable", "candle_retrieval_unverified"
+
+
 def _pair_tf_entry(
     root: Path,
     pair: dict[str, str],
@@ -170,12 +187,12 @@ def _pair_tf_entry(
         far_dates, far_sha = _leg_coverage(far_path)
     except (OSError, DataLakeError):
         return _missing_pair_entry(pair, timeframe, expiry, "absent", "invalid_data")
-    common = near_dates & far_dates
+    common = {stamp for stamp in near_dates & far_dates if win_from <= stamp[:10] <= win_till}
     h_from = min(common)[:10] if common else None
     h_till = max(common)[:10] if common else None
     digest = sha256_bytes(canonical_bytes({"near": near_sha, "far": far_sha}))
-    status = "complete" if len(common) >= 2 else "partial"
-    code = "ok" if len(common) >= 2 else "few_observations"
+    usable = len(common) >= 2
+    retrieved, status, code = _inventory_status((near_path, far_path), win_from, win_till, usable)
     return {
         "pair_id": pair_id,
         "near": near,
@@ -186,6 +203,9 @@ def _pair_tf_entry(
         "rows": len(common),
         "sha256": digest,
         "status": status,
+        "observations": "usable" if usable else "insufficient",
+        "retrieval": "verified" if retrieved else "unverified",
+        "session_gaps": "not_assessed",
         "reason_code": code,
         "expiry": expiry,
     }
@@ -208,7 +228,7 @@ def _summarize_manifest(
         if entry is None or entry["status"] == "not_applicable":
             continue
         pairs_total += 1
-        if entry["status"] == "complete":
+        if entry["status"] in {"complete", "usable"}:
             pairs_ready += 1
         else:
             code = str(entry.get("reason_code") or "unknown")

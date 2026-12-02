@@ -63,7 +63,7 @@ def _contracts(root: Path, manifest: dict[str, Any]) -> tuple[list[dict[str, Any
         pairs = cast("dict[str, dict[str, dict[str, Any]]]", pairs)
         entries = [entry for timeframes in pairs.values() for entry in timeframes.values()]
         required = [entry for entry in entries if entry["status"] != "not_applicable"]
-        if any(entry["status"] != "complete" for entry in required):
+        if any(entry["status"] not in {"complete", "usable"} for entry in required):
             raise ValueError("incomplete pair coverage")
         secids = sorted({str(entry[leg]) for entry in required for leg in ("near", "far")})
         if manifest.get("contracts_sha256") != sha256_bytes(canonical_bytes(terms)):

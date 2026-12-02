@@ -379,7 +379,7 @@ def catalog(
             dict[str, Any] | None,
             cast(dict[str, Any], manifest_pairs.get(pair["pair_id"], {})).get(timeframe),
         )
-        if m_entry is not None and m_entry.get("status") != "complete":
+        if m_entry is not None and m_entry.get("status") not in {"complete", "usable"}:
             pairs.append(_manifest_unavailable_entry(pair, spec, instruments, m_entry))
         else:
             pairs.append(

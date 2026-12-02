@@ -19,16 +19,17 @@ from moex_spread_lab.core.constants import (
 )
 from moex_spread_lab.core.w0 import W0Error
 
+from ..iss.candle_availability import fetch_candle_availability
+from ..iss.candle_coverage import verified_inventory
 from ..iss.catalog import normalize_iss_payload
 from ..iss.contract_description import contract_record, description
 from ..iss.iss_candles import fetch_candle_series
-from ..iss.iss_http import IssIntakeError, fetch_json_with_raw
+from ..iss.iss_http import IssIntakeError, cache_page_is_eligible, fetch_json_with_raw
 from .bar_types import DataLakeError
 from .contract_refresh import prepare_contracts
 from .history_refresh import prepare_history
 from .inputs_manifest import resolve_candle_source
 from .legacy_series import read_legacy_series
-from .refresh_merge import overlap_start, payload_watermark
 from .refresh_orchestrator import (
     ProgressCallback,
     RefreshOptions,
@@ -67,20 +68,22 @@ def _load_existing(
 
 
 def _covers(payload: dict[str, Any] | None, start: str, end: str) -> bool:
-    if not payload:
+    if not payload or not verified_inventory(payload, start, end):
         return False
-    rows = payload["rows"]
-    if len(rows) < 2:
-        return False
-    lower = str(payload.get("from") or rows[0]["begin"][:10])[:10]
-    upper = str(payload.get("till") or rows[-1]["begin"][:10])[:10]
-    return lower <= start <= end <= upper and any(start <= r["begin"][:10] <= end for r in rows)
+    return all(
+        cache_page_is_eligible({"cached_at": receipt.get("received_at")}, end)
+        for receipt in payload["candle_inventory"]["receipts"]
+    )
 
 
 def _merge(
     existing: dict[str, Any] | None, fetched: dict[str, Any], start: str, end: str
 ) -> dict[str, Any]:
-    old_rows = {r["begin"]: r for r in existing["rows"]} if existing else {}
+    old_rows = (
+        {r["begin"]: r for r in existing["rows"] if not start <= r["begin"][:10] <= end}
+        if existing
+        else {}
+    )
     for row in fetched["rows"]:
         previous = old_rows.get(row["begin"])
         prices = ("open", "high", "low", "close", "volume", "value", "end")
@@ -90,6 +93,10 @@ def _merge(
     base = existing or fetched
     return {
         **base,
+        "candle_inventory": fetched["candle_inventory"],
+        "source_availability": fetched["source_availability"],
+        "retrieval": fetched["retrieval"],
+        "board": fetched["board"],
         "from": min(str(base.get("from") or start), start),
         "till": max(str(base.get("till") or end), end),
         "rows": rows,
@@ -138,6 +145,7 @@ class IssRefreshFetcher:
         self.bounds = _bounds(plan)
         self.contract_catalog: list[dict[str, Any]] | None = None
         self.completed: dict[tuple[str, str], tuple[str, bytes]] = {}
+        self.availability: dict[str, dict[str, Any]] = {}
 
     def _open(self, request: urllib.request.Request | str, **kwargs: Any) -> Any:
         self.check_cancelled()
@@ -145,20 +153,18 @@ class IssRefreshFetcher:
             request = urllib.request.Request(request)
         return self.opener(request, **kwargs)
 
-    def _request(
-        self, secid: str, tf: str, start: str, end: str, payload: dict[str, Any] | None
-    ) -> dict[str, Any] | str:
-        from_date = start
-        watermark = payload_watermark(payload)
-        if payload and watermark and str(payload.get("from") or "9999") <= start:
-            from_date = max(start, overlap_start(payload, watermark, 5).isoformat())
+    def _request(self, secid: str, tf: str, start: str, end: str) -> dict[str, Any] | str:
         if is_offline_only():
             return "source_refused"
         try:
+            if secid not in self.availability:
+                self.availability[secid] = fetch_candle_availability(
+                    secid, board="RFUD", timeout=ISS_TIMEOUT_S, opener=self._open
+                )
             fetched = fetch_candle_series(
                 secid=secid,
                 interval=60 if tf == "1h" else 24,
-                from_date=from_date,
+                from_date=start,
                 till_date=end,
                 retries=0,
                 timeout=ISS_TIMEOUT_S,
@@ -168,6 +174,7 @@ class IssRefreshFetcher:
         except IssIntakeError as exc:
             return _failure(exc)
         self.check_cancelled()
+        fetched["source_availability"] = self.availability[secid]
         return fetched if fetched["rows"] else "empty_response"
 
     def _fetch_leg(self, secid: str, tf: str, start: str, end: str) -> tuple[str, bytes] | str:
@@ -177,12 +184,10 @@ class IssRefreshFetcher:
             return rel, original
         if not start or not end or start > end:
             return "invalid_window"
-        fetched = self._request(secid, tf, start, end, payload)
+        fetched = self._request(secid, tf, start, end)
         if isinstance(fetched, str):
             return fetched
         merged = _merge(payload, fetched, start, end)
-        if payload and merged["rows"] == payload["rows"] and original:
-            return rel, original
         return rel, (
             json.dumps(merged, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
         ).encode()

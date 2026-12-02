@@ -46,7 +46,9 @@ def test_build_inputs_manifest_is_byte_reproducible(tmp_path: Path) -> None:
     assert first["manifest_sha256"] == second["manifest_sha256"]
 
     d1 = first["pairs"][pair["pair_id"]]["1d"]
-    assert d1["status"] == "complete"
+    assert d1["status"] == "usable"
+    assert d1["retrieval"] == "unverified"
+    assert d1["session_gaps"] == "not_assessed"
     assert d1["rows"] == 2
     assert d1["from"] == "2026-06-01"
     assert d1["till"] == "2026-06-02"

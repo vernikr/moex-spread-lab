@@ -9,6 +9,7 @@ from typing import Any, cast
 
 from moex_spread_lab.core.w0 import sha256_bytes
 
+from ..iss.candle_coverage import verified_inventory
 from .bar_types import DataLakeError
 from .io import atomic_write_bytes, atomic_write_json
 from .legacy_series import LegacyCandleSeries, read_legacy_series
@@ -36,6 +37,10 @@ def _check_segment(
             raise DataLakeError("staged interval mismatch")
         if Path(rel).name != f"{value.secid}_{value.timeframe}.json":
             raise DataLakeError("staged path mismatch")
+        if not verified_inventory(
+            {**value.legacy_metadata, "rows": value.bars}, seg["window_from"], seg["window_till"]
+        ):
+            raise DataLakeError("candle_retrieval_unverified")
         seen[value.secid] = {
             r["begin"]
             for r in value.bars
@@ -107,8 +112,11 @@ class RefreshStaging:
                 if not records or not set(records) <= allowed_paths(seg) or set(records) & invalid:
                     raise DataLakeError("invalid staged inputs")
                 _check_segment(seg, records, parsed)
-            except (KeyError, ValueError):
-                report.update(obtained=False, reason_code="invalid_data")
+            except (KeyError, ValueError) as exc:
+                code = {"candle_retrieval_unverified": "candle_retrieval_unverified"}.get(
+                    str(exc), "invalid_data"
+                )
+                report.update(obtained=False, reason_code=code)
                 self.cache.pop(seg["id"], None)
         atomic_write_json(self.path / "completed.json", self.cache)
         return files

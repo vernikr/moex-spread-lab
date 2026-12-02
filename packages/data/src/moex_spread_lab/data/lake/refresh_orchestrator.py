@@ -42,6 +42,7 @@ FAILURE_REASONS = frozenset(
         "empty_response",
         "tls_error",
         "invalid_data",
+        "candle_retrieval_unverified",
         "invalid_window",
     }
 )

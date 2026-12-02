@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from candle_evidence_fixtures import with_inventory
 from mart_test_fixtures import add_mart_support
 from moex_spread_lab.data import universe as _universe
 from moex_spread_lab.data.lake.inputs_manifest import read_inputs_manifest
@@ -20,30 +21,32 @@ from moex_spread_lab.data.lake.refresh_orchestrator import (
 
 
 def _candle_bytes(secid: str, interval: int, vol: int = 200) -> bytes:
-    return json.dumps(
-        {
-            "schema_version": "iss-candles.v1",
-            "secid": secid,
-            "interval": interval,
-            "timeframe": "1d" if interval == 24 else "1h",
-            "rows": [
-                {
-                    "begin": "2026-06-01 00:00:00",
-                    "end": "2026-06-01 23:59:59",
-                    "open": 100.0,
-                    "close": 100.0,
-                    "volume": vol,
-                },
-                {
-                    "begin": "2026-06-02 00:00:00",
-                    "end": "2026-06-02 23:59:59",
-                    "open": 101.0,
-                    "close": 101.0,
-                    "volume": vol,
-                },
-            ],
-        }
-    ).encode("utf-8")
+    return with_inventory(
+        json.dumps(
+            {
+                "schema_version": "iss-candles.v1",
+                "secid": secid,
+                "interval": interval,
+                "timeframe": "1d" if interval == 24 else "1h",
+                "rows": [
+                    {
+                        "begin": "2026-06-01 00:00:00",
+                        "end": "2026-06-01 23:59:59",
+                        "open": 100.0,
+                        "close": 100.0,
+                        "volume": vol,
+                    },
+                    {
+                        "begin": "2026-06-02 00:00:00",
+                        "end": "2026-06-02 23:59:59",
+                        "open": 101.0,
+                        "close": 101.0,
+                        "volume": vol,
+                    },
+                ],
+            }
+        ).encode("utf-8")
+    )
 
 
 def test_required_inputs_separates_a_b_c_classes(tmp_path: Path) -> None:

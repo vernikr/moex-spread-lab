@@ -73,7 +73,9 @@ def _build_generation(
         for entry in tf_map.values()
         if entry["status"] != "not_applicable"
     ]
-    if any(entry["status"] != "complete" for entry in required):
+    if any(
+        entry["status"] != "usable" or entry.get("retrieval") != "verified" for entry in required
+    ):
         raise DataLakeError("incomplete_pair_coverage")
     if require_contracts:
         validate_required_terms(

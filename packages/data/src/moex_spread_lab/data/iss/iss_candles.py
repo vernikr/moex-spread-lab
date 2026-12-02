@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import math
@@ -19,6 +20,7 @@ from moex_spread_lab.core.constants import (
     ISS_TIMEOUT_S,
 )
 
+from .candle_coverage import seal_inventory
 from .iss_http import (
     CANDLE_FIELDS,
     CANDLE_INTERVAL_LABELS,
@@ -139,7 +141,7 @@ def _try_load_cached_page(
 
 def _fetch_network_candle_page(
     req: _CandleSeriesRequest, url: str
-) -> tuple[dict[str, Any], str, str]:
+) -> tuple[dict[str, Any], str, str, bytes]:
     if req.delay_seconds:
         time.sleep(req.delay_seconds)
     last_error: IssIntakeError | None = None
@@ -150,7 +152,7 @@ def _fetch_network_candle_page(
             )
             if req.raw_sink is not None:
                 req.raw_sink(url, raw, received_at, raw_sha256)
-            return payload, received_at, raw_sha256
+            return payload, received_at, raw_sha256, raw
         except IssIntakeError as exc:
             last_error = exc
             if attempt < req.retries:
@@ -161,7 +163,7 @@ def _fetch_network_candle_page(
 
 def _load_or_fetch_page_rows(
     req: _CandleSeriesRequest, series_cache: Path | None, page: int, start: int
-) -> tuple[list[dict[str, Any]], str]:
+) -> tuple[list[dict[str, Any]], str, dict[str, Any]]:
     url = _candles_url(
         req.base_url, req.board, req.secid, req.interval, req.from_date, req.till_date, start
     )
@@ -177,7 +179,7 @@ def _load_or_fetch_page_rows(
     source = "cache" if page_result is not None else "network"
     if page_result is None:
         request_started_at = cache_timestamp()
-        payload, received_at, raw_sha256 = _fetch_network_candle_page(req, url)
+        payload, received_at, raw_sha256, raw = _fetch_network_candle_page(req, url)
         rows = normalize_candles(
             payload,
             secid=req.secid,
@@ -192,26 +194,35 @@ def _load_or_fetch_page_rows(
             "start": start,
             "rows": rows,
             "cached_at": request_started_at,
+            "receipt": {
+                "base_url": req.base_url,
+                "url": url,
+                "received_at": received_at,
+                "raw_response_sha256": raw_sha256,
+                "raw_base64": base64.b64encode(raw).decode("ascii"),
+            },
         }
         if cache_path is not None:
             atomic_cache_write(cache_path, page_result)
     rows = cast(list[dict[str, Any]], page_result["rows"])
     if req.interval == 4:
         rows = [{**row, "timeframe": CANDLE_INTERVAL_LABELS[4]} for row in rows]
-    return rows, source
+    return rows, source, cast(dict[str, Any], page_result.get("receipt", {}))
 
 
 def _paginate_candle_rows(
     req: _CandleSeriesRequest,
-) -> tuple[list[dict[str, Any]], int, list[dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], int, list[dict[str, Any]], list[dict[str, Any]]]:
     series_cache = req.cache_dir / req.secid / str(req.interval) if req.cache_dir else None
     all_rows: list[dict[str, Any]] = []
     page_cache: list[dict[str, Any]] = []
+    receipts: list[dict[str, Any]] = []
     page = 0
     while True:
         start = len(all_rows)
-        rows, source = _load_or_fetch_page_rows(req, series_cache, page, start)
+        rows, source, receipt = _load_or_fetch_page_rows(req, series_cache, page, start)
         page_cache.append({"start": start, "source": source})
+        receipts.append(receipt)
         if rows and all_rows and rows[0]["begin"] <= all_rows[-1]["begin"]:
             raise IssIntakeError(
                 f"candle pagination did not advance: {req.secid} interval={req.interval} start={start}"
@@ -225,7 +236,7 @@ def _paginate_candle_rows(
                 f"candle retrieval incomplete: page limit reached for {req.secid} "
                 f"interval={req.interval}; retry without a page limit"
             )
-    return all_rows, page, page_cache
+    return all_rows, page, page_cache, receipts
 
 
 def fetch_candle_series(  # noqa: PLR0913 - explicit keyword arguments preserve the public API
@@ -270,10 +281,10 @@ def fetch_candle_series(  # noqa: PLR0913 - explicit keyword arguments preserve 
         opener,
         raw_sink,
     )
-    all_rows, page, page_cache = _paginate_candle_rows(req)
+    all_rows, page, page_cache, receipts = _paginate_candle_rows(req)
     deduped = {str(row["begin"]): row for row in all_rows}
     rows = [deduped[key] for key in sorted(deduped)]
-    return {
+    result = {
         "schema_version": "iss-candles.v1",
         "secid": secid,
         "board": board,
@@ -297,3 +308,6 @@ def fetch_candle_series(  # noqa: PLR0913 - explicit keyword arguments preserve 
         "price_interpretation": "candle_price_proxy_for_medium_term_analysis",
         "rows": rows,
     }
+
+    result["candle_inventory"] = seal_inventory(result, receipts)
+    return result

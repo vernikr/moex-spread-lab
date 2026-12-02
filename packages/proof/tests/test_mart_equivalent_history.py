@@ -19,6 +19,8 @@ def workspace(tmp_path):
     path = tmp_path / "data/w1/current-intake.json"
     existing = json.loads(path.read_bytes())["instruments"]
     target, _, _ = source_fixture(tmp_path)
+    for candle in (tmp_path / "data/w1/candles").glob("*.json"):
+        candle.write_bytes(candle.read_bytes().replace(b"2026-01", b"2025-01"))
     term = json.loads(path.read_bytes())["instruments"][0]
     merged = [{**t, **term} if t["secid"] == "FAR" else t for t in existing]
     path.write_text(json.dumps({"instruments": merged}))

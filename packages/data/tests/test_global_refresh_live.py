@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from candle_evidence_fixtures import availability_response, with_inventory
 from mart_test_fixtures import add_mart_support
 from moex_spread_lab.data import universe
 from moex_spread_lab.data.lake import refresh_publication
@@ -34,6 +35,9 @@ class JsonResponse(io.BytesIO):
 
 def candle_transport(calls, *, empty=False, price=100):
     def opener(request, **_kwargs):
+        availability = availability_response(request.full_url)
+        if availability is not None:
+            return JsonResponse(json.dumps(availability).encode())
         if int(parse_qs(urlsplit(request.full_url).query)["start"][0]):
             return JsonResponse(json.dumps({"candles": {"columns": FIELDS, "data": []}}).encode())
         calls.append(request.full_url)
@@ -101,7 +105,8 @@ def test_live_adapter_publishes_manifest_and_noop_does_not_touch_inputs(tmp_path
     assert manifest_path(tmp_path) == tmp_path / "data/w1/inputs-manifest.json"
     manifest = read_inputs_manifest(tmp_path)
     assert manifest is not None
-    assert manifest["pairs"][PAIR["pair_id"]]["1h"]["status"] == "complete"
+    assert manifest["pairs"][PAIR["pair_id"]]["1h"]["status"] == "usable"
+    assert manifest["pairs"][PAIR["pair_id"]]["1h"]["retrieval"] == "verified"
     before = file_snapshot(tmp_path)
     marker = manifest_path(tmp_path).stat().st_mtime_ns
     calls.clear()
@@ -124,7 +129,7 @@ def test_atomic_exchange_failure_keeps_old_generation(tmp_path, options, monkeyp
 
     def changed(seg):
         files = {
-            rel: raw.replace(b"100", b"101")
+            rel: with_inventory(raw.replace(b"100", b"101"))
             for rel, raw in before.items()
             if rel.endswith("_1h.json")
         }
@@ -258,7 +263,7 @@ def test_incremental_request_reuses_watermark_and_overlap(tmp_path, options, mon
     monkeypatch.setitem(universe.HISTORY_WINDOWS, PAIR["pair_id"], ("2026-06-01", "2026-06-03"))
     calls = []
     result = refresh(tmp_path, options, calls)
-    assert result["unchanged"]
+    assert result["applied"]
     assert len(calls) == 2
     assert all(parse_qs(urlsplit(url).query)["from"] == ["2026-06-01"] for url in calls)
 
@@ -278,7 +283,7 @@ def test_successful_exchange_replaces_both_legs_and_manifest(tmp_path, options):
         return SegmentFetchResult(
             True,
             payload_files={
-                rel: raw.replace(b"100", b"101")
+                rel: with_inventory(raw.replace(b"100", b"101"))
                 for rel, raw in before.items()
                 if rel.endswith("_1h.json")
             },
@@ -336,7 +341,9 @@ def test_refresh_requires_exact_specifications_and_publishes_them_atomically(
 
     def opener(request, **kwargs):
         requests.append(request.full_url)
-        if "/candles." in request.full_url:
+        if any(
+            part in request.full_url for part in ("/candles.", "/dates.json", "/candleborders.json")
+        ):
             return candles(request, **kwargs)
         if "/engines/" not in request.full_url:
             fields = {
@@ -403,7 +410,7 @@ def test_description_primary_tick_fallback_and_atomic_admission(tmp_path, option
     def opener(request, **kwargs):
         url = request.full_url
         calls.append(url)
-        if "/candles." in url:
+        if any(part in url for part in ("/candles.", "/dates.json", "/candleborders.json")):
             return candles(request, **kwargs)
         if "/engines/" not in url:
             fields = {
@@ -430,7 +437,7 @@ def test_description_primary_tick_fallback_and_atomic_admission(tmp_path, option
     fetch = make_iss_fetcher(tmp_path, options=options, opener=opener)
     result = run_refresh(tmp_path, fetch, options=options)
     assert result["applied"] is compatible
-    assert "/iss/securities/FAR.json" in next(u for u in calls if "/candles." not in u)
+    assert any("/iss/securities/FAR.json" in u for u in calls)
     if not compatible:
         assert file_snapshot(tmp_path) == before
         return

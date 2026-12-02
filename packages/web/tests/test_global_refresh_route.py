@@ -6,6 +6,7 @@ import io
 import json
 import threading
 import urllib.request
+from functools import partial
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from typing import ClassVar
@@ -18,6 +19,82 @@ from moex_spread_lab.web.server import ScreenerStore, make_handler
 class IssResponse(io.BytesIO):
     status = 200
     headers: ClassVar = {"Content-Type": "application/json"}
+
+
+def transport(request, *, calls, **_kwargs):
+    if "/dates.json" in request.full_url:
+        return IssResponse(
+            json.dumps(
+                {"dates": {"columns": ["from", "till"], "data": [["2000-01-01", "2100-01-01"]]}}
+            ).encode()
+        )
+    if "/candleborders.json" in request.full_url:
+        return IssResponse(
+            json.dumps({"borders": {"columns": ["begin", "end", "interval"], "data": []}}).encode()
+        )
+    calls.append(request.full_url)
+    if "/iss/history/" in request.full_url:
+        secid = request.full_url.rsplit("/", 1)[-1].split(".")[0]
+        return IssResponse(
+            json.dumps(
+                {
+                    "history": {
+                        "columns": ["TRADEDATE", "SECID", "SETTLEPRICE", "SWAPRATE"],
+                        "data": [
+                            ["2026-06-01", secid, 100, 0.25],
+                            ["2026-06-02", secid, 101, 0.0],
+                        ],
+                    },
+                    "history.cursor": {"columns": ["INDEX", "TOTAL"], "data": [[0, 2]]},
+                }
+            ).encode()
+        )
+    if "/candles." not in request.full_url:
+        secid = request.full_url.rsplit("/", 1)[-1].split(".")[0]
+        if "/engines/" not in request.full_url:
+            description = {
+                "SECID": secid,
+                "LOTSIZE": "1",
+                "UNIT": "в российских рублях за 1 единицу",
+                "LSTDELDATE": "2027-01-01",
+            }
+            return IssResponse(
+                json.dumps(
+                    {
+                        "description": {
+                            "columns": ["name", "value"],
+                            "data": list(description.items()),
+                        }
+                    }
+                ).encode()
+            )
+        fields = ["SECID", "LASTDELDATE", "LOTVOLUME", "MINSTEP", "STEPPRICE", "INITIALMARGIN"]
+        return IssResponse(
+            json.dumps(
+                {
+                    "securities": {
+                        "columns": fields,
+                        "data": [[secid, "2027-01-01", 1, 1, 1, 100]],
+                    },
+                    "marketdata": {"columns": [], "data": []},
+                }
+            ).encode()
+        )
+    fields = ["begin", "end", "open", "close", "high", "low", "value", "volume"]
+    rows = [
+        [f"2026-06-0{i} 10:00:00", f"2026-06-0{i} 10:59:59", 100, 100, 100, 100, 200, 2]
+        for i in (1, 2)
+    ]
+    return IssResponse(
+        json.dumps(
+            {
+                "candles": {
+                    "columns": fields,
+                    "data": rows if "start=0" in request.full_url else [],
+                }
+            }
+        ).encode()
+    )
 
 
 def test_production_http_route_reaches_iss_and_publishes(tmp_path, monkeypatch):
@@ -45,72 +122,7 @@ def test_production_http_route_reaches_iss_and_publishes(tmp_path, monkeypatch):
         )
     )
 
-    def transport(request, **_kwargs):
-        calls.append(request.full_url)
-        if "/iss/history/" in request.full_url:
-            secid = request.full_url.rsplit("/", 1)[-1].split(".")[0]
-            return IssResponse(
-                json.dumps(
-                    {
-                        "history": {
-                            "columns": ["TRADEDATE", "SECID", "SETTLEPRICE", "SWAPRATE"],
-                            "data": [
-                                ["2026-06-01", secid, 100, 0.25],
-                                ["2026-06-02", secid, 101, 0.0],
-                            ],
-                        },
-                        "history.cursor": {"columns": ["INDEX", "TOTAL"], "data": [[0, 2]]},
-                    }
-                ).encode()
-            )
-        if "/candles." not in request.full_url:
-            secid = request.full_url.rsplit("/", 1)[-1].split(".")[0]
-            if "/engines/" not in request.full_url:
-                description = {
-                    "SECID": secid,
-                    "LOTSIZE": "1",
-                    "UNIT": "в российских рублях за 1 единицу",
-                    "LSTDELDATE": "2027-01-01",
-                }
-                return IssResponse(
-                    json.dumps(
-                        {
-                            "description": {
-                                "columns": ["name", "value"],
-                                "data": list(description.items()),
-                            }
-                        }
-                    ).encode()
-                )
-            fields = ["SECID", "LASTDELDATE", "LOTVOLUME", "MINSTEP", "STEPPRICE", "INITIALMARGIN"]
-            return IssResponse(
-                json.dumps(
-                    {
-                        "securities": {
-                            "columns": fields,
-                            "data": [[secid, "2027-01-01", 1, 1, 1, 100]],
-                        },
-                        "marketdata": {"columns": [], "data": []},
-                    }
-                ).encode()
-            )
-        fields = ["begin", "end", "open", "close", "high", "low", "value", "volume"]
-        rows = [
-            [f"2026-06-0{i} 10:00:00", f"2026-06-0{i} 10:59:59", 100, 100, 100, 100, 200, 2]
-            for i in (1, 2)
-        ]
-        return IssResponse(
-            json.dumps(
-                {
-                    "candles": {
-                        "columns": fields,
-                        "data": rows if "start=0" in request.full_url else [],
-                    }
-                }
-            ).encode()
-        )
-
-    monkeypatch.setattr(urllib.request, "urlopen", transport)
+    monkeypatch.setattr(urllib.request, "urlopen", partial(transport, calls=calls))
     store = ScreenerStore(ScreenerInputs(tmp_path))
     server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(store))
     thread = threading.Thread(target=server.serve_forever, daemon=True)

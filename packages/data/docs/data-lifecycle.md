@@ -283,3 +283,41 @@ merged file was retrieved completely. `coverage_status=available` remains an
 observation-availability label, not a completeness certificate. Daily and hourly
 candle timestamps must not be assumed to share trading-date semantics. No absent
 bar is synthesized by this retrieval contract.
+
+### Verified candle inventories and availability envelopes
+
+Explicit global refresh no longer trusts endpoint dates in an existing candle
+file. An `iss-candle-inventory.v1` record binds the instrument, board, interval,
+requested range and normalized OHLCV inventory to the exact received JSON bytes
+of every source page, including the terminal empty page. Receipts retain their
+original URLs, timestamps, SHA-256 and base64-encoded raw bytes. Validation
+replays offsets against those original responses and compares the entire scoped
+inventory, not only a locally recomputed content hash. Legacy normalized page
+caches without raw receipts cannot establish this proof.
+
+Reusable proofs must cover the required range and satisfy the existing
+closed-period/cache-vintage rule. Unverified or extended windows are fetched
+from their full required start, not just a recent watermark overlap. Incremental
+proof composition is deliberately not assumed. Within the fetched scope, the
+new source inventory replaces the old inventory; stale bars are not retained
+merely because they used to exist. Rows outside that scope remain retained but
+are not certified by the new proof. Global staging and candidate-publication
+checks reject unverified required inventories while preserving the active
+serving generation on failure.
+
+The inputs manifest separates `status=usable` (at least two common observations
+**inside the requested window**), `retrieval=verified|unverified`, and
+`session_gaps=not_assessed`. New manifests do not call two observations
+"complete". Old `complete` manifests remain readable for analysis. Standalone
+mart rebuilds and existing calculations can use observation-usable legacy
+inputs; this does not authorize their publication by explicit global refresh.
+
+For revalidation, the provider also captures exact `/history/.../dates.json`
+and interval-specific `/.../candleborders.json` responses once per instrument
+per attempt. Their blocks, column contracts and bounds are validated. They are
+availability **envelopes**, not an enumeration of sessions or missing bars, and
+are kept distinct from the receipt-bound candle inventory. They do not shorten
+a mandatory window, invent a weekday/hourly calendar, explain a funding gap, or
+exclude a required dataset on their own. Cross-source daily/session-gap
+reconciliation remains a separate check. No synthetic bars or zero funding
+values are introduced by this contract.

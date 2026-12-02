@@ -101,7 +101,7 @@ function openLeaf(key, preferred = '', run = true) {
   const leaf = state.leaves.get(key);
   if (!leaf || !leaf.enabled) return;
   state.leafId = key;
-  const want = mappedStrategy(preferred || activeStrategyName());
+  const want = mappedStrategy(preferred || state.windowSnapshots.get(key)?.req.strategy || activeStrategyName());
   if (state.universe === 'pair_screen') fillStrategy(want);
   else fillCalendarStrategies(want);
   const branch = state.branches.get(state.branchId);
@@ -124,7 +124,6 @@ export function findAvailableBranch(preferredKey = '') {
 export function openBranch(key, wanted = '', strategy = '', run = true) {
   const b = state.branches.get(key);
   if (!b) return false;
-  const prior = activeStrategyName();
   state.branchId = key;
   state.universe = b.kind;
   $('pair-controls').classList.toggle('hidden', state.universe !== 'pair_screen');
@@ -144,7 +143,7 @@ export function openBranch(key, wanted = '', strategy = '', run = true) {
     emit('moex:unavailable', { pair: sorted[0]?.meta || null });
     return false;
   }
-  openLeaf(selected.key, strategy || prior, run);
+  openLeaf(selected.key, strategy, run);
   $('window-list').scrollTop = 0;
   return true;
 }

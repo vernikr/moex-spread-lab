@@ -328,7 +328,7 @@ def table_matches_chart(page: Any) -> None:
     )
     expect(row.locator("[data-metric=rate]")).to_have_text(
         page.evaluate(
-            "payload.evaluation.result.annualized_excess_pp==null?'—':signed(payload.evaluation.result.annualized_excess_pp)"
+            "payload.evaluation.result.annualized_excess_pp==null?'—':new Intl.NumberFormat('ru-RU',{maximumSignificantDigits:3,useGrouping:false,signDisplay:'exceptZero'}).format(payload.evaluation.result.annualized_excess_pp)"
         )
     )
 

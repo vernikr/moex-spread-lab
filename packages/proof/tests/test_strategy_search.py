@@ -413,3 +413,5 @@ def test_all_pruned_candidates_leave_strategy_and_parameters_unchanged(service):
     assert r["selected_parameters"] is None
     assert r["selected_strategy"] is None
     assert req == before
+    assert sum(row["trials"] for row in r["rejection_summary"]) == r["trial_count"]
+    assert all("synthetic unrankable" in row["reason"] for row in r["rejection_summary"])

@@ -173,13 +173,14 @@ body.is-resizing-row,body.is-resizing-row *{cursor:row-resize!important;user-sel
 .batch-result .group-note{margin:6px 0}
 .batch-result[hidden]{display:none}
 .batch-result td small{white-space:normal}
-.window-table{table-layout:fixed;width:100%;min-width:260px;font-size:10px}
+.window-table{table-layout:auto;width:100%;min-width:260px;font-size:10px}
 .window-table .picker-row{display:table-row;padding:0;min-height:0;cursor:pointer}
 .window-table th,.window-table td{padding:4px 2px;vertical-align:middle;border-bottom:1px solid #233748}
 .window-table th{top:0;font-size:9px;z-index:2}
 .window-table th:first-child{width:20px}
-.window-table th:nth-child(3){width:44px;text-align:right}
-.window-table th:nth-child(4){width:80px;text-align:right}
+.window-table th:not(:first-child){width:auto}
+.window-table th:nth-child(n+4){text-align:right}
+.window-ticker{white-space:nowrap}
 .window-table .window-period{position:relative;white-space:normal}
 .window-period .pick-name{display:block;width:100%;padding:0;font-size:9.5px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .window-period small{font-size:9px;margin:0;color:#8399ab}

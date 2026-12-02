@@ -60,14 +60,11 @@ def presentation(page):
     )
     dates = [(r["to"], r["from"]) for r in rows]
     assert dates == sorted(dates, reverse=True)
-    assert all(
-        re.fullmatch(r"\d{4}\.\d{2}-\d{4}\.\d{2}", r["text"]) and r["wrap"] == "nowrap"
-        for r in rows
-    )
+    assert all(re.fullmatch(r"\d{4}\.\d{2}", r["text"]) and r["wrap"] == "nowrap" for r in rows)
 
 
 def metric_columns_fit(page):
-    """Four-column layout must not retain widths from the retired six-column table."""
+    """Auto-sized columns must fit their actual content rather than old fixed widths."""
     measurements = page.evaluate("""() => {
       const results = [];
       for (const width of [260, 320, 420]) {
@@ -108,13 +105,15 @@ def calendar_steps(page):
     metric_columns_fit(page)
     assert page.locator("#window-list th").all_text_contents() == [
         "",
-        "Период",
+        "Тикер",
+        "Начало",
+        "Мес.",
         "Сд.",
         "п.п./г",
     ]
     expect(page.locator("#window-list [data-gate]")).to_have_count(0)
     expect(row(page, b).locator("[data-metric=trades]")).to_have_text("0")
-    expect(row(page, b).locator("[data-metric=rate]")).to_have_text("0,00")
+    expect(row(page, b).locator("[data-metric=rate]")).to_have_text("0")
     raw = page.locator("#chart-h-spread-raw")
     expect(raw).to_be_visible()
     expect(raw).to_have_attribute("data-signal-lines", "2")
@@ -252,6 +251,14 @@ def run_funding(page, url, root):
             "не было отдельного клиринга"
         )
     change(root, "CNYRUBF", dict.fromkeys(days[17:21]))
+    # Refresh publication now promotes history into the immutable generation. Mutate
+    # the fixture's effective source, not only its superseded legacy copy.
+    from funding_fixtures import page as history_page
+
+    legacy = history_page(root, "CNYRUBF")
+    generated = root / "data/w1/history" / legacy.parent.name / legacy.name
+    if generated.exists():
+        generated.write_bytes(legacy.read_bytes())
     from mart_http_fixtures import publish_fixture_mart
 
     publish_fixture_mart(root)

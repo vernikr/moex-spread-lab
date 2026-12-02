@@ -1,5 +1,7 @@
 import {
   ISO_MONTH_LEN,
+  WINDOW_RATE_SIGNIFICANT_DIGITS,
+  CALENDAR_MONTHS_PER_YEAR,
   PROGRESS_WINDOWS_CEIL_PCT,
   PROGRESS_WINDOWS_FLOOR_PCT,
   PROGRESS_WINDOWS_TAU_MS,
@@ -8,7 +10,9 @@ import {
 import { $, FILL_RU, apiStream, cls, el, emit, finishProgress, fmt, signed, startProgress, updateProgressChannel } from './dom.js';
 import { diagnosticCode, shortReason } from './data-reasons.js';
 import { settingsKey, state, strategyLabel, targetKey } from './state.js';
-import { leafPlan, proofPlanKey } from './strategy-plans.js';
+import { proofPlanKey } from './strategy-plans.js';
+
+import { rememberWindow, windowPlan, windowSnapshot } from './window-memory.js';
 
 export const windowHeading = () => (state.universe === 'pair_screen' ? 'Исторические окна' : 'Календарные окна');
 
@@ -17,6 +21,14 @@ export const recentWindows = b =>
     (a, x) => String(x.to || '').localeCompare(String(a.to || '')) || String(x.from || '').localeCompare(String(a.from || '')) || a.key.localeCompare(x.key),
   );
 
+const rateFormat = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: WINDOW_RATE_SIGNIFICANT_DIGITS, useGrouping: false, signDisplay: 'exceptZero' });
+export function windowMonths(from, to) {
+  if (!from || !to) return '—';
+  const start = new Date(from + 'T00:00:00Z');
+  const end = new Date(to + 'T00:00:00Z');
+  const days = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0)).getUTCDate();
+  return String(Math.round((end.getUTCFullYear() - start.getUTCFullYear()) * CALENDAR_MONTHS_PER_YEAR + end.getUTCMonth() - start.getUTCMonth() + (end.getUTCDate() - start.getUTCDate()) / days));
+}
 const periodMonth = d => (d ? d.slice(0, ISO_MONTH_LEN).replace('-', '.') : '');
 
 function windowRow(l, onOpen, onCheck) {
@@ -28,9 +40,9 @@ function windowRow(l, onOpen, onCheck) {
   cb.setAttribute('aria-label', 'Включить в подбор: ' + l.period);
   cb.addEventListener('change', () => onCheck([l], cb.checked));
   const check = el('td');
-  check.append(cb);
+  if (l.enabled) check.append(cb);
   const cell = el('td', 'window-period');
-  const button = el('button', 'pick-name', l.from && l.to ? `${periodMonth(l.from)}-${periodMonth(l.to)}` : 'Нет истории');
+  const button = el('button', 'pick-name', l.from ? periodMonth(l.from) : 'Нет истории');
   button.type = 'button';
   button.title = (l.observations ? `${l.period} · ${l.observations} наблюдений` : l.period) + (l.meta?.price_source_label ? ` · ${l.meta.price_source_label}` : '');
   const unsupported = diagnosticCode(l.meta) === 'historical_fx_swap_unsupported';
@@ -52,7 +64,10 @@ function windowRow(l, onOpen, onCheck) {
     missing.setAttribute('aria-label', missing.title);
     cell.append(missing);
   }
-  row.append(check, cell);
+  const ticker = el('td', 'window-ticker', l.meta?.far || l.target.pair?.split('/').at(-1) || '—');
+  const months = el('td', 'window-number', windowMonths(l.from, l.to));
+  months.title = l.period;
+  row.append(check, ticker, cell, months);
   for (const name of ['trades', 'rate']) {
     const td = el('td', 'window-number', '—');
     td.dataset.metric = name;
@@ -73,7 +88,9 @@ export function renderWindowTable(b, onOpen, onCheck) {
   const tr = el('tr');
   for (const [label, title] of [
     ['', 'Отметить для совместного подбора'],
-    ['Период', 'Период локальной истории, без тикеров'],
+    ['Тикер', 'Тикер дальней ноги'],
+    ['Начало', 'Начальный месяц локальной истории; точные даты в подсказке'],
+    ['Мес.', 'Календарная продолжительность окна в месяцах, округлённая до целого'],
     ['Сд.', 'Число принятых входов во всей текущей симуляции; открытые позиции учитываются'],
     ['п.п./г', 'Годовая доходность сверх LQDT в процентных пунктах: проверка, если включена, иначе обучение'],
   ]) {
@@ -86,8 +103,8 @@ export function renderWindowTable(b, onOpen, onCheck) {
   $('window-list').replaceChildren(table);
 }
 
-export function cacheWindowProof(req, p) {
-  state.windowReadings.set(proofPlanKey(req), {
+export function cacheWindowProof(req, p, common = false) {
+  rememberWindow(req, {
     status: 'measured',
     selection: p.selection,
     run_id: p.run_id,
@@ -98,7 +115,7 @@ export function cacheWindowProof(req, p) {
     evaluation: p.evaluation,
     window: p.window,
     execution_reference: p.execution_reference,
-  });
+  }, common);
   paintWindowReadings();
 }
 
@@ -106,13 +123,14 @@ export function paintWindowReadings() {
   for (const row of $('window-list').querySelectorAll('tr[data-leaf]')) {
     const l = state.leaves.get(row.dataset.leaf);
     if (!l) continue;
-    const plan = leafPlan(l);
-    const reading = state.windowReadings.get(proofPlanKey(plan.req));
+    const saved = windowSnapshot(l);
+    const plan = saved || windowPlan(l);
+    const reading = saved?.reading;
     const count = row.querySelector('[data-metric=trades]');
     const rate = row.querySelector('[data-metric=rate]');
     row.dataset.reading = reading?.status || (!l.enabled ? 'missing' : 'pending');
     count.textContent = reading?.trades == null ? '—' : String(reading.trades);
-    rate.textContent = reading?.annualized_excess_pp == null ? '—' : signed(reading.annualized_excess_pp);
+    rate.textContent = reading?.annualized_excess_pp == null ? '—' : rateFormat.format(reading.annualized_excess_pp);
     rate.className = 'window-number ' + (reading?.execution_reference ? 'warn' : cls(reading?.annualized_excess_pp));
     const e = reading?.evaluation;
     const period = e?.periods?.[e.result_basis];
@@ -165,7 +183,8 @@ export function refreshWindowReadings(delay = WINDOW_READINGS_DELAY_MS) {
   state.windowReadTimer = setTimeout(async () => {
     const pending = (state.branches.get(branch)?.children || [])
       .filter(l => l.enabled)
-      .map(l => ({ leaf: l, ...leafPlan(l) }))
+      .filter(l => l.key !== state.leafId)
+      .map(l => ({ leaf: l, previous: state.windowSnapshots.get(l.key), ...windowPlan(l) }))
       .filter(p => !state.windowReadings.has(proofPlanKey(p.req)));
     if (!pending.length) return;
     const controller = new AbortController();
@@ -194,12 +213,14 @@ export function refreshWindowReadings(delay = WINDOW_READINGS_DELAY_MS) {
       }
       for (const reading of r.rows) {
         const p = wanted.get(targetKey(reading.target));
-        if (p) state.windowReadings.set(proofPlanKey(p.req), reading);
+        if (p && state.windowSnapshots.get(p.leaf.key) === p.previous) rememberWindow(p.req, reading, p.common);
       }
       paintWindowReadings();
     } catch (e) {
       if (version === state.windowReadVersion) {
-        for (const p of pending) state.windowReadings.set(proofPlanKey(p.req), { status: 'unavailable', reason: e.message });
+        for (const p of pending) {
+          if (state.windowSnapshots.get(p.leaf.key) === p.previous) rememberWindow(p.req, { status: 'unavailable', reason: e.message }, p.common);
+        }
         paintWindowReadings();
       }
     } finally {

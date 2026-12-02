@@ -10,6 +10,7 @@ from moex_spread_lab.strategies.calendar.calendar_spreads import CalendarData
 from moex_spread_lab.strategies.funding_carry.study import CarryStrategyError
 
 from .proof_kernel import StudyWindow
+from .request_validation import compact_result
 from .strategy_catalog import get_strategy_axes
 
 if TYPE_CHECKING:
@@ -185,7 +186,12 @@ def worker_report_cohort(
             rows.append(
                 (
                     idx,
-                    {**row, "run_id": single["run_id"], "evaluation": single["evaluation"]},
+                    {
+                        **row,
+                        "run_id": single["run_id"],
+                        "evaluation": single["evaluation"],
+                        "window_reading": compact_result(single),
+                    },
                     exec_ref,
                     single,
                 )

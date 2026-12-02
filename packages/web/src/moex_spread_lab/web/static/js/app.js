@@ -171,7 +171,7 @@ async function show(fromSearch = false) {
       return false;
     }
     state.payload = next;
-    cacheWindowProof(request, next);
+    cacheWindowProof(request, next, plan.common);
     state.selectedTrade = null;
     state.dayClick = { day: null, index: 0 };
     switchTab('charts');

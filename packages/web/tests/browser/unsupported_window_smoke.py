@@ -29,10 +29,13 @@ def scenario(browser):
           renderWindowTable({children:[leaf]},()=>{},()=>{});
         }""")
         row = page.locator("#window-list tbody tr")
-        expect(row).to_contain_text("2022.06-2022.09")
+        expect(row).to_contain_text("2022.06")
         expect(row).to_have_attribute(
             "title",
             "Расчёт до 05.12.2022 не поддерживается: нет подтверждённых данных фондирования",
         )
         expect(row.locator('[data-icon="download"]')).to_have_count(0)
         expect(row.locator("button")).to_be_disabled()
+        expect(row.locator("input[type=checkbox]")).to_have_count(0)
+        expect(row.locator(".window-ticker")).to_have_text("TEST")
+        expect(row.locator("td").nth(3)).to_have_text("3")

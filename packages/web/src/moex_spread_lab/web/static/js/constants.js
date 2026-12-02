@@ -204,3 +204,6 @@ export const SPLIT_PERSIST_PRECISION = 10; // why: the remembered row split is s
 export const ISO_MONTH_LEN = 7; // why: an ISO date's month token is seven characters ("2026-03"); used to label a window by its month.
 export const DEFAULT_SLIPPAGE_TICKS = 1; // why: same default execution slippage as the server (one tick) for a liquid front contract until a measured value exists.
 export const PROGRESS_SEARCH_START_PCT = 2; // why: the tuning button's first percentage matches the search bar's floor, so button and bar agree from the first frame.
+
+export const WINDOW_RATE_SIGNIFICANT_DIGITS = 3; // why: compact window rates use the user-requested three significant digits.
+export const CALENDAR_MONTHS_PER_YEAR = 12; // why: calendar duration converts year differences into months, independent of trading-session counts.

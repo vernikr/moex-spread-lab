@@ -33,7 +33,8 @@ import {
   tuneButton,
   tuneState,
 } from './strategy-plans.js';
-import { stopWindowReadings } from './window-table.js';
+import { rememberGroupWindows } from './window-memory.js';
+import { paintWindowReadings, stopWindowReadings } from './window-table.js';
 
 function adoptSearchProfile(result) {
   if (!state.sharedStrategy || !result.selected_parameters) return;
@@ -259,12 +260,15 @@ async function startTuning(runShow) {
         }
       }
     }
+    rememberGroupWindows(result);
+    paintWindowReadings();
     adoptSearchProfile(result);
     updateProgressChannel('search', PROGRESS_SEARCH_FINAL_PCT, 'Обновление графика и сводки…');
     await runShow(true);
     if (!fresh()) return;
     displayGroup(result);
-    tuneState(result.selected_parameters ? '' : result.reason || 'Нет допустимого результата. Параметры сохранены.', false);
+    const rejections = (result.rejection_summary || []).map(r => `${r.reason} (${r.trials} испытаний)`).join(' ');
+    tuneState(result.selected_parameters ? '' : [result.reason || 'Нет допустимого результата. Параметры сохранены.', rejections, rejections && result.strategy_search?.target_count > 1 ? 'Для группы указано первое препятствие каждого испытания; это не полный перечень проблем всех окон.' : ''].filter(Boolean).join(' '), false);
   } catch (e) {
     if (fresh()) tuneState(`Подбор недоступен: ${e.message}`);
   } finally {

@@ -106,6 +106,17 @@ def run_calendar(page, url):
     open_branch(page, PAIR_B)
     result = tune(page)
     assert result["selected_strategy"] == "convergence_to_ruonia"
+    assert page.evaluate(
+        """async result => {
+      const {state,targetKey}=await import('/static/js/state.js');
+      return result.group.members.every(member=>{
+        const saved=state.windowSnapshots.get(targetKey(member.target));
+        return saved?.req.strategy===member.selection.strategy
+          && state.windowReadings.get(saved.cacheKey)?.run_id===member.run_id;
+      });
+    }""",
+        result,
+    )
     assert result["group"]["result_basis"] == "validation"
     assert result["group"]["members"][0]["target"]["pair"] == "SRM3/SRU3"
     expect(page.locator("#lookback")).to_have_value("33")
@@ -136,7 +147,14 @@ def run_calendar(page, url):
 def hierarchy_steps(page, runs):
     for selector in ("#main-asset", "#window-list"):
         expect(page.locator(selector + " .picker-row input[type=checkbox]")).to_have_count(
-            page.locator(selector + " .picker-row").count()
+            page.locator(
+                selector
+                + (
+                    " .picker-row:not(.unavailable)"
+                    if selector == "#window-list"
+                    else " .picker-row"
+                )
+            ).count()
         )
     initial, count = page.evaluate("payload.run_id"), len(runs)
     leaf(page, PAIR).locator("input").check()
@@ -168,7 +186,16 @@ def compatibility_steps(page, searches):
     strategy(page, "#group-strategy", "funding_only")
     missing = page.evaluate("branches.get('pair_screen|CNYRUBF').children.find(l=>!l.enabled).key")
     missing_pair = page.evaluate("k=>leaves.get(k).target.pair", missing)
-    leaf(page, missing).locator("input").check()
+    expect(leaf(page, missing).locator("input")).to_have_count(0)
+    # Simulate an older checked selection becoming unavailable after a catalog update.
+    page.evaluate(
+        """async k=>{
+      checked.add(k);
+      (await import('/static/js/strategy-form.js')).syncEditorScope();
+      (await import('/static/js/picker.js')).refreshChecks();
+    }""",
+        missing,
+    )
     review(page)
     expect(page.locator("#compatibility-list")).to_contain_text(missing_pair)
     expect(page.locator("#compatibility-message")).to_contain_text("останется 2")
@@ -180,7 +207,7 @@ def compatibility_steps(page, searches):
     result = tune(page, "#compatibility-yes")
     assert result["selected_strategy"] == "mean_reversion", result["selected_strategy"]
     assert len(searches[-1]["targets"]) == result["group"]["member_count"] == 2
-    expect(leaf(page, missing).locator("input")).not_to_be_checked()
+    assert not page.evaluate("k=>checked.has(k)", missing)
     expect(leaf(page, PAIR).locator("input")).to_be_checked()
     expect(page.locator("#group-strategy")).to_have_value("mr")
     expect(page.locator("#lookback")).to_have_value(str(result["selected_parameters"]["lookback"]))
@@ -200,7 +227,16 @@ def compatibility_steps(page, searches):
     assert float(page.locator("#centry").input_value()) == result["selected_parameters"]["entry_z"]
     open_branch(page, PAIR_B)
     clear_checks(page)
-    leaf(page, missing).locator("input").check()
+    expect(leaf(page, missing).locator("input")).to_have_count(0)
+    # Simulate an older checked selection becoming unavailable after a catalog update.
+    page.evaluate(
+        """async k=>{
+      checked.add(k);
+      (await import('/static/js/strategy-form.js')).syncEditorScope();
+      (await import('/static/js/picker.js')).refreshChecks();
+    }""",
+        missing,
+    )
     review(page)
     expect(page.locator("#compatibility-message")).to_contain_text("не останется")
     attempts = len(searches)

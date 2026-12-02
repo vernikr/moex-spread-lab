@@ -51,6 +51,8 @@ export const state = {
   tuning: false,
   resolveCompatibility: null,
   windowReadings: new Map(),
+  windowSnapshots: new Map(),
+  windowPlans: new Map(),
   windowReadVersion: 0,
   windowReadTimer: null,
   windowReadController: null,

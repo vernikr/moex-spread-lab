@@ -73,3 +73,30 @@ The runner discovers domain suites in `tests/browser/` and supports `--filter`.
 Browser checks use isolated synthetic workspaces; install Playwright Chromium
 before running them. Set `MOEX_OFFLINE_ONLY=1` in standalone harnesses to prevent
 live ISS retrieval. Full delivery verification is `./scripts/verify.py --profile full`.
+
+## Historical-window rows (#433–#435)
+
+Rows show selection (available rows only), far-leg ticker, start month, rounded
+calendar months, trade count and three-significant-digit annual excess. Exact
+window dates and calculation diagnostics remain in tooltips. Duration uses whole
+calendar month differences plus the day-of-month fraction of the starting month,
+then rounds to the nearest integer; it is not a trading-session count. Only the
+checkbox column has an explicit width; the table uses automatic column layout.
+
+`window-memory.js` separates the last simulated request/result of each target from
+the current editor draft. A manual/automatic selector change cannot reinterpret an
+unrelated row's cache entry. Completed individual proofs and completed successful
+cohort reports record cloned request/reading snapshots; cohort responses include a
+compact `window_reading` from the actual member report, not a newly rerun strategy.
+Opening a row restores its last simulated strategy and saved parameters. Initial
+background requests pin their default plans; a slow response cannot replace a newer
+snapshot. Global research settings and dataset epoch remain part of cache identity;
+a result from a different context is not displayed as current. This is page-session
+state, not a promise of persistence across browser restarts.
+
+A failed strategy search includes a counted `rejection_summary` of reasons recorded
+for the tested proposals. Group evaluation can stop at its first inadmissible member;
+the summary is not an exhaustive audit of every member, and finite Optuna failure
+is not proof that no feasible parameter vector exists. Market-data availability,
+robustness sample size and capital/margin feasibility remain separate contracts.
+The 24-observation robustness warning is not by itself a search-admission rejection.

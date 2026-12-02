@@ -23,6 +23,7 @@ from unittest.mock import patch
 import pytest
 
 from moex_spread_lab.core.settings import save_settings
+from moex_spread_lab.core.w0 import run_id
 from moex_spread_lab.proof.proof_search import research_run
 from moex_spread_lab.proof.service import ProofService
 from proof_fixtures import fixture
@@ -50,10 +51,15 @@ BYTE_EXACT_PLATFORM = "Linux"
 # Baseline/current normalized payloads are identical after stripping only those retired keys.
 # Re-recorded for #413: research-settings.v2 removes the retired waiver preferences.
 # Baseline/current normalized results differ only in those fields and the schema marker.
-BYTE_EXACT_RUN_ID = "124891b636e16722"
-BYTE_EXACT_DIGEST = "a8bb3cbce0e902eaebae8e05307f545153b0b5a1119e1c03ce9906bb58653b1c"
+# #434 adds only compact member readings. Keep the previous financial payload pinned
+# as well: removing that additive field reproduces all previous hashes exactly.
+LEGACY_RUN_ID = "124891b636e16722"
+LEGACY_DIGEST = "a8bb3cbce0e902eaebae8e05307f545153b0b5a1119e1c03ce9906bb58653b1c"
+LEGACY_NUMERIC_DIGEST = "b92ef3b6c5a1a0f804fc22e9ef1a210837b27f354d7029e767ef3d77df252233"
+BYTE_EXACT_RUN_ID = "28b7d213ce31e0a4"
+BYTE_EXACT_DIGEST = "13251f27ad8f0b1cf8d7f4d453c707cc2ae935a9d09560f35055af258c11d736"
 # Platform-independent: floats rounded to 9 decimals, generated ids replaced.
-NUMERIC_DIGEST = "b92ef3b6c5a1a0f804fc22e9ef1a210837b27f354d7029e767ef3d77df252233"
+NUMERIC_DIGEST = "471edabbab84e9cb2714fa64e76f9edeb5dd673a40639f933bc9beb28eedd1f8"
 ROUND_DIGITS = 9
 
 
@@ -113,9 +119,19 @@ def _run_mixed_cohort(tmp_path) -> tuple[dict, list[dict]]:
     return result, events
 
 
+def _legacy_projection(result):
+    projected = json.loads(json.dumps(result))
+    for member in projected["group"]["members"]:
+        member.pop("window_reading")
+    projected.pop("run_id")
+    return {**projected, "run_id": run_id(projected)}
+
+
 def test_mixed_cohort_payload_is_unchanged_on_every_platform(tmp_path):
     """The regression guard: same numbers, same stages, wherever the suite runs."""
     result, events = _run_mixed_cohort(tmp_path)
+    old = _canonical(_numeric_form(_legacy_projection(result))).replace(str(tmp_path), "$ROOT")
+    assert hashlib.sha256(old.encode()).hexdigest() == LEGACY_NUMERIC_DIGEST
     numeric = _canonical(_numeric_form(result)).replace(str(tmp_path), "$ROOT")
     assert hashlib.sha256(numeric.encode()).hexdigest() == NUMERIC_DIGEST, (
         "the search result changed; re-record NUMERIC_DIGEST only with a justified plan deviation"
@@ -133,6 +149,12 @@ def test_mixed_cohort_payload_is_unchanged_on_every_platform(tmp_path):
 def test_mixed_cohort_full_payload_and_run_id_before_decomposition(tmp_path):
     """The strictest guard, on the platform its golden was recorded on."""
     result, _ = _run_mixed_cohort(tmp_path)
+    projected = _legacy_projection(result)
+    assert projected["run_id"] == LEGACY_RUN_ID
+    assert (
+        hashlib.sha256(_canonical(projected).replace(str(tmp_path), "$ROOT").encode()).hexdigest()
+        == LEGACY_DIGEST
+    )
     canonical = _canonical(result).replace(str(tmp_path), "$ROOT")
     assert result["run_id"] == BYTE_EXACT_RUN_ID
     assert hashlib.sha256(canonical.encode()).hexdigest() == BYTE_EXACT_DIGEST

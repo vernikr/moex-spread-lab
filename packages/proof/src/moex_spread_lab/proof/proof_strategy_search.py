@@ -5,6 +5,7 @@ Each declared family gets a full TPE budget; inadmissible targets are reported b
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, cast
@@ -263,7 +264,13 @@ def _no_winner(run: Run) -> Obj:
         "status": "no_admissible_candidate",
         "trial_count": len(run.records),
         "candidates": run.records,
-        "reason": "Нет допустимого результата ни у одной общей стратегии. Стратегия и параметры сохранены.",
+        "reason": "Среди испытанных вариантов допустимого результата не найдено. Стратегия и параметры сохранены.",
+        "rejection_summary": [
+            {"reason": reason, "trials": count}
+            for reason, count in Counter(
+                str(row["reason"]) for row in run.records if row.get("reason")
+            ).most_common()
+        ],
     }
     return {**result, "run_id": run_id(result)}
 

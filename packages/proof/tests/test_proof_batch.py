@@ -170,6 +170,19 @@ def test_one_maximum_across_disjoint_training_windows_and_both_native_spellings(
     g = result["group"]
     assert g["member_count"] == 2
     cal, pair = g["members"]
+    for member in (cal, pair):
+        reading = member["window_reading"]
+        assert reading["run_id"] == member["run_id"]
+        assert reading["selection"]["strategy"] == member["selection"]["strategy"]
+        assert all(
+            reading["selection"]["parameters"][k] == v
+            for k, v in member["selection"]["parameters"].items()
+        )
+        assert (
+            reading["annualized_excess_pp"]
+            == member["evaluation"]["result"]["annualized_excess_pp"]
+        )
+        assert isinstance(reading["trades"], int)
     assert [cal["target"], pair["target"]] == [C, P]
     assert (
         cal["evaluation"]["periods"]["validation"][-1]

@@ -152,7 +152,7 @@ async function show(fromSearch = false, inspectOnly = false) {
       }));
     }
     paintPlateaus(null, 'Окно недоступно для финансового расчёта.');
-    status('Просмотр исходных данных без симуляции.');
+    status('');
     try {
       await showWindowContext(state.leaves.get(state.leafId).target, fresh);
     } catch (error) {
@@ -251,7 +251,14 @@ async function show(fromSearch = false, inspectOnly = false) {
     if (fresh()) {
       status(e.message);
       paintPlateaus(null, e.message);
-      if (!primaryShown) emptyProof('Нет результата для текущих параметров.');
+      if (!primaryShown) {
+        emptyProof('Финансовый расчёт недоступен. Загружаются доступные цены…');
+        try {
+          await showWindowContext(state.leaves.get(state.leafId).target, fresh);
+        } catch (contextError) {
+          if (fresh()) emptyProof('Финансовый расчёт и локальные цены недоступны.');
+        }
+      }
     }
   } finally {
     if (fresh()) {

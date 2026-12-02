@@ -69,6 +69,8 @@ def test_migration_partial_writes_and_last_snapshot(tmp_path: Path):
         "random_seed": 0,
         "margin_method": "constant_10pct_larger_leg",
         "optuna_trials": 80,
+        "optuna_startup_trials": 10,
+        "search_parameter_bounds": {},
         "search_start_parameters": {},
     }
     assert path.read_text() == legacy
@@ -84,6 +86,8 @@ def test_migration_partial_writes_and_last_snapshot(tmp_path: Path):
         "random_seed": 41,
         "margin_method": "constant_10pct_larger_leg",
         "optuna_trials": 80,
+        "optuna_startup_trials": 10,
+        "search_parameter_bounds": {},
         "search_start_parameters": {},
     }
 
@@ -144,7 +148,12 @@ def test_legacy_screen_settings_do_not_exclude_windows_from_search(
     result = research_run(svc, req, optimize=True)
     assert preview["member_count"] == 2
     for key, value in cfg.items():
-        if key not in {"optuna_trials", "search_start_parameters"}:
+        if key not in {
+            "optuna_trials",
+            "search_start_parameters",
+            "optuna_startup_trials",
+            "search_parameter_bounds",
+        }:
             assert preview[key] == value
     assert preview.get("excluded", []) == []
     assert result.get("excluded", []) == []

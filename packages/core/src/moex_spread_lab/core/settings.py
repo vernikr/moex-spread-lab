@@ -17,6 +17,7 @@ from typing import Any, cast
 
 from moex_spread_lab.core.constants import (
     DEFAULT_INITIAL_CAPITAL_RUB,
+    DEFAULT_OPTUNA_STARTUP_TRIALS,
     DEFAULT_RANDOM_SEED,
     DEFAULT_SLIPPAGE_TICKS,
     DEFAULT_VALIDATION_PERCENT,
@@ -39,6 +40,7 @@ from moex_spread_lab.core.constants import (
 )
 
 from .margin import MARGIN_METHOD, margin_metadata
+from .search_settings import SEARCH_SETTING_KEYS, parameter_bounds, startup_trials
 from .timeframes import DEFAULT_TIMEFRAME, get_timeframe
 from .w0 import W0Error, load_object
 
@@ -165,6 +167,8 @@ _VALIDATORS: dict[str, Callable[[object], object]] = {
     "margin_method": _validated_margin_method,
     "optuna_trials": _validated_optuna_trials,
     "search_start_parameters": _validated_search_starts,
+    "optuna_startup_trials": startup_trials,
+    "search_parameter_bounds": parameter_bounds,
 }
 
 
@@ -179,6 +183,8 @@ class ResearchSettings:
     price_fill: str = DEFAULT_PRICE_FILL
     random_seed: int = DEFAULT_RANDOM_SEED
     margin_method: str = MARGIN_METHOD
+    optuna_startup_trials: int = DEFAULT_OPTUNA_STARTUP_TRIALS
+    search_parameter_bounds: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
     optuna_trials: int = TRIALS_PER_STRATEGY
     search_start_parameters: dict[str, dict[str, Any]] = field(default_factory=dict)
 
@@ -189,8 +195,8 @@ class ResearchSettings:
     def metadata(self) -> dict[str, float | bool | str]:
         payload = {"schema": RESEARCH_SETTINGS_SCHEMA, **asdict(self), **margin_metadata()}
         # Search-only configuration is recorded by search reports, not manual proofs.
-        payload.pop("optuna_trials")
-        payload.pop("search_start_parameters")
+        for key in SEARCH_SETTING_KEYS:
+            payload.pop(key)
         return cast(dict[str, float | bool | str], payload)
 
     @classmethod
@@ -268,7 +274,7 @@ def save_settings(root: Path, body: object) -> dict[str, Any]:
             except W0Error:
                 # A complete legacy v2 form can still repair corrupt storage;
                 # partial writes may not erase unrelated settings.
-                required = _VALIDATORS.keys() - {"optuna_trials", "search_start_parameters"}
+                required = _VALIDATORS.keys() - SEARCH_SETTING_KEYS
                 if not required <= patch.keys():
                     raise
                 current = asdict(ResearchSettings())

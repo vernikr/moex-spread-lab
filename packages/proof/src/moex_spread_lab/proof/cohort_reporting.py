@@ -145,6 +145,8 @@ def build_cohort_result(report: CohortReport) -> _Obj:
         "trial_count": trials,
         "search_configuration": {
             "optuna_trials": settings.optuna_trials,
+            "optuna_startup_trials": settings.optuna_startup_trials,
+            "search_parameter_bounds": settings.search_parameter_bounds,
             "search_start_parameters": settings.search_start_parameters,
         },
         "candidates": records,

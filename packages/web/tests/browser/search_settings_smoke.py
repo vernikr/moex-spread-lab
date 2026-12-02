@@ -25,9 +25,18 @@ def scenario(browser):
         page.locator("#global-optuna-trials").fill("3")
         page.locator("details:has(#search-start-parameters) summary").click()
         lookback = page.locator(
-            '#search-start-parameters input[data-strategy="mean_reversion"][data-parameter="lookback"]'
+            '#search-start-parameters input[data-strategy="mean_reversion"][data-parameter="lookback"][data-role="start"]'
         )
         lookback.fill("7")
+        page.locator("#global-optuna-startup-trials").fill("0")
+        low = page.locator(
+            '#search-start-parameters input[data-strategy="mean_reversion"][data-parameter="lookback"][data-role="low"]'
+        )
+        high = page.locator(
+            '#search-start-parameters input[data-strategy="mean_reversion"][data-parameter="lookback"][data-role="high"]'
+        )
+        low.fill("6")
+        high.fill("30")
         page.locator("#apply-settings").click()
         expect(page.locator("#global-settings")).not_to_be_visible()
         page.wait_for_function(
@@ -36,12 +45,15 @@ def scenario(browser):
         open_settings_modal(page)
         expect(page.locator("#global-optuna-trials")).to_have_value("3")
         expect(lookback).to_have_value("7")
+        expect(page.locator("#global-optuna-startup-trials")).to_have_value("0")
+        expect(low).to_have_value("6")
+        expect(high).to_have_value("30")
         # Domain-valid but cross-field-invalid settings must not be persisted.
         entry = page.locator(
-            '#search-start-parameters input[data-strategy="mean_reversion"][data-parameter="entry_z"]'
+            '#search-start-parameters input[data-strategy="mean_reversion"][data-parameter="entry_z"][data-role="start"]'
         )
         exit_ = page.locator(
-            '#search-start-parameters input[data-strategy="mean_reversion"][data-parameter="exit_z"]'
+            '#search-start-parameters input[data-strategy="mean_reversion"][data-parameter="exit_z"][data-role="start"]'
         )
         entry.fill("0.5")
         exit_.fill("0.6")
@@ -59,3 +71,6 @@ def scenario(browser):
         open_settings_modal(page)
         expect(page.locator("#global-optuna-trials")).to_have_value("3")
         expect(lookback).to_have_value("7")
+        expect(page.locator("#global-optuna-startup-trials")).to_have_value("0")
+        expect(low).to_have_value("6")
+        expect(high).to_have_value("30")

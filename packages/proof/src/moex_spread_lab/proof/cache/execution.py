@@ -88,6 +88,8 @@ def _execute_cached(
         "settings": {
             **settings.metadata(),
             "optuna_trials": settings.optuna_trials,
+            "optuna_startup_trials": settings.optuna_startup_trials,
+            "search_parameter_bounds": settings.search_parameter_bounds,
             "search_start_parameters": settings.search_start_parameters,
         },
         "runtime": runtime_signature(),

@@ -56,13 +56,16 @@ BYTE_EXACT_PLATFORM = "Linux"
 # #439/#440 record search-only configuration; the pinned legacy fixture explicitly
 # supplies its historical 40 trials and initial point. Removing additive metadata
 # and compact readings retains all exact legacy financial/numeric hashes below.
+# #446/#447: Optuna 5.1 and additive bounds/warmup metadata update current identities.
+# Historical warmup=8 and independent TPE preserve legacy financial payload exactly;
+# legacy projection normalizes only library version plus previously additive metadata.
 LEGACY_RUN_ID = "124891b636e16722"
 LEGACY_DIGEST = "a8bb3cbce0e902eaebae8e05307f545153b0b5a1119e1c03ce9906bb58653b1c"
 LEGACY_NUMERIC_DIGEST = "b92ef3b6c5a1a0f804fc22e9ef1a210837b27f354d7029e767ef3d77df252233"
-BYTE_EXACT_RUN_ID = "43ca591e6a22ae1f"
-BYTE_EXACT_DIGEST = "f9338f67a4946f80548cb5d3e4f4607e530b13a5f260ed053f841e982b5f3aed"
+BYTE_EXACT_RUN_ID = "0055c1357824570d"
+BYTE_EXACT_DIGEST = "cec9057d6f8c70524d4a15c3d8fbcb1b63b3ee2c99da7114ef845558a14d255a"
 # Platform-independent: floats rounded to 9 decimals, generated ids replaced.
-NUMERIC_DIGEST = "99eaabb4f033683e8e5d642fd0c351fa2a1664deef73c60f2ffb4b4bdf6a31e3"
+NUMERIC_DIGEST = "1f17c676ee3f6bc63a38ff8860e163224c9155b5804b35b3535f7ce20de852fd"
 ROUND_DIGITS = 9
 
 
@@ -104,6 +107,7 @@ def _run_mixed_cohort(tmp_path) -> tuple[dict, list[dict]]:
             "random_seed": 41,
             "validation_percent": 25,
             "optuna_trials": 40,
+            "optuna_startup_trials": 8,
             "search_start_parameters": {
                 "mean_reversion": {"lookback": 10, "entry_z": 1.5, "exit_z": 0.5}
             },
@@ -138,6 +142,7 @@ def _legacy_projection(result):
         member.pop("window_reading")
     projected.pop("run_id")
     projected.pop("search_configuration", None)
+    projected["library_version"] = "4.9.0"
     return {**projected, "run_id": run_id(projected)}
 
 

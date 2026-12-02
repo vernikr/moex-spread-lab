@@ -191,10 +191,19 @@ def no_prepared_result(base: Obj, failures: Failures, request: Obj, targets: lis
             "excluded": excluded,
             "remaining_count": len(targets) - len(excluded),
         }
+    reasons = list(
+        dict.fromkeys(str(row["reason"]) for failure in failures for row in failure.values())
+    )
+    message = (
+        f"Расчёт окна {targets[0]['pair']} недоступен: " + " ".join(reasons)
+        if len(targets) == 1
+        else "Нет стратегии, допустимой сразу для всех выбранных окон. Отметки и параметры сохранены."
+    )
     result = {
         **base,
         "status": "no_common_strategy",
-        "reason": "Нет стратегии, допустимой сразу для всех выбранных окон. Отметки и параметры сохранены.",
+        "reason": message,
+        "preparation_failures": reasons,
     }
     return {**result, "run_id": run_id(result)}
 
@@ -221,6 +230,8 @@ def _search_family(run: Run, p_idx: int, prepared: list[Prepared], total_budget:
                 run.base_seed,
                 # Own derived seed per family: two families never share a sequence.
                 cohort.active,
+                startup_trials=run.settings.optuna_startup_trials,
+                parameter_bounds=run.settings.search_parameter_bounds.get(cohort.active, {}),
             ),
         ),
     )
@@ -423,6 +434,8 @@ def strategy_search(
         "target_count": len(targets),
         "trials_per_strategy": budget(settings.optuna_trials),
         "search_start_parameters": settings.search_start_parameters,
+        "optuna_startup_trials": settings.optuna_startup_trials,
+        "search_parameter_bounds": settings.search_parameter_bounds,
         "price_fill": price_fill,
         "funding_fill": "same_day_settlement",
         "alternatives": alternatives,

@@ -138,6 +138,11 @@ def search_start(request: _Request, settings: ResearchSettings | None = None) ->
     configured: dict[str, dict[str, Any]] = (
         settings.search_start_parameters if settings is not None else {}
     )
-    validate_search_starts(configured)
+    if settings is not None:
+        from .search_configuration import validate_search_settings
+
+        validate_search_settings(settings)
+    else:
+        validate_search_starts(configured)
     defaults = {s.name: s.default for s in get_strategy_registry().get(strategy).parameter_schema()}
     return {**request, "parameters": defaults | configured.get(strategy, {})}

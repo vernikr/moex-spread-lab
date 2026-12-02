@@ -209,3 +209,5 @@ export const WINDOW_RATE_SIGNIFICANT_DIGITS = 3; // why: compact window rates us
 export const CALENDAR_MONTHS_PER_YEAR = 12; // why: calendar duration converts year differences into months, independent of trading-session counts.
 
 export const DEFAULT_OPTUNA_TRIALS = 80; // why: matches the default per-strategy trial budget in core settings.
+
+export const DEFAULT_OPTUNA_STARTUP_TRIALS = 10; // why: matches the standard configurable TPE warmup within total trial budget.

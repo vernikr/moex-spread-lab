@@ -311,6 +311,8 @@ def batch_search(
                 ),
                 base_seed,
                 "cohort",
+                startup_trials=settings.optuna_startup_trials,
+                parameter_bounds=settings.search_parameter_bounds.get(group.active, {}),
             ),
         )
         return _cohort_result(

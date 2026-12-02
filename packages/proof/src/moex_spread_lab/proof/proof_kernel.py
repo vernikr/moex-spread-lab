@@ -10,14 +10,19 @@ import hashlib
 import math
 import secrets
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any
 
 import optuna
 
 from moex_spread_lab.accounting.position_sizing import automatic
-from moex_spread_lab.core.constants import PROOF_MIN_SESSIONS, PROOF_SEED, PROOF_TRIALS
+from moex_spread_lab.core.constants import (
+    DEFAULT_OPTUNA_STARTUP_TRIALS,
+    PROOF_MIN_SESSIONS,
+    PROOF_SEED,
+    PROOF_TRIALS,
+)
 from moex_spread_lab.core.settings import (
     EvaluationSplit,
     ResearchSettings,
@@ -166,6 +171,9 @@ class TuningOptions:
     on_progress: Callable[[int, int], None] | None
     random_seed: int | None
     seed_label: object | None
+    startup_trials: int = DEFAULT_OPTUNA_STARTUP_TRIALS
+    parameter_bounds: Mapping[str, Any] = field(default_factory=dict[str, Any])
+    multivariate: bool = False
 
 
 def _suggest_point(
@@ -176,6 +184,10 @@ def _suggest_point(
 ) -> Point:
     point: Point = dict(seed)
     for name, axis in strategy_axes.items():
+        if name == "entry_z" and "exit_z" in strategy_axes:
+            exit_low = strategy_axes["exit_z"].low
+            steps = max(0, math.floor(round((exit_low - axis.low) / axis.step, 6)) + 1)
+            axis = Axis(round(axis.low + steps * axis.step, 6), axis.high, axis.step, axis.kind)
         high = (
             min(bounds[name], round(point["entry_z"] - axis.step, 6))
             if name == "exit_z"
@@ -194,17 +206,27 @@ def run_tuning(
     options: TuningOptions,
 ) -> tuple[Point | None, int, list[Point]]:
     """Maximize the measured center; stability is descriptive, never a veto or a tie breaker."""
+    from .search_configuration import restrict_axes
+
+    strategy_axes = restrict_axes(strategy_axes, options.parameter_bounds)
     base = resolve_seed(options.random_seed)
     if options.seed_label is not None:
         base = derive_seed(base, options.seed_label)
     study = optuna.create_study(
         direction="maximize",
-        sampler=optuna.samplers.TPESampler(seed=base, n_startup_trials=8),
+        sampler=optuna.samplers.TPESampler(
+            seed=base,
+            n_startup_trials=options.startup_trials,
+            multivariate=options.multivariate,
+            constant_liar=False,
+        ),
     )
     bounds: dict[str, Numeric] = {
         name: min(axis.high, train_size - 2) if name in ("lookback", "window") else axis.high
         for name, axis in strategy_axes.items()
     }
+    if any(bounds[k] < a.low for k, a in strategy_axes.items()):
+        raise W0Error("Пустой диапазон поиска после ограничения обучающей выборкой.")
     if all(
         a.contains(seed[k])
         and seed[k] <= bounds[k]

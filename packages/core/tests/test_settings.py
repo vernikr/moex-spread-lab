@@ -146,6 +146,8 @@ class GlobalPeriodTests(unittest.TestCase):
                     "random_seed": 0,
                     "margin_method": "constant_10pct_larger_leg",
                     "optuna_trials": 80,
+                    "optuna_startup_trials": 10,
+                    "search_parameter_bounds": {},
                     "search_start_parameters": {},
                 },
             )
@@ -203,7 +205,12 @@ class ResearchSettingsBoundaryTests(unittest.TestCase):
         settings = ResearchSettings()
         self.assertEqual(settings.metadata()["schema"], "research-settings.v2")
         for key in ResearchSettings.__dataclass_fields__:
-            if key not in {"optuna_trials", "search_start_parameters"}:
+            if key not in {
+                "optuna_trials",
+                "search_start_parameters",
+                "optuna_startup_trials",
+                "search_parameter_bounds",
+            }:
                 self.assertIn(key, settings.metadata())
 
     def test_settings_with_override_accepts_metadata_roundtrip(self):

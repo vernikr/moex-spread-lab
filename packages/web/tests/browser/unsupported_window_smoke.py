@@ -48,6 +48,21 @@ def scenario(browser):
         expect(page.locator("#inspect-prices")).to_contain_text("Вернуться")
         page.locator("#inspect-prices").click()
         ready(page)
+        # Missing tariff/input terms must block finance without erasing raw charts.
+        page.route(
+            "**/api/proof/run",
+            lambda route: route.fulfill(
+                status=200,
+                content_type="application/x-ndjson",
+                body='{"type":"error","error":"no tariff group assigned for GDZ6"}\n',
+            ),
+        )
+        page.reload()
+        expect(page.locator("#chart-scope")).to_contain_text("Просмотр цен")
+        expect(page.locator("#charts canvas").first).to_be_visible()
+        expect(page.locator("#status")).to_contain_text("no tariff group")
+        assert page.evaluate("payload===null")
+        page.unroute("**/api/proof/run")
         # A real registered pair retains source-price inspection when optimization
         # eligibility is absent. The backend still reads only its local inputs.
         page.reload()

@@ -515,6 +515,8 @@ def test_http_home_alias_new_search_rerun_and_local_origin_boundary(pair_service
             if k not in {"schema", "margin_rate"}
         },
         "optuna_trials": 80,
+        "optuna_startup_trials": 10,
+        "search_parameter_bounds": {},
         "search_start_parameters": {},
     }
     with pytest.raises(W0Error):

@@ -196,3 +196,7 @@ REFRESH_PCT_ACTIVATE = (
 )
 
 MAX_OPTUNA_TRIALS = 10000  # why: bound user-configured per-strategy search work to prevent accidental unbounded requests.
+
+DEFAULT_OPTUNA_STARTUP_TRIALS = (
+    10  # why: standard TPE random warmup, counted within the configured total trial budget.
+)

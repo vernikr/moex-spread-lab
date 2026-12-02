@@ -52,6 +52,10 @@ CONTRACT_GROUP = {
     "GLDRUBF": "commodity",
     "SLVRUBF": "commodity",
     "GL": "commodity",
+    # MOEX contract-code specification s205: GD (GOLD), GN (GOLDM) are commodity contracts.
+    # https://www.moex.com/s205 ; GOLDM launch/specification: https://www.moex.com/n97643
+    "GD": "commodity",
+    "GN": "commodity",
     "SV": "commodity",
     "S2": "commodity",
     "IMOEXF": "index",

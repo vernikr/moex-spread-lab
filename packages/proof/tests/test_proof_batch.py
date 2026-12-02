@@ -462,6 +462,8 @@ def test_report_keeps_run_id_progress_and_single_window_details():
         random_seed=41,
         validation_percent=25,
         optuna_trials=80,
+        optuna_startup_trials=10,
+        search_parameter_bounds={},
         search_start_parameters={},
         metadata=lambda: {"validation_percent": 25},
     )

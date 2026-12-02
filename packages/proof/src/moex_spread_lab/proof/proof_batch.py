@@ -25,8 +25,8 @@ from .cohort_prepare import PreparationInputs, prepare_cohort
 from .cohort_prepare import targets as _targets
 from .cohort_reporting import CohortReport, build_cohort_result
 from .cohort_reporting import shared_unavailable as _unavailable
-from .proof_kernel import TRIALS, StudyWindow, TuningOptions, resolve_seed
 from .proof_kernel import Axis as Axis
+from .proof_kernel import StudyWindow, TuningOptions, resolve_seed
 from .proof_kernel import tune as _tune
 from .proof_kernel import validate as _validate
 from .proof_pool import service_pool_factory
@@ -300,9 +300,14 @@ def batch_search(
             axes,
             min(len(case.split.training) for _, case in members),
             TuningOptions(
-                TRIALS,
+                settings.optuna_trials,
                 _step_progress(
-                    on_progress, "search", 12.0, 76.0, "Optuna: испытание", default_total=TRIALS
+                    on_progress,
+                    "search",
+                    12.0,
+                    76.0,
+                    "Optuna: испытание",
+                    default_total=settings.optuna_trials,
                 ),
                 base_seed,
                 "cohort",

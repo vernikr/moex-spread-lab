@@ -291,7 +291,7 @@ def test_previous_screening_schema_is_not_reused(tmp_path: Path) -> None:
                 window.update(tradable_every_session=False, min_liquidity_volume=-1)
         path.write_text(json.dumps(artifact))
         result = svc.catalog(ResearchSettings(timeframe="1h"))
-        assert json.loads(path.read_text())["schema_version"] == "msl.windows-catalog.v6"
+        assert json.loads(path.read_text())["schema_version"] == "msl.windows-catalog.v7"
         assert "min_daily_volume" not in result
         for asset in result["assets"]:
             for window in asset["windows"]:

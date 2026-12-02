@@ -11,7 +11,7 @@ import {
   SCHEDULE_DELAY_MS,
 } from './constants.js';
 import { applyNormHint, buildCharts, destroyCharts, fitChartsToVisibleArea } from './charts.js';
-import { buildShortfallBanner, intakeCommandFor } from './data-reasons.js';
+import { buildShortfallBanner, diagnosticCode, intakeCommandFor } from './data-reasons.js';
 import { $, api, apiStream, bindBackdropClose, el, finishProgress, fmt, signed, startProgress, startWaiting, status, updateProgressChannel } from './dom.js';
 import { copyRunId, downloadCsv, renderPeriodResult, renderEvidence, renderSummary, renderTable, toggleSummaryBlock } from './ledger.js';
 import { buildPicker, findAvailableBranch, initColumnResizers, openBranch } from './picker.js';
@@ -39,6 +39,7 @@ import {
   tuneButton,
   tuneState,
 } from './strategy-plans.js';
+import { showWindowContext } from './window-context.js';
 import { cacheWindowProof, paintWindowReadings, refreshWindowReadings, stopWindowReadings } from './window-table.js';
 
 function switchTab(which) {
@@ -129,7 +130,7 @@ function render() {
   return fit;
 }
 
-async function show(fromSearch = false) {
+async function show(fromSearch = false, inspectOnly = false) {
   invalidateProof(fromSearch);
   const id = state.analysisRequestId;
   const plan = chartPlan();
@@ -138,6 +139,27 @@ async function show(fromSearch = false) {
   const fresh = () => id === state.analysisRequestId && epoch === state.datasetEpoch;
   state.chartKey = plan.key;
   state.chartWithLamps = !state.checked.size;
+  state.inspecting = inspectOnly || (state.leafId && !state.leaves.get(state.leafId)?.enabled);
+  $('inspect-prices').hidden = !state.leafId || !state.leaves.get(state.leafId)?.enabled;
+  $('inspect-prices').textContent = state.inspecting ? 'Вернуться к расчёту' : 'Вся ценовая история';
+  if (state.leafId && state.inspecting) {
+    emptyProof('Загрузка доступных цен и сведений…');
+    const meta = state.leaves.get(state.leafId).meta;
+    if (!state.leaves.get(state.leafId)?.enabled && diagnosticCode(meta) !== 'historical_fx_swap_unsupported') {
+      $('charts').prepend(buildShortfallBanner(meta, {
+        onSwitchToDaily: () => document.dispatchEvent(new CustomEvent('moex:switch-timeframe', { detail: '1d' })),
+        onHowToLoad: diag => document.dispatchEvent(new CustomEvent('moex:how-to-load', { detail: diag })),
+      }));
+    }
+    paintPlateaus(null, 'Окно недоступно для финансового расчёта.');
+    status('Просмотр исходных данных без симуляции.');
+    try {
+      await showWindowContext(state.leaves.get(state.leafId).target, fresh);
+    } catch (error) {
+      if (fresh()) emptyProof(error.message);
+    }
+    return;
+  }
   const message = plan.common
     ? ''
     : !hasSelection()
@@ -241,6 +263,7 @@ async function show(fromSearch = false) {
   }
 }
 
+$('inspect-prices').addEventListener('click', () => void show(false, !state.inspecting));
 document.addEventListener('moex:schedule', e => scheduleShow(e.detail));
 document.addEventListener('moex:invalidate', () => invalidateProof());
 document.addEventListener('moex:stale-settings', () => void refreshGlobalSettings(true));

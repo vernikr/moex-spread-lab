@@ -1,5 +1,6 @@
 import {
   DEFAULT_VALIDATION_PERCENT_MAX,
+  DEFAULT_OPTUNA_TRIALS,
   PARAM_INPUT_DECIMALS,
   PERCENT_BASE,
 } from './constants.js';
@@ -61,7 +62,9 @@ function fallbackPair() {
 }
 
 export function setPreferences(x) {
-  const changed = settingsKey() !== settingsKey(x);
+  const changed = settingsKey() !== settingsKey(x) ||
+    state.preferences.optuna_trials !== (x.optuna_trials ?? DEFAULT_OPTUNA_TRIALS) ||
+    JSON.stringify(state.preferences.search_start_parameters || {}) !== JSON.stringify(x.search_start_parameters || {});
   state.preferences = {
     validation_percent: x.validation_percent,
     slippage_ticks: x.slippage_ticks,
@@ -69,6 +72,8 @@ export function setPreferences(x) {
     timeframe: x.timeframe || '1d',
     price_fill: x.price_fill || 'reference_same_bar',
     random_seed: Number(x.random_seed) || 0,
+    optuna_trials: x.optuna_trials ?? DEFAULT_OPTUNA_TRIALS,
+    search_start_parameters: structuredClone(x.search_start_parameters || {}),
     margin_method: x.margin_method || 'constant_10pct_larger_leg',
   };
   setSegmentedTimeframe(state.preferences.timeframe);
@@ -193,6 +198,26 @@ export function bindSettings(runShow) {
     slip.value = p.slippage_ticks;
     capital.value = p.initial_capital_rub;
     seed.value = p.random_seed;
+    $('global-optuna-trials').value = p.optuna_trials;
+    const starts = $('search-start-parameters');
+    starts.replaceChildren();
+    for (const meta of state.strategies.values()) {
+      if (!meta.proof_enabled) continue;
+      const group = el('fieldset');
+      group.append(el('legend', '', meta.label));
+      for (const spec of meta.parameters || []) {
+        const label = el('label', '', spec.label || spec.name);
+        const input = Object.assign(document.createElement('input'), {
+          type: 'number', min: spec.min_value, max: spec.max_value, step: spec.step,
+          value: p.search_start_parameters[meta.id]?.[spec.name] ?? spec.default, required: true,
+        });
+        input.dataset.strategy = meta.id;
+        input.dataset.parameter = spec.name;
+        label.append(input);
+        group.append(label);
+      }
+      starts.append(group);
+    }
     setSegmentedTimeframe(p.timeframe);
     fill.value = p.price_fill;
     $('settings-error').textContent = '';
@@ -218,7 +243,15 @@ export function bindSettings(runShow) {
   n.addEventListener('input', previewSplit);
   $('settings-form').addEventListener('submit', async e => {
     e.preventDefault();
-    if (state.savingSettings || ![n, slip, capital, fill, seed].every(x => x.reportValidity())) return;
+    if (state.savingSettings || ![n, slip, capital, fill, seed, $('global-optuna-trials'), ...$('search-start-parameters').querySelectorAll('input')].every(x => x.reportValidity())) return;
+    for (const group of $('search-start-parameters').children) {
+      const entry = group.querySelector('input[data-parameter="entry_z"]');
+      const exit = group.querySelector('input[data-parameter="exit_z"]');
+      if (entry && exit && exit.valueAsNumber >= entry.valueAsNumber) {
+        $('settings-error').textContent = 'Порог выхода должен быть ниже порога входа.';
+        return;
+      }
+    }
     ++state.settingRevision;
     state.savingSettings = true;
     submit.disabled = $('cancel-settings').disabled = true;
@@ -234,6 +267,11 @@ export function bindSettings(runShow) {
         timeframe: state.selectedTimeframe,
         price_fill: fill.value,
         random_seed: seed.valueAsNumber,
+        optuna_trials: $('global-optuna-trials').valueAsNumber,
+        search_start_parameters: [...$('search-start-parameters').querySelectorAll('input')].reduce((all, input) => {
+          (all[input.dataset.strategy] ||= {})[input.dataset.parameter] = input.valueAsNumber;
+          return all;
+        }, {}),
         margin_method: $('global-margin-method').value,
       });
       setPreferences(x);

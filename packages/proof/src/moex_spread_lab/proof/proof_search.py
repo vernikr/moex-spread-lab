@@ -104,12 +104,12 @@ def research_run(
     check_cancelled: _Check = _noop,
     on_progress: _ProgressFn | None = None,
 ) -> _Report:
+    settings = settings_override or ResearchSettings.load(Path(service.root))
     if optimize and isinstance(request, dict):
         from .request_validation import search_start
 
-        request = search_start(request)
+        request = search_start(request, settings)
     _validate(request)
-    settings = settings_override or ResearchSettings.load(Path(service.root))
     benchmark = _benchmark_marks(Path(service.root) / "data/benchmark/lqdt-lineage.json")
     if optimize:
         search = (

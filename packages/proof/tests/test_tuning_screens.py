@@ -14,7 +14,7 @@ from moex_spread_lab.core.settings import (
 )
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.proof.proof_batch import checked_plateau
-from moex_spread_lab.proof.proof_search import TRIALS, _tune, research_run
+from moex_spread_lab.proof.proof_search import _tune, research_run
 from moex_spread_lab.proof.service import ProofService
 from proof_fixtures import screen_failures
 from test_proof_batch import ACTIVE, C, P
@@ -27,7 +27,7 @@ def _assert_selected_book(
     req: dict,
 ) -> None:
     assert result["status"] == "maximum_found"
-    assert result["trial_count"] == TRIALS
+    assert result["trial_count"] == ResearchSettings().optuna_trials
     assert result["group"]["member_count"] == 2
     assert result["group"]["result_mean_pp"] is not None
     assert (
@@ -68,6 +68,8 @@ def test_migration_partial_writes_and_last_snapshot(tmp_path: Path):
         "price_fill": "reference_same_bar",
         "random_seed": 0,
         "margin_method": "constant_10pct_larger_leg",
+        "optuna_trials": 80,
+        "search_start_parameters": {},
     }
     assert path.read_text() == legacy
     save_settings(root, {"slippage_ticks": 2.0})
@@ -81,6 +83,8 @@ def test_migration_partial_writes_and_last_snapshot(tmp_path: Path):
         "price_fill": "reference_same_bar",
         "random_seed": 41,
         "margin_method": "constant_10pct_larger_leg",
+        "optuna_trials": 80,
+        "search_start_parameters": {},
     }
 
 
@@ -140,7 +144,8 @@ def test_legacy_screen_settings_do_not_exclude_windows_from_search(
     result = research_run(svc, req, optimize=True)
     assert preview["member_count"] == 2
     for key, value in cfg.items():
-        assert preview[key] == value
+        if key not in {"optuna_trials", "search_start_parameters"}:
+            assert preview[key] == value
     assert preview.get("excluded", []) == []
     assert result.get("excluded", []) == []
     _assert_selected_book(result, share, svc, req)
@@ -269,7 +274,7 @@ def test_legacy_screen_flags_do_not_prevent_carry_search(tmp_path_factory, volum
     )
     r = research_run(svc, req, optimize=True)
     assert r["status"] == "maximum_found"
-    assert r["trial_count"] == TRIALS
+    assert r["trial_count"] == ResearchSettings().optuna_trials
     assert r.get("excluded", []) == []
 
 

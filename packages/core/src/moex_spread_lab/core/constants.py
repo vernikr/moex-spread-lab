@@ -194,3 +194,5 @@ REFRESH_PCT_VERIFY_MART = 98  # why: verify candidate table checksums before act
 REFRESH_PCT_ACTIVATE = (
     99  # why: atomic activation is the last operation before the completed report.
 )
+
+MAX_OPTUNA_TRIALS = 10000  # why: bound user-configured per-strategy search work to prevent accidental unbounded requests.

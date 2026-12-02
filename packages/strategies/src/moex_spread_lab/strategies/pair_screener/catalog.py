@@ -302,6 +302,14 @@ def _catalog_pair_entry(
         (h_from, h_to, obs),
         through,
     )
+    # Price availability is not the funding-supported simulation inventory.
+    price_days: list[str] = []
+    try:
+        a = inputs.summary(pair_id, near, timeframe, through=through)
+        b = inputs.summary(pair_id, far, timeframe, through=through)
+        price_days = sorted(a["timestamps"] & b["timestamps"])
+    except (W0Error, DataLakeError):
+        pass
     entry: PairEntry = {
         "id": pair_id,
         "history_support": support,
@@ -312,6 +320,12 @@ def _catalog_pair_entry(
         "from": h_from,
         "to": h_to,
         "observations": obs,
+        "price_coverage": {
+            "from": price_days[0][:10] if price_days else None,
+            "to": price_days[-1][:10] if price_days else None,
+            "observations": len(price_days),
+        },
+        "calculation_coverage": {"from": h_from, "to": h_to, "observations": obs},
         "expiry": instruments.get(far, absent_terms).get("expiry"),
         "strategies": proof_available,
         "proof_strategies": proof_available,

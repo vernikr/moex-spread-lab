@@ -1,5 +1,7 @@
 """Cohort diagnostics stay independent of chart focus and reject stale responses."""
 
+import re
+
 from _harness import (
     CAL_URL,
     apply_settings,
@@ -46,6 +48,9 @@ def validate_ui(page, response):
 
 def focus_steps(page, profiles, runs, searches):
     edit_parameters(page, clookback=10)
+    expect(page.locator("#centry + .plateau-dot")).to_have_attribute(
+        "data-score", re.compile(r"\d")
+    )
     assert float(page.locator("#centry + .plateau-dot").get_attribute("data-score")) > 70
     open_row(page, leaf(page, "SRM3/SRU3"))
     expect(page.locator("#centry + .plateau-dot")).to_have_attribute("data-level", "unknown")

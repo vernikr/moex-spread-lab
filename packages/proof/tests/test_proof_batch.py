@@ -16,7 +16,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from moex_spread_lab.accounting.position_sizing import AUTO_SIZING
-from moex_spread_lab.core.settings import EvaluationSplit, save_settings
+from moex_spread_lab.core.settings import EvaluationSplit, ResearchSettings, save_settings
 from moex_spread_lab.core.w0 import W0Error, _run_id
 from moex_spread_lab.proof import cohort_prepare as helpers
 from moex_spread_lab.proof import (
@@ -28,7 +28,7 @@ from moex_spread_lab.proof import (
 )
 from moex_spread_lab.proof.landscape import Axis
 from moex_spread_lab.proof.proof_batch import MAX_TARGETS, _targets
-from moex_spread_lab.proof.proof_search import TRIALS, _annualized_returns, research_run
+from moex_spread_lab.proof.proof_search import _annualized_returns, research_run
 from moex_spread_lab.proof.service import ProofService
 from moex_spread_lab.strategies.calendar import calendar_spreads
 from proof_fixtures import fixture
@@ -58,7 +58,16 @@ def batch_root(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
     fixture(root)
     # A fixed seed keeps repeated searches comparable; seed 0 would draw a new
     # one per run and these tests compare two searches against each other.
-    save_settings(root, {"random_seed": 41})
+    save_settings(
+        root,
+        {
+            "random_seed": 41,
+            "search_start_parameters": {
+                "mean_reversion": {"lookback": 10, "entry_z": 1.5, "exit_z": 0.5},
+                "zscore_mean_reversion": {"window": 10, "entry_z": 1.5, "exit_z": 0.5},
+            },
+        },
+    )
     yield root
 
 
@@ -165,7 +174,7 @@ def test_one_maximum_across_disjoint_training_windows_and_both_native_spellings(
         result = search(service, targets=[P, C])
         assert loads.call_count == 1
     assert result == search(service, targets=[C, P])
-    assert result["trial_count"] == TRIALS
+    assert result["trial_count"] == ResearchSettings().optuna_trials
     assert result["status"] == "maximum_found"
     g = result["group"]
     assert g["member_count"] == 2
@@ -450,7 +459,11 @@ def test_report_keeps_run_id_progress_and_single_window_details():
         plateau=plateau,
     )
     settings = SimpleNamespace(
-        random_seed=41, validation_percent=25, metadata=lambda: {"validation_percent": 25}
+        random_seed=41,
+        validation_percent=25,
+        optuna_trials=80,
+        search_start_parameters={},
+        metadata=lambda: {"validation_percent": 25},
     )
     events = []
     result = proof_batch._cohort_result(

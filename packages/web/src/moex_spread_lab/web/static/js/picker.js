@@ -99,7 +99,7 @@ export function refreshChecks() {
 
 function openLeaf(key, preferred = '', run = true) {
   const leaf = state.leaves.get(key);
-  if (!leaf || !leaf.enabled) return;
+  if (!leaf) return;
   state.leafId = key;
   const want = mappedStrategy(preferred || state.windowSnapshots.get(key)?.req.strategy || activeStrategyName());
   if (state.universe === 'pair_screen') fillStrategy(want);
@@ -118,7 +118,7 @@ function openLeaf(key, preferred = '', run = true) {
 
 export function findAvailableBranch(preferredKey = '') {
   if (preferredKey && state.branches.get(preferredKey)?.children.some(l => l.enabled)) return preferredKey;
-  return [...state.branches.values()].find(b => b.children.some(l => l.enabled))?.key || null;
+  return [...state.branches.values()].find(b => b.children.some(l => l.enabled))?.key || state.branches.keys().next().value || null;
 }
 
 export function openBranch(key, wanted = '', strategy = '', run = true) {
@@ -131,7 +131,7 @@ export function openBranch(key, wanted = '', strategy = '', run = true) {
   $('window-label').textContent = windowHeading();
   renderWindowTable(b, openLeaf, setChecks);
   const sorted = recentWindows(b);
-  const selected = sorted.find(l => l.target.pair === (wanted || b.lastPair) && l.enabled) || sorted.find(l => l.enabled);
+  const selected = sorted.find(l => l.target.pair === (wanted || b.lastPair)) || sorted.find(l => l.enabled) || sorted[0];
   if (!selected) {
     state.leafId = '';
     for (const row of document.querySelectorAll('.picker-row[data-branch],.picker-row[data-leaf]')) {

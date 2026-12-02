@@ -109,18 +109,43 @@ Cached, native and parallel paths must return results **bit-for-bit identical** 
 
 A distinct pair-only, daily strategy may opt into `carry_settlement_intents.v1` with `same_day_settlement` and a non-empty, entirely tunable numeric schema. The proof boundary validates event chronology, pair/volume/expiry and assignment constraints and independently computes funding, settlement cash flows, fees, benchmark and sizing from evidence; plugin-supplied money is discarded. Forced terminal marks are not executable exits, and normal exits lose exit-day funding. Installed code is trusted: strategy conformance and causal-truncation tests remain mandatory. See `packages/strategies/docs/carry-intent-boundary.md`.
 
-### Automatic search warm starts and reproducibility
+### Automatic search starting constants and reproducibility
 
-A nonzero random seed fixes the sampler, not the editor input. The current
-valid parameter point is enqueued before sampled trials, and same-family
-candidates inherit it. Changing that point changes the observation sequence
-seen by TPE and may change the winner even with seed 1. Identical data, global
-settings, strategy, valid warm start, registry and search budget are required
-for replay; seed 0 intentionally requests a fresh seed.
+Automatic optimization uses `search_start_parameters` from immutable research
+settings, keyed by strategy id. Missing entries/axes use the registered base-schema
+constant defaults (also displayed in Settings), not editor or per-window drafts. The current editor values are ignored, valid or invalid;
+manual simulation still uses and strictly validates them. Each family gets its
+own configured starting point; no editor-to-family translation is used for it.
+The active strategy still provides the existing family tie preference.
 
-An invalid editor parameter point (domain/step or entry/exit ordering) is not a
-prerequisite for automatic strategy selection: only that warm start is discarded,
-so each candidate uses its normal defaults before tuning. Valid warm starts are
-preserved. Manual runs remain strict. Malformed/foreign parameter maps, unknown
-strategies and invalid execution/sizing options still fail validation. This does
-not relax source-data, funding, capital or liquidity safety checks.
+`optuna_trials` is a positive integer (default 80, maximum 10000), **per prepared
+strategy**; the enqueued starting point consumes one trial. It applies to both
+single-window and cohort optimization. Settings and search metadata/cache keys
+carry the budget and configured constants. Manual financial identities exclude
+these search-only controls. Offline UI-smoke bounds may reduce the test budget
+only; production settings are never overridden by that test hook.
+
+Fixed nonzero seed, data, registry, settings, family selection and budget replay
+the same search, independently of editor parameter changes. Seed 0 intentionally
+chooses a fresh run seed. Foreign/malformed parameter maps, unknown strategies,
+invalid settings and execution/sizing options still reject. No funding, capital,
+liquidity or source-data checks are relaxed.
+
+### Inspecting non-optimizable windows
+
+`/api/proof/context` returns only locally available raw leg prices, catalog
+coverage and read errors. It never returns simulated trades, account paths or
+returns (`financial_result: null`). The UI can open rows without optimization
+checkboxes and displays this separate inspection view. Missing legs stay missing;
+there is no network acquisition, interpolation, synthetic funding or cross-window
+result retention. Requests use the normal mart epoch guard and late responses are
+ignored after navigation.
+
+Pair catalog `price_coverage` counts the intersection of local raw candle timestamps;
+`calculation_coverage` counts the funding-policy-supported intersection. Neither
+is an exchange lifetime calendar. For CNYRUBF/CRZ2, the observed Mac daily inputs
+contain 128 CRZ2 candles (2022-06-20–2022-12-15), but only 9 supported paired
+calculation dates (2022-12-05–2022-12-15). Earlier prices remain inspectable;
+unsupported pre-December funding remains unsupported. The user CSV from the
+exchange has 64 rows, starts 2022-09-16 and ends 2022-12-15 and is not evidence that funding
+for the perpetual leg is available before the support boundary.

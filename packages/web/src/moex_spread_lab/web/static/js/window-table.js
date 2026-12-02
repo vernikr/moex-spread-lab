@@ -44,17 +44,17 @@ function windowRow(l, onOpen, onCheck) {
   const cell = el('td', 'window-period');
   const button = el('button', 'pick-name', l.from ? periodMonth(l.from) : 'Нет истории');
   button.type = 'button';
-  button.title = (l.observations ? `${l.period} · ${l.observations} наблюдений` : l.period) + (l.meta?.price_source_label ? ` · ${l.meta.price_source_label}` : '');
+  button.title = (l.observations ? `${l.period} · ${l.observations} расчётных наблюдений` : l.period) + (l.meta?.price_source_label ? ` · ${l.meta.price_source_label}` : '');
+  const prices = l.meta?.price_coverage;
+  if (prices) button.title += ` · Ценовая история: ${prices.from || '—'} — ${prices.to || '—'}, ${prices.observations} баров`;
+  if (l.meta?.history_support?.supported_from && prices?.from < l.meta.history_support.supported_from) {
+    button.title += ` · Финансовый расчёт только с ${l.meta.history_support.supported_from}: до этой даты нет подтверждённого фондирования`;
+  }
   const unsupported = diagnosticCode(l.meta) === 'historical_fx_swap_unsupported';
   if (unsupported) {
     row.title = button.title = 'Расчёт до 05.12.2022 не поддерживается: нет подтверждённых данных фондирования';
   }
-  if (l.enabled) {
-    button.addEventListener('click', () => onOpen(l.key));
-  } else {
-    button.disabled = true;
-    button.setAttribute('aria-disabled', 'true');
-  }
+  button.addEventListener('click', () => onOpen(l.key));
   cell.append(button);
   if (!l.enabled && !unsupported) {
     const missing = el('span', 'window-download', '⇩');
@@ -73,7 +73,7 @@ function windowRow(l, onOpen, onCheck) {
     td.dataset.metric = name;
     row.append(td);
   }
-  if (l.enabled) {
+  {
     row.addEventListener('click', e => {
       if (!e.target.closest('button,input')) onOpen(l.key);
     });

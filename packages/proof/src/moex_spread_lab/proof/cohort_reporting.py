@@ -143,6 +143,10 @@ def build_cohort_result(report: CohortReport) -> _Obj:
         "seed": settings.random_seed,
         "seed_used": report.base_seed,
         "trial_count": trials,
+        "search_configuration": {
+            "optuna_trials": settings.optuna_trials,
+            "search_start_parameters": settings.search_start_parameters,
+        },
         "candidates": records,
         "selection_basis": "training",
         "objective": "arithmetic_mean_of_per_window_strategy_CAGR_minus_LQDT_CAGR_pp",

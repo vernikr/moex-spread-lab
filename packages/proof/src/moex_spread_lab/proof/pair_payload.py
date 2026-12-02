@@ -282,14 +282,14 @@ def apply_pair_notes(template: dict[str, Any], trades: list[dict[str, Any]]) -> 
 UI_TRIALS_ENV = "MOEX_UI_SMOKE_TRIALS"
 
 
-def budget() -> int:
+def budget(configured: int = TRIALS_PER_STRATEGY) -> int:
     """Trials per strategy family for this process: 80, or an offline smoke's bound."""
     if os.environ.get("MOEX_OFFLINE_ONLY") != "1":
-        return TRIALS_PER_STRATEGY
+        return configured
     raw = os.environ.get(UI_TRIALS_ENV, "").strip()
     if not raw.isdigit() or int(raw) <= 0:
-        return TRIALS_PER_STRATEGY
-    return min(int(raw), TRIALS_PER_STRATEGY)
+        return configured
+    return min(int(raw), configured)
 
 
 CARRY_FILL_NOTE = (

@@ -42,7 +42,7 @@ export function currentRequest() {
 }
 
 export const hasSelection = () =>
-  !!state.leafId && (state.universe === 'calendar_native' || pairStrategyAvailable(pairAvailability(currentPair()), activeStrategyName()));
+  !!state.leafId && state.leaves.get(state.leafId)?.enabled && (state.universe === 'calendar_native' || pairStrategyAvailable(pairAvailability(currentPair()), activeStrategyName()));
 
 export function proofPlanKey(req) {
   const fill = req.fill || strategyFill(req.strategy);
@@ -163,7 +163,7 @@ export function tuneState(message, ok = false) {
 
 export function tuneButton(busy = state.tuning, pctVal = null) {
   const btn = $('auto-tune');
-  btn.disabled = busy || (!state.leafId && !state.checked.size);
+  btn.disabled = busy || (!state.checked.size && !state.leaves.get(state.leafId)?.enabled);
   btn.setAttribute('aria-busy', String(busy));
   if (!busy) {
     btn.style.removeProperty('--tune-pct');

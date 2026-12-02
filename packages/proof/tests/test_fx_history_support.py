@@ -171,3 +171,41 @@ def test_direct_price_engine_rejects_explicit_old_rows():
 
     with pytest.raises(W0Error, match=UNSUPPORTED_REASON):
         run_mean_reversion_baseline({"near": "CNYRUBF", "rows": [{"date": "2022-12-02"}]})
+
+
+def test_catalog_separates_raw_price_inventory_from_supported_calculation(tmp_path, monkeypatch):
+    import importlib
+
+    from moex_spread_lab.core.timeframes import get_timeframe
+
+    catalog = importlib.import_module("moex_spread_lab.strategies.pair_screener.catalog")
+
+    pair = {
+        "pair_id": "CNYRUBF/CRZ2",
+        "near": "CNYRUBF",
+        "far": "CRZ2",
+        "family": "perpetual_quarterly_same_asset",
+    }
+    days = ["2022-12-02", "2022-12-05", "2022-12-06"]
+    monkeypatch.setitem(catalog.HISTORY_WINDOWS, pair["pair_id"], (days[0], days[-1]))
+    monkeypatch.setattr(
+        catalog,
+        "_resolve_proof_availability",
+        lambda *a: ({"mean_reversion": True, "funding_only": True}, {}),
+    )
+    monkeypatch.setattr(catalog, "_build_data_diagnostics", lambda *a: None)
+    inputs = SimpleNamespace(
+        root=tmp_path,
+        benchmark=tmp_path / "benchmark",
+        contracts=tmp_path / "contracts",
+        candles=lambda *a: tmp_path / "candles",
+        history_cache=lambda *a: tmp_path,
+        summary=lambda *a, **kw: {"timestamps": set(days)},
+    )
+    entry = catalog._catalog_pair_entry(
+        inputs, pair, get_timeframe("1d"), {}, {"CRZ2": {"expiry": days[-1]}}
+    )
+    assert entry["price_coverage"] == {"from": days[0], "to": days[-1], "observations": 3}
+    assert entry["calculation_coverage"] == {"from": days[1], "to": days[-1], "observations": 2}
+    assert entry["observations"] == 2
+    assert entry["history_support"]["supported_from"] == days[1]

@@ -14,6 +14,7 @@ from .landscape import Axis, ordered
 from .strategy_catalog import get_strategy_axes, get_strategy_registry
 
 if TYPE_CHECKING:
+    from moex_spread_lab.core.settings import ResearchSettings
     from moex_spread_lab.strategies import StrategyRegistry
 
 _Request = dict[str, Any]
@@ -116,21 +117,27 @@ def validate(request: object, *, registry: StrategyRegistry | None = None) -> No
     _validate_parameters(checked, registry)
 
 
-def search_start(request: _Request) -> _Request:
-    """Ignore an invalid editor warm start, not malformed API or execution inputs.
+def validate_search_starts(raw: dict[str, Any]) -> None:
+    """Validate settings against the live plugin schemas, without a core dependency."""
+    from moex_spread_lab.strategies.base import validate_parameter_map
 
-    Valid points remain intentional warm starts: a fixed random seed only
-    reproduces a search when its starting point and all other inputs match.
-    """
-    if request.get("optimize_strategy") is not True:
-        return request
+    registry = get_strategy_registry()
+    for strategy, params in raw.items():
+        if strategy not in registry:
+            raise W0Error(f"Неизвестная стратегия начальных параметров: {strategy}")
+        validate_parameter_map(params, registry.get(strategy).parameter_schema())
+
+
+def search_start(request: _Request, settings: ResearchSettings | None = None) -> _Request:
+    """Automatic search starts from settings constants, never the editor draft."""
     strategy = request.get("strategy", "zscore_mean_reversion")
     axes = get_strategy_axes().get(strategy) if isinstance(strategy, str) else None
     params = request.get("parameters", {})
     if axes is None or not isinstance(params, dict) or params.keys() - axes.keys():
-        return request  # Normal validation must reject malformed/unknown input.
-    typed = cast(dict[str, Any], params)
-    defaults = {p.name: p.default for p in get_strategy_registry().get(strategy).parameter_schema()}
-    if any(not axes[k].contains(v) for k, v in typed.items()) or not ordered(defaults | typed):
-        return {**request, "parameters": {}}
-    return request
+        return request  # Malformed and foreign API parameters still reject.
+    configured: dict[str, dict[str, Any]] = (
+        settings.search_start_parameters if settings is not None else {}
+    )
+    validate_search_starts(configured)
+    defaults = {s.name: s.default for s in get_strategy_registry().get(strategy).parameter_schema()}
+    return {**request, "parameters": defaults | configured.get(strategy, {})}

@@ -151,8 +151,8 @@ def test_pair_replay_reproducibility_and_holdout_is_not_a_selection_input(pair_s
     a = research_run(proof, req, optimize=True)
     assert a == research_run(proof, req, optimize=True)
     assert a["method"] == "Optuna TPESampler"
-    assert a["trial_count"] == TRIALS
-    assert [c["trial"] for c in a["candidates"]] == list(range(TRIALS))
+    assert a["trial_count"] == ResearchSettings().optuna_trials
+    assert [c["trial"] for c in a["candidates"]] == list(range(ResearchSettings().optuna_trials))
     assert a["status"] == "maximum_found"
     assert set(a["selected_parameters"]) == {"lookback", "entry_z", "exit_z"}
     picked = {**req, "parameters": a["selected_parameters"]}
@@ -272,7 +272,7 @@ def test_funding_and_both_calendar_strategies_use_only_active_fields(
     service = request.getfixturevalue(fixture_name)
     result = research_run(service, req, optimize=True)
     json.dumps(result, allow_nan=False)
-    assert result["trial_count"] == TRIALS
+    assert result["trial_count"] == ResearchSettings().optuna_trials
     assert set(result["plateau"]["fields"]) == active | EXECUTION_AXES.keys()
     assert all(set(t["parameters"]) == active for t in result["candidates"])
 
@@ -281,7 +281,7 @@ def test_legacy_capital_flag_does_not_gate_the_calendar_book(calendar_service):
     cal = calendar_service
     no_capital = research_run(cal, {**CALENDAR, "quantity": 3}, optimize=True)
     assert no_capital["status"] == "maximum_found"
-    assert no_capital["trial_count"] == TRIALS
+    assert no_capital["trial_count"] == ResearchSettings().optuna_trials
     assert no_capital["selected_parameters"] is not None
     assert no_capital.get("excluded", []) == []
 
@@ -310,7 +310,7 @@ def test_short_series_and_invalid_values_never_produce_a_fake_plateau(pair_servi
         {"threshold_pp": 1},
     ):
         with pytest.raises(W0Error):
-            research_run(proof, {**PAIR, "parameters": params}, optimize=True)
+            research_run(proof, {**PAIR, "parameters": params}, optimize=False)
 
 
 def test_one_axis_probes_with_constraints_missing_and_negative_results():
@@ -509,7 +509,13 @@ def test_daily_hurdle_marks_positions_across_a_split_and_reconciles_at_exit():
 def test_http_home_alias_new_search_rerun_and_local_origin_boundary(pair_service, bad):
     proof = pair_service
     assert read_settings(proof.root) == {
-        k: v for k, v in ResearchSettings().metadata().items() if k not in {"schema", "margin_rate"}
+        **{
+            k: v
+            for k, v in ResearchSettings().metadata().items()
+            if k not in {"schema", "margin_rate"}
+        },
+        "optuna_trials": 80,
+        "search_start_parameters": {},
     }
     with pytest.raises(W0Error):
         save_settings(proof.root, {"validation_percent": bad})

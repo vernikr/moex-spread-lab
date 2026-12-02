@@ -9,7 +9,7 @@ import os
 import threading
 from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from decimal import Decimal
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -21,11 +21,13 @@ from moex_spread_lab.core.constants import (
     DEFAULT_SLIPPAGE_TICKS,
     DEFAULT_VALIDATION_PERCENT,
     MARGIN_RATE,
+    MAX_OPTUNA_TRIALS,
     MAX_RANDOM_SEED,
     MAX_RESEARCH_CAPITAL_RUB,
     MAX_SLIPPAGE_TICKS,
     MAX_VALIDATION_PERCENT,
     MIN_RESEARCH_CAPITAL_RUB,
+    TRIALS_PER_STRATEGY,
 )
 from moex_spread_lab.core.constants import (
     MAX_QUANTITY as MAX_QUANTITY,
@@ -133,6 +135,26 @@ def _settings_file_lock(path: Path) -> Generator[None]:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
+def _validated_optuna_trials(value: object) -> int:
+    if type(value) is not int or not 1 <= value <= MAX_OPTUNA_TRIALS:
+        raise W0Error(f"Число испытаний Optuna: целое от 1 до {MAX_OPTUNA_TRIALS} на стратегию.")
+    return value
+
+
+def _validated_search_starts(value: object) -> dict[str, dict[str, Any]]:
+    if not isinstance(value, dict):
+        raise W0Error("Начальные параметры поиска должны быть объектом по стратегиям.")
+    result: dict[str, dict[str, Any]] = {}
+    for strategy, params in cast(dict[object, Any], value).items():
+        if not isinstance(strategy, str) or not isinstance(params, dict):
+            raise W0Error("Некорректные начальные параметры поиска.")
+        typed = cast(dict[str, Any], params)
+        if any(type(v) not in (int, float) or not math.isfinite(v) for v in typed.values()):
+            raise W0Error("Начальные параметры поиска должны быть конечными числами.")
+        result[strategy] = dict(typed)
+    return result
+
+
 _VALIDATORS: dict[str, Callable[[object], object]] = {
     "validation_percent": validation_percent,
     "initial_capital_rub": _validated_initial_capital,
@@ -141,6 +163,8 @@ _VALIDATORS: dict[str, Callable[[object], object]] = {
     "slippage_ticks": _validated_slippage,
     "random_seed": random_seed,
     "margin_method": _validated_margin_method,
+    "optuna_trials": _validated_optuna_trials,
+    "search_start_parameters": _validated_search_starts,
 }
 
 
@@ -155,6 +179,8 @@ class ResearchSettings:
     price_fill: str = DEFAULT_PRICE_FILL
     random_seed: int = DEFAULT_RANDOM_SEED
     margin_method: str = MARGIN_METHOD
+    optuna_trials: int = TRIALS_PER_STRATEGY
+    search_start_parameters: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         for key, validator in _VALIDATORS.items():
@@ -162,13 +188,16 @@ class ResearchSettings:
 
     def metadata(self) -> dict[str, float | bool | str]:
         payload = {"schema": RESEARCH_SETTINGS_SCHEMA, **asdict(self), **margin_metadata()}
+        # Search-only configuration is recorded by search reports, not manual proofs.
+        payload.pop("optuna_trials")
+        payload.pop("search_start_parameters")
         return cast(dict[str, float | bool | str], payload)
 
     @classmethod
     def load(cls, root: Path) -> ResearchSettings:
         stored = read_settings(root)
         stored.pop("schema", None)
-        return cls(**cast(dict[str, Any], stored))
+        return cls(**stored)
 
 
 DEFAULT_RESEARCH_SETTINGS = ResearchSettings()
@@ -207,7 +236,7 @@ def settings_path(root: Path) -> Path:
     return root / "data/analytics/research-settings.json"
 
 
-def read_settings(root: Path) -> dict[str, float | bool | str]:
+def read_settings(root: Path) -> dict[str, Any]:
     try:
         stored = _validated_patch(
             load_object(settings_path(root), label="research settings", error=W0Error),
@@ -224,17 +253,26 @@ def read_settings(root: Path) -> dict[str, float | bool | str]:
         raise W0Error("Не удалось прочитать настройки расчёта. Сохраните их заново.") from exc
 
 
-def save_settings(root: Path, body: object) -> dict[str, float | bool | str]:
+def save_settings(root: Path, body: object) -> dict[str, Any]:
     patch = _validated_patch(body)
     path = settings_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
     with _SETTINGS_LOCK, _settings_file_lock(path):
         # A full valid submission can also repair corrupt settings. Legacy split-only
         # clients and partial updates must preserve every other saved preference.
-        settings = cast(
-            dict[str, object],
-            patch if patch.keys() == _VALIDATORS.keys() else read_settings(root) | patch,
-        )
+        if patch.keys() == _VALIDATORS.keys():
+            settings = patch
+        else:
+            try:
+                current = read_settings(root)
+            except W0Error:
+                # A complete legacy v2 form can still repair corrupt storage;
+                # partial writes may not erase unrelated settings.
+                required = _VALIDATORS.keys() - {"optuna_trials", "search_start_parameters"}
+                if not required <= patch.keys():
+                    raise
+                current = asdict(ResearchSettings())
+            settings = cast(dict[str, object], current | patch)
         # A sibling temporary file keeps replacement atomic for concurrent readers.
         with NamedTemporaryFile(
             mode="w", encoding="utf-8", dir=path.parent, delete=False
@@ -259,7 +297,7 @@ def save_settings(root: Path, body: object) -> dict[str, float | bool | str]:
                         os.close(dir_fd)
             finally:
                 temporary.unlink(missing_ok=True)
-    return cast(dict[str, float | bool | str], settings)
+    return settings
 
 
 @dataclass(frozen=True)

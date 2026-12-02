@@ -13,9 +13,10 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from moex_spread_lab.core.constants import DISPATCH_MAX_BODY, DISPATCH_SMALL_BODY
-from moex_spread_lab.core.settings import read_settings, save_settings
+from moex_spread_lab.core.settings import ResearchSettings, read_settings, save_settings
 from moex_spread_lab.core.timeframes import timeframe_options
 from moex_spread_lab.core.w0 import W0Error
+from moex_spread_lab.proof.request_validation import validate_search_starts
 from moex_spread_lab.strategies.pair_screener import ScreenerError
 
 from .routes_dev import health, probe
@@ -47,6 +48,11 @@ def handle_get_settings(path: str, store: Any) -> tuple[bool, Any]:
 def handle_post_settings(path: str, selection: Any, store: Any) -> tuple[bool, Any]:
     """Dispatch POST ``/api/settings``. Returns ``(handled, payload)``."""
     if path == "/api/settings":
+        if isinstance(selection, dict) and "search_start_parameters" in selection:
+            candidate = ResearchSettings(
+                search_start_parameters=selection["search_start_parameters"]
+            )
+            validate_search_starts(candidate.search_start_parameters)
         with store.lock:
             return True, save_settings(store.inputs.root, selection)
     return False, None

@@ -23,6 +23,7 @@
 <link rel="modulepreload" href="/static/js/strategy-plans.js">
 <link rel="modulepreload" href="/static/js/window-table.js">
 <link rel="modulepreload" href="/static/js/window-memory.js">
+<link rel="modulepreload" href="/static/js/window-context.js">
 </head>
 <body>
 <div class="render-progress" id="render-progress" role="progressbar" aria-label="Выполняется анализ" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="Ожидание" aria-hidden="true"><span id="render-progress-bar" aria-hidden="true"></span></div>
@@ -59,7 +60,14 @@
         <p id="slippage-help">Общее для всех стратегий и окон. Для биржевого календарного спреда — по одному разу на входе и на выходе, для обычной пары — по каждой ноге. Добавляется к комиссии.</p>
         <label for="global-seed">Сид случайности</label>
         <div class="settings-value"><input id="global-seed" type="number" min="0" max="2147483647" step="1" required aria-describedby="seed-help"><span>0 — новый при каждом запуске</span></div>
-        <p id="seed-help">От него считаются все случайные величины проекта: подбор параметров Optuna. Ненулевое значение делает каждый запуск воспроизводимым — тот же сид даёт тот же результат. При 0 каждый запуск берёт новый сид, и повторный запуск может дать другой результат.</p>
+        <p id="seed-help">От него считаются все случайные величины проекта: подбор параметров Optuna. Ненулевое значение делает каждый запуск воспроизводимым — при одинаковых данных, настройках, стартовых константах и бюджете результат повторяется. При 0 каждый запуск берёт новый сид, и повторный запуск может дать другой результат.</p>
+        <label for="global-optuna-trials">Испытаний Optuna на каждую стратегию</label>
+        <input id="global-optuna-trials" type="number" min="1" max="10000" step="1" required>
+        <p>Общий бюджет — число подготовленных стратегий × это значение. Стартовая точка входит в бюджет.</p>
+        <details><summary>Постоянные начальные параметры поиска</summary>
+          <p>Используются вместо текущих полей стратегии. Изменение полей вне настроек не меняет старт поиска. Для каждого варианта стратегии задаётся своя точка; применяются также ограничения конкретного окна.</p>
+          <div id="search-start-parameters"></div>
+        </details>
         <fieldset class="screen-options" id="data-refresh-section">
           <legend>Локальные рыночные данные</legend>
           <div class="shortfall-actions">
@@ -202,7 +210,7 @@
         <div class="tabbar">
           <button class="tab active" id="tab-charts" role="tab">Графики</button>
           <button class="tab" id="tab-table" role="tab">Таблица</button>
-          <div class="tab-spacer"></div><span class="history-label" id="chart-scope">Вся история</span>
+          <div class="tab-spacer"></div><button id="inspect-prices" type="button" class="ghost" hidden>Вся ценовая история</button><span class="history-label" id="chart-scope">Вся история</span>
         </div>
         <div class="tabpage" id="tabpage-charts">
           <div id="charts">

@@ -34,6 +34,7 @@ from moex_spread_lab.proof.strategy_catalog import (
     get_proof_adapter_ids,
     get_strategy_registry,
 )
+from moex_spread_lab.proof.window_context import window_context
 from moex_spread_lab.strategies.mart_sources import active_mart, require_mart
 from moex_spread_lab.strategies.pair_screener import ScreenerError
 
@@ -42,6 +43,7 @@ _REFRESH_LOCK = threading.Lock()
 PROOF_POST_ROUTES = frozenset(
     {
         "/api/proof/run",
+        "/api/proof/context",
         "/api/proof/optimize",
         "/api/proof/plateau",
         "/api/proof/windows",
@@ -305,7 +307,9 @@ def handle_post_proof(
         stream_started = stream_started or started
         return result
 
-    if path in {"/api/proof/windows", "/api/proof/plateau"}:
+    if path == "/api/proof/context":
+        result = window_context(store.proof, selection)
+    elif path in {"/api/proof/windows", "/api/proof/plateau"}:
         windows, reader, endpoint = _profile_reader(path, selection)
         result = _guarded_run(
             store,

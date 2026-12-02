@@ -53,13 +53,16 @@ BYTE_EXACT_PLATFORM = "Linux"
 # Baseline/current normalized results differ only in those fields and the schema marker.
 # #434 adds only compact member readings. Keep the previous financial payload pinned
 # as well: removing that additive field reproduces all previous hashes exactly.
+# #439/#440 record search-only configuration; the pinned legacy fixture explicitly
+# supplies its historical 40 trials and initial point. Removing additive metadata
+# and compact readings retains all exact legacy financial/numeric hashes below.
 LEGACY_RUN_ID = "124891b636e16722"
 LEGACY_DIGEST = "a8bb3cbce0e902eaebae8e05307f545153b0b5a1119e1c03ce9906bb58653b1c"
 LEGACY_NUMERIC_DIGEST = "b92ef3b6c5a1a0f804fc22e9ef1a210837b27f354d7029e767ef3d77df252233"
-BYTE_EXACT_RUN_ID = "28b7d213ce31e0a4"
-BYTE_EXACT_DIGEST = "13251f27ad8f0b1cf8d7f4d453c707cc2ae935a9d09560f35055af258c11d736"
+BYTE_EXACT_RUN_ID = "43ca591e6a22ae1f"
+BYTE_EXACT_DIGEST = "f9338f67a4946f80548cb5d3e4f4607e530b13a5f260ed053f841e982b5f3aed"
 # Platform-independent: floats rounded to 9 decimals, generated ids replaced.
-NUMERIC_DIGEST = "471edabbab84e9cb2714fa64e76f9edeb5dd673a40639f933bc9beb28eedd1f8"
+NUMERIC_DIGEST = "99eaabb4f033683e8e5d642fd0c351fa2a1664deef73c60f2ffb4b4bdf6a31e3"
 ROUND_DIGITS = 9
 
 
@@ -95,7 +98,17 @@ def _run_mixed_cohort(tmp_path) -> tuple[dict, list[dict]]:
             doc = json.loads(path.read_text())
             doc.pop("cached_at", None)
             path.write_text(json.dumps(doc))
-    save_settings(tmp_path, {"random_seed": 41, "validation_percent": 25})
+    save_settings(
+        tmp_path,
+        {
+            "random_seed": 41,
+            "validation_percent": 25,
+            "optuna_trials": 40,
+            "search_start_parameters": {
+                "mean_reversion": {"lookback": 10, "entry_z": 1.5, "exit_z": 0.5}
+            },
+        },
+    )
     request = {
         "universe": "pair_screen",
         "pair": "CNYRUBF/CRZ6",
@@ -124,6 +137,7 @@ def _legacy_projection(result):
     for member in projected["group"]["members"]:
         member.pop("window_reading")
     projected.pop("run_id")
+    projected.pop("search_configuration", None)
     return {**projected, "run_id": run_id(projected)}
 
 

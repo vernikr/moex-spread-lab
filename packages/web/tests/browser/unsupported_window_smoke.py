@@ -35,7 +35,39 @@ def scenario(browser):
             "Расчёт до 05.12.2022 не поддерживается: нет подтверждённых данных фондирования",
         )
         expect(row.locator('[data-icon="download"]')).to_have_count(0)
-        expect(row.locator("button")).to_be_disabled()
+        expect(row.locator("button")).to_be_enabled()
         expect(row.locator("input[type=checkbox]")).to_have_count(0)
         expect(row.locator(".window-ticker")).to_have_text("TEST")
         expect(row.locator("td").nth(3)).to_have_text("3")
+        # The full source-price view is available for eligible windows as well.
+        page.reload()
+        ready(page)
+        page.locator("#inspect-prices").click()
+        expect(page.locator("#chart-scope")).to_contain_text("Просмотр цен")
+        expect(page.locator("#charts canvas").first).to_be_visible()
+        expect(page.locator("#inspect-prices")).to_contain_text("Вернуться")
+        page.locator("#inspect-prices").click()
+        ready(page)
+        # A real registered pair retains source-price inspection when optimization
+        # eligibility is absent. The backend still reads only its local inputs.
+        page.reload()
+        ready(page)
+        page.evaluate("""async () => {
+          const {state}=await import('/static/js/state.js');
+          const {buildPicker,openBranch}=await import('/static/js/picker.js');
+          const pair=state.catalog.pair_screen.pairs.find(p=>p.id==='CNYRUBF/CRZ6');
+          pair.strategies={mean_reversion:false,funding_only:false};
+          pair.proof_strategies={mean_reversion:false,funding_only:false};
+          pair.status='unsupported_history';
+          pair.data_diagnostics={code:'historical_fx_swap_unsupported'};
+          buildPicker();
+          openBranch('pair_screen|CNYRUBF',pair.id);
+        }""")
+        expect(page.locator("#chart-scope")).to_contain_text("Просмотр цен")
+        expect(page.locator("#charts canvas").first).to_be_visible()
+        expect(page.locator("#period-result")).to_be_hidden()
+        expect(page.locator("#auto-tune")).to_be_disabled()
+        assert page.evaluate("payload===null")
+        expect(
+            page.locator('#window-list tr[data-leaf="pair_screen||CNYRUBF/CRZ6"] input')
+        ).to_have_count(0)

@@ -155,7 +155,7 @@ def _progress_callback(
         return None
 
     def report(done: int, total: int, pi: int = p_idx, sl: str = label) -> None:
-        overall = pi * budget() + done
+        overall = pi * budget(run.settings.optuna_trials) + done
         callback(
             {
                 "stage": "search",
@@ -216,7 +216,7 @@ def _search_family(run: Run, p_idx: int, prepared: list[Prepared], total_budget:
                 for _, case in cast(list[tuple[Target, StudyWindow | RemoteCase]], cohort.members)
             ),
             TuningOptions(
-                budget(),
+                budget(run.settings.optuna_trials),
                 _progress_callback(run, p_idx, label, len(prepared), total_budget),
                 run.base_seed,
                 # Own derived seed per family: two families never share a sequence.
@@ -358,6 +358,9 @@ def strategy_search(
     for f_idx, name in enumerate(family_names):
         check_cancelled()
         proposed = _candidate_request(request, name, targets, price_fill, resolved)
+        proposed["parameters"] = {
+            s.name: s.default for s in resolved.get(name).parameter_schema()
+        } | settings.search_start_parameters.get(name, {})
         s_label = labels.get(name, name)
 
         def progress(done: int, total: int, fi: int = f_idx, sl: str = s_label) -> None:
@@ -418,7 +421,8 @@ def strategy_search(
         "execution_policy": "native_rules",
         "targets": targets,
         "target_count": len(targets),
-        "trials_per_strategy": budget(),
+        "trials_per_strategy": budget(settings.optuna_trials),
+        "search_start_parameters": settings.search_start_parameters,
         "price_fill": price_fill,
         "funding_fill": "same_day_settlement",
         "alternatives": alternatives,
@@ -427,7 +431,7 @@ def strategy_search(
     if not prepared:
         return no_prepared_result(run.base, failures, request, targets)
 
-    total_budget = len(prepared) * budget()
+    total_budget = len(prepared) * budget(settings.optuna_trials)
     try:
         for p_idx in range(len(prepared)):
             _search_family(run, p_idx, prepared, total_budget)

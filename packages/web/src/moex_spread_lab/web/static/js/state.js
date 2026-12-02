@@ -24,6 +24,7 @@ export const state = {
   primarySpreadChart: null,
   drawdownByDate: {},
   autoRunTimer: null,
+  inspecting: false,
   analysisRequestId: 0,
   expandedPanes: new Set(['h-spread-raw', 'h-spread', 'h-fund', 'h-cum']),
   timeframeOptions: [

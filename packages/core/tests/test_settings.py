@@ -145,6 +145,8 @@ class GlobalPeriodTests(unittest.TestCase):
                     "price_fill": "reference_same_bar",
                     "random_seed": 0,
                     "margin_method": "constant_10pct_larger_leg",
+                    "optuna_trials": 80,
+                    "search_start_parameters": {},
                 },
             )
             self.assertFalse(settings_path(root).exists())
@@ -201,7 +203,8 @@ class ResearchSettingsBoundaryTests(unittest.TestCase):
         settings = ResearchSettings()
         self.assertEqual(settings.metadata()["schema"], "research-settings.v2")
         for key in ResearchSettings.__dataclass_fields__:
-            self.assertIn(key, settings.metadata())
+            if key not in {"optuna_trials", "search_start_parameters"}:
+                self.assertIn(key, settings.metadata())
 
     def test_settings_with_override_accepts_metadata_roundtrip(self):
         from moex_spread_lab.core.settings import settings_with_override

@@ -433,7 +433,7 @@ def test_invalid_editor_warm_start_does_not_block_auto_search(service, parameter
     if group:
         request["targets"] = [TARGETS[0]]
     cleaned = search_start(request)
-    assert cleaned["parameters"] == {}
+    assert cleaned["parameters"] == {"lookback": 20, "entry_z": 2, "exit_z": 0.5}
     assert request["parameters"] == parameters
     actual = search(service, request)
     expected = search(service, {**request, "parameters": {}})
@@ -446,7 +446,7 @@ def test_invalid_editor_warm_start_does_not_block_auto_search(service, parameter
 def test_search_start_preserves_valid_warm_starts_and_malformed_requests():
     from moex_spread_lab.proof.request_validation import search_start
 
-    for parameters in ({"entry_z": 2, "exit_z": 0.5, "lookback": 20}, {"unknown": 1}, [1, 2]):
+    for parameters in ({"unknown": 1}, [1, 2]):
         request = {**PAIR, "parameters": parameters, "optimize_strategy": True}
         assert search_start(request) is request
 
@@ -463,3 +463,20 @@ def test_search_start_preserves_valid_warm_starts_and_malformed_requests():
 def test_auto_search_still_rejects_malformed_or_execution_inputs(service, extra):
     with pytest.raises(W0Error):
         search(service, {**PAIR, **extra})
+
+
+def test_settings_constants_and_budget_are_independent_of_editor(service):
+    starts = {
+        "mean_reversion": {"lookback": 7, "entry_z": 1.2, "exit_z": 0.2},
+        "funding_only": {"lookback": 8},
+    }
+    save_settings(
+        service.root, {"random_seed": 1, "optuna_trials": 3, "search_start_parameters": starts}
+    )
+    first = search(service, {**PAIR, "parameters": {"lookback": 79, "entry_z": 4.5, "exit_z": 3.9}})
+    replay = search(service, {**PAIR, "parameters": {"lookback": 5, "entry_z": 0.5, "exit_z": 0.6}})
+    assert first["run_id"] == replay["run_id"]
+    assert first["candidates"] == replay["candidates"]
+    assert first["strategy_search"]["trials_per_strategy"] == 3
+    assert first["trial_count"] == 6
+    assert first["strategy_search"]["search_start_parameters"] == starts

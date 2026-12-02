@@ -85,7 +85,11 @@ def _execute_cached(
     settings = ResearchSettings.load(root)
     key = {
         "selection": selection,
-        "settings": settings.metadata(),
+        "settings": {
+            **settings.metadata(),
+            "optuna_trials": settings.optuna_trials,
+            "search_start_parameters": settings.search_start_parameters,
+        },
         "runtime": runtime_signature(),
         "environment": {name: os.environ.get(name) for name in _ENV_KEYS},
     }

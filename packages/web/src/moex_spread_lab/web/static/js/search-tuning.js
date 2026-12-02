@@ -160,7 +160,7 @@ function reviewExclusions(result) {
 
 async function startTuning(runShow) {
   const explicit = state.checked.size > 0;
-  if ((!explicit && !state.leafId) || state.tuning) return;
+  if ((!explicit && !state.leaves.get(state.leafId)?.enabled) || state.tuning) return;
   const request = { ...(explicit ? sharedRequest() : currentRequest()), optimize_strategy: true, price_fill: state.preferences.price_fill };
   stopWindowReadings();
   if (!explicit) emit('moex:invalidate');

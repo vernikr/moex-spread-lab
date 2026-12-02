@@ -120,8 +120,8 @@ READ_CHUNK_BYTES = (
 # forces re-numbering; they carry no business meaning beyond monotonicity.
 REFRESH_PCT_REQUIRED_READY = 5  # why: the mandatory-set check is the first real step; it claims 5% so the bar leaves zero visibly.
 REFRESH_PCT_CONTRACTS = 86  # why: contract specs load after data pulls are done; 86% sits just above the 10..85 download band.
-REFRESH_PCT_VALIDATING = 88  # why: validating the staged set is a short step between contracts and the apply; 88% keeps it visible but brief.
-REFRESH_PCT_APPLYING = 92  # why: apply is the last long step; 8% is left for the report.
+REFRESH_PCT_VALIDATING = 88  # why: staged window validation begins after intake; subsequent events count windows, not wall-clock time.
+REFRESH_PCT_APPLYING = 92  # why: active-generation integrity starts the final publication stages; this is not a wall-clock estimate.
 REFRESH_DOWNLOAD_PCT_START = 10  # why: downloading starts at 10% (some of the bar is spent before the first request returns).
 REFRESH_DOWNLOAD_PCT_SPAN = 75  # why: downloading owns 10..85 of the bar; the remaining 15% belongs to contracts, validation and apply.
 
@@ -179,3 +179,18 @@ LANDSCAPE_AMBER = (
     40  # why: score threshold above which a candidate is shown amber (watch); below this it is red.
 )
 PROOF_CACHE_MAX_ENTRIES = 10_000  # why: max cached proof results; covers recent searches while bounding on-disk/index size.
+
+REFRESH_PCT_COMPARE = (
+    93  # why: source and plan comparison follows active-generation integrity at 92%.
+)
+REFRESH_PCT_PREPARE = 94  # why: candidate preparation is a distinct stage before conversion.
+REFRESH_PCT_MART_CANDLES = (
+    96  # why: candle conversion follows candidate validation; percentages denote ordered phases.
+)
+REFRESH_PCT_MART_HISTORY = (
+    97  # why: history conversion follows candle conversion and reports each source folder.
+)
+REFRESH_PCT_VERIFY_MART = 98  # why: verify candidate table checksums before activation.
+REFRESH_PCT_ACTIVATE = (
+    99  # why: atomic activation is the last operation before the completed report.
+)

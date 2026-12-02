@@ -20,6 +20,7 @@ import {
   SPLIT_RESIZE_COARSE_STEP_PCT,
   SPLIT_RESIZE_STEP_PCT,
 } from './constants.js';
+import { diagnosticCode } from './data-reasons.js';
 import { $, GROUP_RU, el, emit } from './dom.js';
 import { refreshGroupProfile } from './plateau-lamps.js';
 import { currentPair, pairHasLocalData, state, targetKey } from './state.js';
@@ -41,6 +42,9 @@ const FAMILY_RU = {
 
 function addLeaf(b, target, meta, enabled = true) {
   const key = targetKey(target);
+  if (diagnosticCode(meta) === 'historical_fx_swap_unsupported') {
+    meta = { ...meta, from: meta.from || meta.history_support?.requested_from, to: meta.to || meta.history_support?.requested_till };
+  }
   const period = meta.from && meta.to ? `${meta.from} — ${meta.to}` : 'Нет локальной истории';
   const leaf = { key, branch: b.key, target, meta, period, from: meta.from, to: meta.to, observations: meta.observations, enabled };
   state.leaves.set(key, leaf);

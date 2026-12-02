@@ -6,7 +6,7 @@ import {
   WINDOW_READINGS_DELAY_MS,
 } from './constants.js';
 import { $, FILL_RU, apiStream, cls, el, emit, finishProgress, fmt, signed, startProgress, updateProgressChannel } from './dom.js';
-import { shortReason } from './data-reasons.js';
+import { diagnosticCode, shortReason } from './data-reasons.js';
 import { settingsKey, state, strategyLabel, targetKey } from './state.js';
 import { leafPlan, proofPlanKey } from './strategy-plans.js';
 
@@ -33,6 +33,10 @@ function windowRow(l, onOpen, onCheck) {
   const button = el('button', 'pick-name', l.from && l.to ? `${periodMonth(l.from)}-${periodMonth(l.to)}` : 'Нет истории');
   button.type = 'button';
   button.title = (l.observations ? `${l.period} · ${l.observations} наблюдений` : l.period) + (l.meta?.price_source_label ? ` · ${l.meta.price_source_label}` : '');
+  const unsupported = diagnosticCode(l.meta) === 'historical_fx_swap_unsupported';
+  if (unsupported) {
+    row.title = button.title = 'Расчёт до 05.12.2022 не поддерживается: нет подтверждённых данных фондирования';
+  }
   if (l.enabled) {
     button.addEventListener('click', () => onOpen(l.key));
   } else {
@@ -40,7 +44,7 @@ function windowRow(l, onOpen, onCheck) {
     button.setAttribute('aria-disabled', 'true');
   }
   cell.append(button);
-  if (!l.enabled) {
+  if (!l.enabled && !unsupported) {
     const missing = el('span', 'window-download', '⇩');
     missing.dataset.icon = 'download';
     missing.title = `Нужна загрузка: ${shortReason(l.meta, 'mean_reversion')}`;

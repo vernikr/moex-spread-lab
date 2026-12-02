@@ -369,3 +369,32 @@ dates. The implementation compares complete original source inventories,
 discloses unmatched dates through `candle_session_warnings`, and neither drops
 those candles nor invents settlement/funding events. Business-calendar alignment
 remains separate from retrieval completeness.
+
+### Measured final refresh phases (#432)
+
+The 88–99% range describes **ordered work stages**, not a prediction of wall-clock
+completion. Staged validation reports completed/total windows (88–91%). Its receipt
+replay cache lives only within that validation call over immutable parsed bytes:
+shared files are replayed once, while every segment still checks its checksum,
+identity, interval, query scope and common observations. Publication separately
+checks the actual candidate; no validation token crosses generations.
+
+Final events name active-generation integrity (92%), source/plan comparison (93%),
+candidate preparation/validation (94%), candle conversion (96%), history conversion
+(97%), candidate checksums (98%) and atomic activation (99%). The saved refresh
+report includes `phase_timings_seconds`; parent-phase times include nested work and
+must not be summed together. Timing events do not move UI progress backwards.
+
+An unchanged fast path is permitted only after verifying the canonical active mart
+manifest and every table hash, byte-comparing all staged files, and matching both
+an exact publication-plan digest and the mart's source fingerprint. That fingerprint
+hashes every non-mart w1 file, the effective legacy history sources (when not already
+promoted), directory presence, LQDT lineage and optional RUONIA input, including
+additions and removals. It uses no mtime-only shortcut. The fingerprint schema must
+be bumped if converter semantics change without a corresponding mart schema change.
+A missing fingerprint/plan (old generations), changed source/plan, or absent mart
+requires the full candidate path. Corrupt active tables still fail closed. Candidate
+construction checks the source fingerprint before/after conversion. The unchanged
+path skips copying the generation, replaying already byte-bound publication input
+validation and rebuilding Parquet; staged evidence and final table-integrity checks
+remain mandatory. No promises are made about hourly trading-calendar equivalence.

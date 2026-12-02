@@ -9,6 +9,11 @@ from typing import Any, cast
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from moex_spread_lab.core.constants import (
+    REFRESH_PCT_MART_CANDLES,
+    REFRESH_PCT_MART_HISTORY,
+    REFRESH_PCT_VERIFY_MART,
+)
 from moex_spread_lab.core.w0 import (
     canonical_bytes,
     sha256_bytes,
@@ -31,6 +36,8 @@ from .mart_candles import candle_table
 from .mart_history import history_tables
 from .mart_manifest import MART_MANIFEST, MART_SCHEMA, verify_mart
 from .mart_ruonia import RUONIA_TABLE, ruonia_table
+from .mart_sources import source_fingerprint
+from .refresh_progress import Progress, phase
 
 HISTORY_DIRS = ("spread-history-cache", "carry-history-cache", "carry-screen-history-cache")
 
@@ -165,16 +172,29 @@ def _write_tables(destination: Path, tables: dict[str, pa.Table]) -> dict[str, s
     return result
 
 
-def build_mart(root: Path, destination: Path, *, shared_root: Path | None = None) -> dict[str, Any]:
+def build_mart(
+    root: Path,
+    destination: Path,
+    *,
+    shared_root: Path | None = None,
+    progress: Progress | None = None,
+) -> dict[str, Any]:
     """Build a new candidate only; the caller controls atomic activation."""
     shared = root if shared_root is None else shared_root
+    fingerprint = source_fingerprint(root, shared)
     manifest = _load_manifest(root)
     contracts, contract_hashes = _contracts(root, manifest)
     validate_required_history(root)
     views = read_views(root)
     for view in views:
         validate_view(root, view)
-    series, candles = candle_table(root, _candle_paths(root))
+    with phase(
+        progress,
+        "mart_candles",
+        REFRESH_PCT_MART_CANDLES,
+        "Преобразование свечей в расчётный формат…",
+    ):
+        series, candles = candle_table(root, _candle_paths(root))
     _verify_pair_sources(root, manifest, series)
     parts: list[tuple[pa.Table, pa.Table]] = []
     for name in HISTORY_DIRS:
@@ -183,7 +203,13 @@ def build_mart(root: Path, destination: Path, *, shared_root: Path | None = None
         directory = generated / name if prefix else shared / "data" / name
         if not directory.is_dir():
             raise DataLakeError("missing history cache directory")
-        parts.append(history_tables(base, [directory], page_prefix=prefix))
+        with phase(
+            progress,
+            "mart_" + name,
+            REFRESH_PCT_MART_HISTORY,
+            f"Преобразование истории: {len(parts) + 1} из {len(HISTORY_DIRS)}…",
+        ):
+            parts.append(history_tables(base, [directory], page_prefix=prefix))
     pages = pa.concat_tables([part[0] for part in parts])
     history = pa.concat_tables([part[1] for part in parts])
     benchmark_hash, benchmark = benchmark_table(shared / "data/benchmark/lqdt-lineage.json")
@@ -198,6 +224,7 @@ def build_mart(root: Path, destination: Path, *, shared_root: Path | None = None
         RUONIA_TABLE: ruonia,
     }
     body = {
+        "source_fingerprint": fingerprint,
         "schema_version": MART_SCHEMA,
         "inputs_manifest_sha256": manifest["manifest_sha256"],
         "contract_input_sha256": contract_hashes,
@@ -208,7 +235,15 @@ def build_mart(root: Path, destination: Path, *, shared_root: Path | None = None
         "candle_series": series,
         "tables": _write_tables(destination, tables),
     }
+    if fingerprint != source_fingerprint(root, shared):
+        raise DataLakeError("mart sources changed during build")
     result = {**body, "mart_sha256": sha256_bytes(canonical_bytes(body))}
     atomic_write_json(destination / MART_MANIFEST, result)
-    verify_mart(destination)
+    with phase(
+        progress,
+        "verify_candidate",
+        REFRESH_PCT_VERIFY_MART,
+        "Контрольные суммы нового расчётного хранилища…",
+    ):
+        verify_mart(destination)
     return result

@@ -29,6 +29,7 @@ from moex_spread_lab.data import universe as _universe
 from .history_refresh import required_history
 from .inputs_manifest import load_contracts, pair_window
 from .io import atomic_write_json, writer_lock
+from .refresh_progress import phase
 from .refresh_publication import publish_inputs
 from .refresh_staging import RefreshStaging
 
@@ -273,7 +274,13 @@ def _collect(
                     "label": "Проверка полного набора перед применением…",
                 }
             )
-        staged = inputs.validate(plan["required"], reports, cancelled)
+        with phase(
+            progress,
+            "staged_validation",
+            REFRESH_PCT_VALIDATING,
+            "Проверка собранных свечных окон…",
+        ):
+            staged = inputs.validate(plan["required"], reports, cancelled, progress)
     staged.update(contract_files)
     staged.update(history_files)
     reports.extend(contract_reports)
@@ -372,7 +379,7 @@ def _run(
     }
     try:
         applied, unchanged, message, digest = publish_inputs(
-            root, staged, manifest_options, cancelled
+            root, staged, manifest_options, cancelled, progress
         )
     except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
         raise
@@ -433,4 +440,14 @@ def run_refresh(
             },
         )
     with writer_lock(resolved / "data/analytics/refresh.lock"):
-        return _run(resolved, fetcher, options, on_progress, check_cancelled)
+        timings: dict[str, float] = {}
+
+        def measured(event: dict[str, Any]) -> None:
+            if "phase_seconds" in event:
+                timings[event["stage"]] = event["phase_seconds"]
+                return
+            if on_progress:
+                on_progress(event)
+
+        report = _run(resolved, fetcher, options, measured, check_cancelled)
+        return _save_report(resolved, {**report, "phase_timings_seconds": timings})

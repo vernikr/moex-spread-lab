@@ -11,6 +11,15 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from moex_spread_lab.core.constants import (
+    REFRESH_PCT_ACTIVATE,
+    REFRESH_PCT_APPLYING,
+    REFRESH_PCT_COMPARE,
+    REFRESH_PCT_MART_CANDLES,
+    REFRESH_PCT_PREPARE,
+)
+from moex_spread_lab.core.w0 import canonical_bytes, sha256_bytes
+
 from .bar_types import DataLakeError
 from .contract_refresh import validate_required_terms
 from .history_refresh import HISTORY_GENERATION, validate_required_history
@@ -18,6 +27,8 @@ from .inputs_manifest import build_inputs_manifest, read_inputs_manifest
 from .io import atomic_write_json, dataset_lock
 from .mart_builder import build_mart
 from .mart_manifest import MART_MANIFEST, verify_mart
+from .mart_sources import source_fingerprint
+from .refresh_progress import Progress, phase
 
 GENERATION_MANIFEST = "data/w1/inputs-manifest.json"
 
@@ -120,8 +131,10 @@ def _activate(candidate: Path, root: Path) -> None:
         raise
 
 
-def _candidate_mart(root: Path, candidate: Path) -> dict[str, Any]:
-    return build_mart(candidate, candidate / "data/w1/mart", shared_root=root)
+def _candidate_mart(
+    root: Path, candidate: Path, progress: Progress | None = None
+) -> dict[str, Any]:
+    return build_mart(candidate, candidate / "data/w1/mart", shared_root=root, progress=progress)
 
 
 def _active_mart(root: Path) -> dict[str, Any] | None:
@@ -166,31 +179,122 @@ def _refresh_candidate(
     return current
 
 
+def _plan_digest(options: dict[str, Any]) -> str:
+    days = options.get("trading_days")
+    return sha256_bytes(
+        canonical_bytes({**options, "trading_days": sorted(days) if days is not None else None})
+    )
+
+
+def _can_reuse(
+    root: Path,
+    changed: bool,
+    current: dict[str, Any] | None,
+    mart: dict[str, Any] | None,
+    plan: str,
+) -> bool:
+    return (
+        not changed
+        and current is not None
+        and mart is not None
+        and mart.get("publication_plan_sha256") == plan
+        and mart.get("source_fingerprint") == source_fingerprint(root, root)
+    )
+
+
+def _bind_plan(candidate: Path, mart: dict[str, Any], plan: str) -> dict[str, Any]:
+    body = {key: value for key, value in mart.items() if key != "mart_sha256"}
+    body["publication_plan_sha256"] = plan
+    result = {**body, "mart_sha256": sha256_bytes(canonical_bytes(body))}
+    atomic_write_json(candidate / "data/w1/mart" / MART_MANIFEST, result)
+    return result
+
+
+def _plan_changed(mart: dict[str, Any] | None, plan: str) -> bool:
+    return mart is None or mart.get("publication_plan_sha256") != plan
+
+
+def _same_generation(
+    changed: bool,
+    current: dict[str, Any] | None,
+    active: dict[str, Any] | None,
+    candidate: dict[str, Any],
+) -> bool:
+    return (
+        not changed
+        and current is not None
+        and active is not None
+        and active["mart_sha256"] == candidate["mart_sha256"]
+    )
+
+
+def _cancel(callback: Callable[[], None] | None) -> None:
+    if callback:
+        callback()
+
+
 def publish_inputs(
     root: Path,
     files: dict[str, bytes],
     manifest_options: dict[str, Any],
     check_cancelled: Callable[[], None] | None = None,
+    progress: Progress | None = None,
 ) -> tuple[bool, bool, str, str | None]:
+    plan_digest = _plan_digest(manifest_options)
     with dataset_lock(root, exclusive=True):
-        if check_cancelled:
-            check_cancelled()
-        current = read_inputs_manifest(root)
-        digest = current.get("manifest_sha256") if current else None
-        changed = _content_changed(root, files)
-        active_mart = _active_mart(root)
+        _cancel(check_cancelled)
+        with phase(
+            progress, "verify_active", REFRESH_PCT_APPLYING, "Проверка целостности рабочего набора…"
+        ):
+            current = read_inputs_manifest(root)
+            digest = current.get("manifest_sha256") if current else None
+            changed = _content_changed(root, files)
+            active_mart = _active_mart(root)
+        with phase(
+            progress,
+            "compare_sources",
+            REFRESH_PCT_COMPARE,
+            "Сравнение исходных файлов и плана обновления…",
+        ):
+            reusable = _can_reuse(root, changed, current, active_mart, plan_digest)
+        if reusable:
+            _cancel(check_cancelled)
+            return False, True, "Проверено. Новых данных нет", digest
         with tempfile.TemporaryDirectory(
             prefix="refresh-generation-", dir=root / "data", ignore_cleanup_errors=True
         ) as tmp:
             candidate = Path(tmp)
-            manifest = _refresh_candidate(
-                root, candidate, files, manifest_options, current, changed
-            )
-            mart = _candidate_mart(root, candidate)
-            if check_cancelled:
-                check_cancelled()
-            same = active_mart is not None and active_mart["mart_sha256"] == mart["mart_sha256"]
-            if not changed and current and same:
+            with phase(
+                progress,
+                "prepare_generation",
+                REFRESH_PCT_PREPARE,
+                "Подготовка и проверка нового набора…",
+            ):
+                # Rebuild the manifest for a changed plan, even if file bytes match.
+                manifest = _refresh_candidate(
+                    root,
+                    candidate,
+                    files,
+                    manifest_options,
+                    current,
+                    changed or _plan_changed(active_mart, plan_digest),
+                )
+            with phase(
+                progress,
+                "build_mart",
+                REFRESH_PCT_MART_CANDLES,
+                "Сборка и проверка расчётного хранилища…",
+            ):
+                mart = _candidate_mart(root, candidate, progress)
+                mart = _bind_plan(candidate, mart, plan_digest)
+            _cancel(check_cancelled)
+            if _same_generation(changed, current, active_mart, mart):
                 return False, True, "Проверено. Новых данных нет", digest
-            _activate(candidate, root)
+            with phase(
+                progress,
+                "activate_generation",
+                REFRESH_PCT_ACTIVATE,
+                "Атомарное переключение на проверенный набор…",
+            ):
+                _activate(candidate, root)
             return True, False, "Данные обновлены", manifest["manifest_sha256"]

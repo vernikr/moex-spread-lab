@@ -171,3 +171,91 @@ def test_market_store_rejects_incomplete_mart_instead_of_fallback(tmp_path):
     (tmp_path / "data/mart").mkdir()
     with pytest.raises(DataLakeError, match="incomplete"):
         MarketDataStore(tmp_path).read(tmp_path / "data/w1/candles/NEAR_1d.json")
+
+
+def _refresh_options():
+    return {
+        "registry": [{"pair_id": "NEAR/FAR", "near": "NEAR", "far": "FAR"}],
+        "timeframes": ["1d"],
+        "as_of": "2026-01-02",
+    }
+
+
+def test_unchanged_refresh_hashes_sources_and_tables_without_copy_or_build(tmp_path, monkeypatch):
+    from moex_spread_lab.data.lake import refresh_publication as publication
+
+    monkeypatch.setitem(universe.HISTORY_WINDOWS, "NEAR/FAR", ("2026-01-01", "2026-01-02"))
+    _fixture(tmp_path)
+    files = _verified_files(tmp_path, {})
+    assert publish_inputs(tmp_path, files, _refresh_options())[0]
+    identity = (tmp_path / "data/w1").stat().st_ino
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("unchanged refresh must not copy or rebuild")
+
+    monkeypatch.setattr(publication, "_copy_inputs", forbidden)
+    monkeypatch.setattr(publication, "_candidate_mart", forbidden)
+    events = []
+    result = publish_inputs(tmp_path, files, _refresh_options(), progress=events.append)
+    assert result[:2] == (False, True)
+    assert (tmp_path / "data/w1").stat().st_ino == identity
+    assert {e["stage"] for e in events} == {"verify_active", "compare_sources"}
+    assert all(e["phase_seconds"] >= 0 for e in events if "phase_seconds" in e)
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "data/w1/candles/NEAR_1d.json",
+        "data/w1/inputs-manifest.json",
+        "data/w1/current-intake.json",
+        "data/benchmark/lqdt-lineage.json",
+        "data/w1/history/spread-history-cache/extra.json",
+    ],
+)
+def test_source_changes_never_use_fast_path(tmp_path, monkeypatch, rel):
+    from moex_spread_lab.data.lake import refresh_publication as publication
+
+    monkeypatch.setitem(universe.HISTORY_WINDOWS, "NEAR/FAR", ("2026-01-01", "2026-01-02"))
+    _fixture(tmp_path)
+    files = _verified_files(tmp_path, {})
+    publish_inputs(tmp_path, files, _refresh_options())
+    old = (tmp_path / "data/w1/mart/mart-manifest.json").read_bytes()
+    path = tmp_path / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("broken")
+
+    # Even non-required/extra files are bound; a repair or full validation is required.
+    def stop(*args, **kwargs):
+        raise DataLakeError("full validation reached")
+
+    monkeypatch.setattr(publication, "_refresh_candidate", stop)
+    with pytest.raises(DataLakeError, match="full validation reached"):
+        publish_inputs(tmp_path, files, _refresh_options())
+    assert (tmp_path / "data/w1/mart/mart-manifest.json").read_bytes() == old
+
+
+def test_corrupt_mart_cannot_take_unchanged_fast_path(tmp_path, monkeypatch):
+    monkeypatch.setitem(universe.HISTORY_WINDOWS, "NEAR/FAR", ("2026-01-01", "2026-01-02"))
+    _fixture(tmp_path)
+    files = _verified_files(tmp_path, {})
+    publish_inputs(tmp_path, files, _refresh_options())
+    (tmp_path / "data/w1/mart/candles.parquet").write_bytes(b"broken")
+    with pytest.raises(DataLakeError, match="invalid data mart"):
+        publish_inputs(tmp_path, files, _refresh_options())
+
+
+def test_new_refresh_plan_cannot_take_unchanged_fast_path(tmp_path, monkeypatch):
+    from moex_spread_lab.data.lake import refresh_publication as publication
+
+    monkeypatch.setitem(universe.HISTORY_WINDOWS, "NEAR/FAR", ("2026-01-01", "2026-01-02"))
+    _fixture(tmp_path)
+    files = _verified_files(tmp_path, {})
+    publish_inputs(tmp_path, files, _refresh_options())
+
+    def stop(*args, **kwargs):
+        raise DataLakeError("changed plan revalidated")
+
+    monkeypatch.setattr(publication, "_refresh_candidate", stop)
+    with pytest.raises(DataLakeError, match="changed plan revalidated"):
+        publish_inputs(tmp_path, files, {**_refresh_options(), "as_of": "2026-01-03"})

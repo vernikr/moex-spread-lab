@@ -110,3 +110,39 @@ def test_endpoints_only_staging_without_evidence_fails_final_barrier(tmp_path):
     stage.validate([seg], [report], None)
     assert report == {"obtained": False, "reason_code": "candle_retrieval_unverified"}
     assert not stage.available(seg)
+
+
+def test_shared_receipts_are_replayed_once_but_each_window_is_checked(tmp_path, monkeypatch):
+    from candle_evidence_fixtures import with_inventory
+    from moex_spread_lab.data.lake import refresh_staging
+
+    seg = {
+        "id": "CRU3/FAR|1h",
+        "near": "CRU3",
+        "far": "FAR",
+        "timeframe": "1h",
+        "window_from": "2022-11-01",
+        "window_till": "2022-12-06",
+    }
+    stage = RefreshStaging(tmp_path, {})
+    files = {}
+    for secid in ("CRU3", "FAR"):
+        payload = fixture_payload()
+        payload["secid"] = secid
+        files[f"data/w1/candles/{secid}_1h.json"] = with_inventory(json.dumps(payload).encode())
+    stage.store(seg, files)
+    second = {**seg, "id": "second", "window_from": "2022-10-01"}
+    stage.store(second, files)
+    original = refresh_staging.verified_inventory
+    calls = []
+
+    def counted(*args):
+        calls.append(1)
+        return original(*args)
+
+    monkeypatch.setattr(refresh_staging, "verified_inventory", counted)
+    reports = [{"obtained": True}, {"obtained": True}]
+    stage.validate([seg, second], reports, None)
+    assert len(calls) == 2
+    assert reports[0]["obtained"]
+    assert reports[1] == {"obtained": False, "reason_code": "candle_retrieval_unverified"}

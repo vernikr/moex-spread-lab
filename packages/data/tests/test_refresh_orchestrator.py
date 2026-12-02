@@ -255,4 +255,8 @@ def test_validation_is_deferred_and_unique_files_are_parsed_once(tmp_path, monke
     )
     assert report["applied"]
     assert len(parsed) == len(set(parsed)) == len({p0["near"], p0["far"], p1["near"], p1["far"]})
-    assert [p["stage"] for p in progress][-2:] == ["validating", "applying"]
+    assert any(p.get("current") == 2 and p["stage"] == "validating" for p in progress)
+    assert "staged_validation" in report["phase_timings_seconds"]
+    assert "verify_active" in report["phase_timings_seconds"]
+    percents = [p["percent"] for p in progress if "percent" in p]
+    assert percents == sorted(percents)

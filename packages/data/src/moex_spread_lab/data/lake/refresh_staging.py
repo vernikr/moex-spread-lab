@@ -14,6 +14,7 @@ from ..iss.candle_sessions import verified_daily_sessions
 from .bar_types import DataLakeError
 from .io import atomic_write_bytes, atomic_write_json
 from .legacy_series import LegacyCandleSeries, read_legacy_series
+from .refresh_progress import Progress, window_progress
 
 
 def allowed_paths(seg: dict[str, Any]) -> set[str]:
@@ -24,8 +25,38 @@ def allowed_paths(seg: dict[str, Any]) -> set[str]:
     }
 
 
+def _verified_scope(
+    rel: str,
+    value: LegacyCandleSeries,
+    verified: dict[str, tuple[str, str]] | None,
+) -> tuple[str, str]:
+    if verified is not None and rel in verified:
+        return verified[rel]
+    payload: dict[str, Any] = {**value.legacy_metadata, "rows": value.bars}
+    proof = payload.get("candle_inventory")
+    if not isinstance(proof, dict):
+        raise DataLakeError("candle_retrieval_unverified")
+    query: Any = cast(dict[str, Any], proof).get("query")
+    if not isinstance(query, dict):
+        raise DataLakeError("candle_retrieval_unverified")
+    query = cast(dict[str, Any], query)
+    start, end = query.get("from", ""), query.get("till", "")
+    if not isinstance(start, str) or not isinstance(end, str):
+        raise DataLakeError("candle_retrieval_unverified")
+    if not verified_inventory(payload, start, end):
+        raise DataLakeError("candle_retrieval_unverified")
+    if value.interval == 24 and not verified_daily_sessions(payload, start, end):
+        raise DataLakeError("candle_history_unverified")
+    if verified is not None:
+        verified[rel] = (start, end)
+    return start, end
+
+
 def _check_segment(
-    seg: dict[str, Any], records: dict[str, str], series: dict[str, LegacyCandleSeries]
+    seg: dict[str, Any],
+    records: dict[str, str],
+    series: dict[str, LegacyCandleSeries],
+    verified: dict[str, tuple[str, str]] | None = None,
 ) -> None:
     seen: dict[str, set[str]] = {}
     for rel, digest in records.items():
@@ -38,14 +69,9 @@ def _check_segment(
             raise DataLakeError("staged interval mismatch")
         if Path(rel).name != f"{value.secid}_{value.timeframe}.json":
             raise DataLakeError("staged path mismatch")
-        if not verified_inventory(
-            {**value.legacy_metadata, "rows": value.bars}, seg["window_from"], seg["window_till"]
-        ):
+        start, end = _verified_scope(rel, value, verified)
+        if not start <= seg["window_from"] <= seg["window_till"] <= end:
             raise DataLakeError("candle_retrieval_unverified")
-        if value.interval == 24 and not verified_daily_sessions(
-            {**value.legacy_metadata, "rows": value.bars}, seg["window_from"], seg["window_till"]
-        ):
-            raise DataLakeError("candle_history_unverified")
         seen[value.secid] = {
             r["begin"]
             for r in value.bars
@@ -96,13 +122,16 @@ class RefreshStaging:
         segments: list[dict[str, Any]],
         reports: list[dict[str, Any]],
         cancelled: Callable[[], None] | None,
+        progress: Progress | None = None,
     ) -> dict[str, bytes]:
         files: dict[str, bytes] = {}
         parsed: dict[str, LegacyCandleSeries] = {}
         invalid: set[str] = set()
-        for seg, report in zip(segments, reports, strict=True):
+        verified: dict[str, tuple[str, str]] = {}
+        for index, (seg, report) in enumerate(zip(segments, reports, strict=True), start=1):
             if cancelled:
                 cancelled()
+            window_progress(progress, index, len(segments))
             records = self.cache.get(seg["id"], {})
             for rel in records:
                 if rel in parsed or rel in invalid:
@@ -116,7 +145,7 @@ class RefreshStaging:
             try:
                 if not records or not set(records) <= allowed_paths(seg) or set(records) & invalid:
                     raise DataLakeError("invalid staged inputs")
-                _check_segment(seg, records, parsed)
+                _check_segment(seg, records, parsed, verified)
             except (KeyError, ValueError) as exc:
                 code = {
                     name: name

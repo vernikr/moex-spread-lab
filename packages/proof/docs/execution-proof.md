@@ -108,3 +108,19 @@ Cached, native and parallel paths must return results **bit-for-bit identical** 
 ## Registered funding-carry strategies
 
 A distinct pair-only, daily strategy may opt into `carry_settlement_intents.v1` with `same_day_settlement` and a non-empty, entirely tunable numeric schema. The proof boundary validates event chronology, pair/volume/expiry and assignment constraints and independently computes funding, settlement cash flows, fees, benchmark and sizing from evidence; plugin-supplied money is discarded. Forced terminal marks are not executable exits, and normal exits lose exit-day funding. Installed code is trusted: strategy conformance and causal-truncation tests remain mandatory. See `packages/strategies/docs/carry-intent-boundary.md`.
+
+### Automatic search warm starts and reproducibility
+
+A nonzero random seed fixes the sampler, not the editor input. The current
+valid parameter point is enqueued before sampled trials, and same-family
+candidates inherit it. Changing that point changes the observation sequence
+seen by TPE and may change the winner even with seed 1. Identical data, global
+settings, strategy, valid warm start, registry and search budget are required
+for replay; seed 0 intentionally requests a fresh seed.
+
+An invalid editor parameter point (domain/step or entry/exit ordering) is not a
+prerequisite for automatic strategy selection: only that warm start is discarded,
+so each candidate uses its normal defaults before tuning. Valid warm starts are
+preserved. Manual runs remain strict. Malformed/foreign parameter maps, unknown
+strategies and invalid execution/sizing options still fail validation. This does
+not relax source-data, funding, capital or liquidity safety checks.

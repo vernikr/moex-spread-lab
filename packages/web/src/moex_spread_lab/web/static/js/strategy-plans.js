@@ -85,7 +85,15 @@ function fieldRangeError(inputs) {
   return n ? `Проверьте поле «${n.labels[0].textContent}»: диапазон ${n.min}–${n.max}, шаг ${n.step}.` : '';
 }
 
-export const invalidForm = () => fieldRangeError(activeInputs());
+export function parameterFeedback() {
+  const own = pointError(activeInputs());
+  const group = pointError(sharedInputs());
+  $('parameter-error').textContent = own;
+  $('group-parameter-error').textContent = group;
+  return own;
+}
+
+export const invalidForm = () => parameterFeedback();
 
 export function pointError(inputs) {
   const err = fieldRangeError(inputs);

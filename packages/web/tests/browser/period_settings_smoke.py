@@ -155,13 +155,15 @@ def verify_preferences(page, other, original, requests):
     expect(page.locator("tr[data-period=training]")).to_have_count(42)
     page.locator('[data-leaf="pair_screen||CNYRUBF/CRZ6"] input').check()
     page.locator('[data-branch="calendar_native|SR"] input').check()
-    hold_response(page, "/windows")
-    page.evaluate("windowReadings.clear();refreshWindowReadings(0)")
-    page.wait_for_function("() => typeof window.releaseSmokeResponse==='function'")
+    # The pair branch has only its focused row: it has no background /windows
+    # request. Hold the calendar tab, which actually has a non-focused peer.
+    hold_response(other, "/windows")
+    other.evaluate("windowReadings.clear();refreshWindowReadings(0)")
+    other.wait_for_function("() => typeof window.releaseSmokeResponse==='function'")
     apply_settings(other, global_capital=60000)
     capital_ready(page, 60000)
     capital_ready(other, 60000)
-    release_response(page)
+    release_response(other)
     table_matches_chart(page)
     assert page.evaluate(
         "[...windowReadings.values()].every(r=>!r.evaluation||r.evaluation.initial_capital_rub===60000)"

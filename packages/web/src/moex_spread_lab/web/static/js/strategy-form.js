@@ -35,6 +35,7 @@ import {
   finishReview,
   formKey,
   invalidForm,
+  parameterFeedback,
   pointError,
   sharedInputs,
   sharedRequest,
@@ -277,6 +278,7 @@ export function restoreForm() {
 }
 
 function sharedEdited(delay) {
+  parameterFeedback();
   cancelSearch();
   clearGroup();
   tuneState('');

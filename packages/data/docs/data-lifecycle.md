@@ -398,3 +398,5 @@ construction checks the source fingerprint before/after conversion. The unchange
 path skips copying the generation, replaying already byte-bound publication input
 validation and rebuilding Parquet; staged evidence and final table-integrity checks
 remain mandatory. No promises are made about hourly trading-calendar equivalence.
+
+See [ISS MOEX findings](iss-moex-findings.md) for source/date/funding pitfalls.

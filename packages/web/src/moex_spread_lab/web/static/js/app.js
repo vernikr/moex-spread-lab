@@ -144,9 +144,15 @@ async function show(fromSearch = false) {
       ? `Для выбранного инструмента: ${pairUnavailable(pairAvailability(currentPair()), activeStrategyName())}.`
       : invalidForm();
   if (message) {
-    status(message);
+    status(hasSelection() ? '' : message);
     paintPlateaus(null, message);
-    emptyProof(message);
+    if (hasSelection() && state.payload &&
+        targetKey(state.payload.selection) === targetKey(request) &&
+        settingsKey(state.payload.evaluation) === settingsKey()) {
+      $('chart-scope').textContent = 'Последний корректный расчёт этого окна · параметры содержат ошибку';
+    } else {
+      emptyProof(message);
+    }
     refreshWindowReadings();
     return;
   }

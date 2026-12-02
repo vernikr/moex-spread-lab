@@ -26,8 +26,6 @@ import {
   currentRequest,
   formKey,
   groupSpec,
-  invalidForm,
-  pointError,
   sharedInputs,
   sharedRequest,
   tuneButton,
@@ -162,11 +160,6 @@ function reviewExclusions(result) {
 
 async function startTuning(runShow) {
   const explicit = state.checked.size > 0;
-  const validation = explicit ? pointError(sharedInputs()) : invalidForm();
-  if (validation) {
-    status(validation);
-    return;
-  }
   if ((!explicit && !state.leafId) || state.tuning) return;
   const request = { ...(explicit ? sharedRequest() : currentRequest()), optimize_strategy: true, price_fill: state.preferences.price_fill };
   stopWindowReadings();

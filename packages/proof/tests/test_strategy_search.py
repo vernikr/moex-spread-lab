@@ -415,3 +415,51 @@ def test_all_pruned_candidates_leave_strategy_and_parameters_unchanged(service):
     assert req == before
     assert sum(row["trials"] for row in r["rejection_summary"]) == r["trial_count"]
     assert all("synthetic unrankable" in row["reason"] for row in r["rejection_summary"])
+
+
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        {"entry_z": 0.5, "exit_z": 0.6, "lookback": 17},
+        {"entry_z": 999, "lookback": 17},
+        {"entry_z": None},
+    ],
+)
+@pytest.mark.parametrize("group", [False, True])
+def test_invalid_editor_warm_start_does_not_block_auto_search(service, parameters, group):
+    from moex_spread_lab.proof.request_validation import search_start
+
+    request = {**PAIR, "parameters": parameters, "optimize_strategy": True}
+    if group:
+        request["targets"] = [TARGETS[0]]
+    cleaned = search_start(request)
+    assert cleaned["parameters"] == {}
+    assert request["parameters"] == parameters
+    actual = search(service, request)
+    expected = search(service, {**request, "parameters": {}})
+    assert actual["selected_parameters"] == expected["selected_parameters"]
+    assert actual["candidates"] == expected["candidates"]
+    with pytest.raises(W0Error):
+        research_run(service, {**PAIR, "parameters": parameters}, optimize=False)
+
+
+def test_search_start_preserves_valid_warm_starts_and_malformed_requests():
+    from moex_spread_lab.proof.request_validation import search_start
+
+    for parameters in ({"entry_z": 2, "exit_z": 0.5, "lookback": 20}, {"unknown": 1}, [1, 2]):
+        request = {**PAIR, "parameters": parameters, "optimize_strategy": True}
+        assert search_start(request) is request
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"parameters": {"unknown": 1}},
+        {"parameters": [1, 2]},
+        {"quantity": 1, "sizing": "max_affordable"},
+        {"price_fill": "unknown"},
+    ],
+)
+def test_auto_search_still_rejects_malformed_or_execution_inputs(service, extra):
+    with pytest.raises(W0Error):
+        search(service, {**PAIR, **extra})

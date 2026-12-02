@@ -11,7 +11,7 @@ from moex_spread_lab.core.universe import CALENDAR_UNIVERSE, PAIR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error
 
 from .landscape import Axis, ordered
-from .strategy_catalog import get_strategy_axes
+from .strategy_catalog import get_strategy_axes, get_strategy_registry
 
 if TYPE_CHECKING:
     from moex_spread_lab.strategies import StrategyRegistry
@@ -114,3 +114,23 @@ def validate(request: object, *, registry: StrategyRegistry | None = None) -> No
     checked = cast(dict[str, Any], request)
     _validate_options(checked)
     _validate_parameters(checked, registry)
+
+
+def search_start(request: _Request) -> _Request:
+    """Ignore an invalid editor warm start, not malformed API or execution inputs.
+
+    Valid points remain intentional warm starts: a fixed random seed only
+    reproduces a search when its starting point and all other inputs match.
+    """
+    if request.get("optimize_strategy") is not True:
+        return request
+    strategy = request.get("strategy", "zscore_mean_reversion")
+    axes = get_strategy_axes().get(strategy) if isinstance(strategy, str) else None
+    params = request.get("parameters", {})
+    if axes is None or not isinstance(params, dict) or params.keys() - axes.keys():
+        return request  # Normal validation must reject malformed/unknown input.
+    typed = cast(dict[str, Any], params)
+    defaults = {p.name: p.default for p in get_strategy_registry().get(strategy).parameter_schema()}
+    if any(not axes[k].contains(v) for k, v in typed.items()) or not ordered(defaults | typed):
+        return {**request, "parameters": {}}
+    return request

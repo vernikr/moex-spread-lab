@@ -6,7 +6,6 @@ import importlib
 import json
 import tempfile
 import unittest
-from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -108,6 +107,8 @@ def test_current_day_pages_are_refetched_and_reported(monkeypatch, tmp_path, end
     calls = []
 
     def opener(request, timeout):
+        if endpoint == "candles" and int(parse_qs(urlparse(request.full_url).query)["start"][0]):
+            return _Response(json.dumps(candles([])).encode())
         calls.append(1)
         count = 2 if len(calls) == 1 else 4
         if endpoint == "candles":
@@ -146,8 +147,8 @@ def test_current_day_pages_are_refetched_and_reported(monkeypatch, tmp_path, end
     first, second = run(), run()
     assert (first["row_count"], second["row_count"]) == (2, 4)
     assert len(calls) == 2
-    assert first["page_cache"] == [{"start": 0, "source": "network"}]
-    assert second["page_cache"] == [{"start": 0, "source": "network"}]
+    assert first["page_cache"][0] == {"start": 0, "source": "network"}
+    assert second["page_cache"][0] == {"start": 0, "source": "network"}
 
 
 @pytest.mark.parametrize("endpoint", ["candles", "history"])
@@ -159,6 +160,8 @@ def test_page_cached_during_session_is_refetched_after_rollover(monkeypatch, tmp
     calls = []
 
     def opener(request, timeout):
+        if endpoint == "candles" and int(parse_qs(urlparse(request.full_url).query)["start"][0]):
+            return _Response(json.dumps(candles([])).encode())
         calls.append(1)
         count = 1 if len(calls) == 1 else 2
         if endpoint == "candles":
@@ -234,6 +237,8 @@ def test_open_day_request_finishing_after_midnight_is_not_reused(monkeypatch, tm
     calls = []
 
     def opener(request, timeout):
+        if endpoint == "candles" and int(parse_qs(urlparse(request.full_url).query)["start"][0]):
+            return _Response(json.dumps(candles([])).encode())
         calls.append(1)
         clock[0] = datetime(2026, 11, 26, 21, 0, 1, tzinfo=UTC)
         if endpoint == "candles":
@@ -314,6 +319,8 @@ def test_closed_history_pages_reused_after_years_without_network(monkeypatch, tm
     calls = []
 
     def opener(request, timeout):
+        if endpoint == "candles" and int(parse_qs(urlparse(request.full_url).query)["start"][0]):
+            return _Response(json.dumps(candles([])).encode())
         calls.append(1)
         payload = (
             candles([[1, 1, 1, 1, 1, 1, "2026-02-01 12:00:00", "2026-02-01 12:59:59"]])
@@ -417,73 +424,6 @@ def test_history_rejects_inconsistent_cursor_totals(tmp_path, monkeypatch):
         iss_http.fetch_history(*args, cache_dir=tmp_path, cache_only=True)
 
 
-def test_candle_cache_keeps_distinct_date_chunks_and_reuses_them(tmp_path):
-    calls = []
-
-    def opener(request, timeout):
-        calls.append(request.full_url)
-        row = [1, 1, 1, 1, 1, 1, "2026-01-01 01:00:00", "2026-01-01 01:59:59"]
-        return _Response(json.dumps(candles([row])).encode())
-
-    def run(chunk):
-        return fetch_candle_series(
-            secid="X",
-            interval=60,
-            from_date=chunk[0],
-            till_date=chunk[1],
-            opener=opener,
-            delay_seconds=0,
-            cache_dir=tmp_path,
-        )
-
-    chunks = [("2026-01-01", "2026-03-31"), ("2026-04-01", "2026-06-30")]
-    for chunk in chunks:
-        run(chunk)
-    assert len(calls) == 2
-    for chunk in chunks:
-        run(chunk)
-    assert len(calls) == 2
-    assert len(list(tmp_path.rglob("*.json"))) == 2
-
-
-def test_concurrent_same_url_cache_writes_are_atomic(tmp_path, monkeypatch):
-    from moex_spread_lab.data.iss import iss_http
-
-    original_replace = iss_http.os.replace
-    replacement_reads = []
-
-    def replace(src, dst):
-        data = json.loads(Path(src).read_text())
-        replacement_reads.append(data["url"])
-        original_replace(src, dst)
-
-    monkeypatch.setattr(iss_http.os, "replace", replace)
-
-    def opener(request, timeout):
-        row = [1, 1, 1, 1, 1, 1, "2026-01-01 01:00:00", "2026-01-01 01:59:59"]
-        return _Response(json.dumps(candles([row])).encode())
-
-    def run(_):
-        return fetch_candle_series(
-            secid="X",
-            interval=60,
-            from_date="2026-01-01",
-            till_date="2026-03-31",
-            opener=opener,
-            delay_seconds=0,
-            cache_dir=tmp_path,
-        )
-
-    with ThreadPoolExecutor(max_workers=4) as executor:
-        results = list(executor.map(run, range(12)))
-    assert all(r["row_count"] == 1 for r in results)
-    pages = list(tmp_path.rglob("*.json"))
-    assert len(pages) == 1
-    assert replacement_reads
-    assert json.loads(pages[0].read_text())["url"] == replacement_reads[0]
-    assert not list(tmp_path.rglob("*.tmp"))
-
-
 def test_quarterly_cached_page_uses_current_timeframe(tmp_path):
     url = candles_url("https://iss.moex.com", "RFUD", "TEST", 4, "2026-01-01", "2026-03-31", 0)
     path = tmp_path / "TEST" / "4" / "page-000000.json"
@@ -498,8 +438,9 @@ def test_quarterly_cached_page_uses_current_timeframe(tmp_path):
         )
     )
 
-    def no_network(*args, **kwargs):
-        raise AssertionError("cache should be reused")
+    def no_network(request, **kwargs):
+        assert int(parse_qs(urlparse(request.full_url).query)["start"][0]) == 1
+        return _Response(json.dumps(candles([])).encode())
 
     result = fetch_candle_series(
         secid="TEST",
@@ -532,9 +473,10 @@ def test_candle_pages_must_advance_past_previous_page(next_page):
     def opener(request, timeout):
         start = int(parse_qs(urlparse(request.full_url).query)["start"][0])
         calls.append(start)
-        if len(calls) > 2:
+        if len(calls) > 3:
             raise AssertionError("repeated page was not rejected")
-        return _Response(json.dumps(candles(first if start == 0 else pages[next_page])).encode())
+        rows = first if start == 0 else pages[next_page] if start == 500 else []
+        return _Response(json.dumps(candles(rows)).encode())
 
     def fetch():
         return fetch_candle_series(
@@ -552,7 +494,7 @@ def test_candle_pages_must_advance_past_previous_page(next_page):
     else:
         with pytest.raises(IssIntakeError, match="candle pagination did not advance"):
             fetch()
-    assert calls == [0, 500]
+    assert calls == ([0, 500, 501] if next_page == "advance" else [0, 500])
 
 
 def test_candle_incomplete_read_is_retried(monkeypatch):

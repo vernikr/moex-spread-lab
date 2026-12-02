@@ -266,3 +266,20 @@ recheck source identity/cursors/checksums/columns, filter only to the target dat
 and expose original source-query lineage in result provenance. No absent date,
 optional field or rate is synthesized. Failed or unproven reuse falls back to the
 normal explicit download; failure still blocks the entire global publication.
+
+### Candle retrieval exhaustion
+
+`fetch_candle_series` advances the ISS `start` offset by the number of rows
+actually received and continues after a short non-empty page. An explicit empty
+page terminates retrieval. A non-empty page at the requested page limit is an
+error, not a successful partial result. Cached short pages alone do not terminate
+a later retrieval; its terminal query must also be obtained or reused under the
+existing cache-vintage rules.
+
+Returned `retrieval` metadata (`iss-candle-retrieval.v1`) declares only that this
+query was exhausted, with the terminal offset. It does **not** certify source
+calendar completeness, explain missing candles, or attest that an existing
+merged file was retrieved completely. `coverage_status=available` remains an
+observation-availability label, not a completeness certificate. Daily and hourly
+candle timestamps must not be assumed to share trading-date semantics. No absent
+bar is synthesized by this retrieval contract.

@@ -18,9 +18,6 @@ from moex_spread_lab.core.constants import (
     ISS_DELAY_S,
     ISS_TIMEOUT_S,
 )
-from moex_spread_lab.core.constants import (
-    ISS_CANDLE_PAGE_SIZE as CANDLE_PAGE_SIZE,
-)
 
 from .iss_http import (
     CANDLE_FIELDS,
@@ -212,7 +209,7 @@ def _paginate_candle_rows(
     page_cache: list[dict[str, Any]] = []
     page = 0
     while True:
-        start = page * CANDLE_PAGE_SIZE
+        start = len(all_rows)
         rows, source = _load_or_fetch_page_rows(req, series_cache, page, start)
         page_cache.append({"start": start, "source": source})
         if rows and all_rows and rows[0]["begin"] <= all_rows[-1]["begin"]:
@@ -221,12 +218,13 @@ def _paginate_candle_rows(
             )
         all_rows.extend(rows)
         page += 1
-        if (
-            not rows
-            or len(rows) < CANDLE_PAGE_SIZE
-            or (req.max_pages is not None and page >= req.max_pages)
-        ):
+        if not rows:
             break
+        if req.max_pages is not None and page >= req.max_pages:
+            raise IssIntakeError(
+                f"candle retrieval incomplete: page limit reached for {req.secid} "
+                f"interval={req.interval}; retry without a page limit"
+            )
     return all_rows, page, page_cache
 
 
@@ -250,7 +248,12 @@ def fetch_candle_series(  # noqa: PLR0913 - explicit keyword arguments preserve 
         raise IssIntakeError(f"invalid candle secid: {secid!r}")
     if not is_safe_component(board):
         raise IssIntakeError(f"invalid candle board: {board!r}")
-    if interval <= 0 or delay_seconds < 0 or retries < 0:
+    if (
+        interval <= 0
+        or delay_seconds < 0
+        or retries < 0
+        or (max_pages is not None and max_pages <= 0)
+    ):
         raise IssIntakeError("invalid candle interval, delay or retries")
     req = _CandleSeriesRequest(
         secid,
@@ -278,6 +281,13 @@ def fetch_candle_series(  # noqa: PLR0913 - explicit keyword arguments preserve 
         "timeframe": CANDLE_INTERVAL_LABELS.get(interval, f"interval_{interval}"),
         "from": from_date,
         "till": till_date,
+        "retrieval": {
+            "schema_version": "iss-candle-retrieval.v1",
+            "status": "exhausted",
+            "termination": "empty_page",
+            "terminal_start": len(all_rows),
+            "gap_explanation": "not_assessed",
+        },
         "page_count": page,
         "page_cache": page_cache,
         "raw_row_count": len(all_rows),

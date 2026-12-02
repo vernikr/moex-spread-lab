@@ -99,7 +99,16 @@ def test_production_http_route_reaches_iss_and_publishes(tmp_path, monkeypatch):
             [f"2026-06-0{i} 10:00:00", f"2026-06-0{i} 10:59:59", 100, 100, 100, 100, 200, 2]
             for i in (1, 2)
         ]
-        return IssResponse(json.dumps({"candles": {"columns": fields, "data": rows}}).encode())
+        return IssResponse(
+            json.dumps(
+                {
+                    "candles": {
+                        "columns": fields,
+                        "data": rows if "start=0" in request.full_url else [],
+                    }
+                }
+            ).encode()
+        )
 
     monkeypatch.setattr(urllib.request, "urlopen", transport)
     store = ScreenerStore(ScreenerInputs(tmp_path))

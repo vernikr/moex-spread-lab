@@ -34,6 +34,8 @@ class JsonResponse(io.BytesIO):
 
 def candle_transport(calls, *, empty=False, price=100):
     def opener(request, **_kwargs):
+        if int(parse_qs(urlsplit(request.full_url).query)["start"][0]):
+            return JsonResponse(json.dumps({"candles": {"columns": FIELDS, "data": []}}).encode())
         calls.append(request.full_url)
         dates = ("2026-06-01", "2026-06-02")
         rows = [

@@ -192,7 +192,27 @@ def test_same_day_intraday_refresh_bypasses_stale_page_cache(tmp_path):
 
     def opener(request, timeout):
         calls.append(request.full_url)
-        return Response()
+        result = Response()
+        if "start=0" not in request.full_url:
+            result.read = lambda: json.dumps(
+                {
+                    "candles": {
+                        "columns": [
+                            "open",
+                            "close",
+                            "high",
+                            "low",
+                            "value",
+                            "volume",
+                            "begin",
+                            "end",
+                        ],
+                        "data": [],
+                    }
+                }
+            ).encode()
+            calls.pop()
+        return result
 
     def fetcher(**kwargs):
         return fetch_candle_series(**kwargs, opener=opener)

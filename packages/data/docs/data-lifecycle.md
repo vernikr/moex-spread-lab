@@ -343,9 +343,11 @@ single-day candle query distinguishes a retrieval discrepancy (the bar is now
 returned) from a source contradiction (the source still returns no bar). Either
 blocks publication; the former requires retrying the full range, not silently
 patching the original receipt-bound inventory. Candles without matching published
-history also block the daily check. Reports retain the instrument/date detail.
+history are retained and disclosed as source-calendar differences, not rejected
+merely for lacking a same-calendar-day settlement row. Reports retain the
+instrument/date detail.
 
-New daily global publications require `session_gaps=reconciled_published_history`
+New daily global publications require `session_gaps=compared_source_inventories`
 in addition to usable observations and verified candle retrieval. This label
 means agreement with the captured history snapshot; unknown trade-count absences
 remain explicit in that evidence, not asserted as no-trade days. Legacy datasets
@@ -354,3 +356,16 @@ before a new global refresh can publish them. Hourly inventory remains
 `not_assessed` for session reconciliation: calendar-date comparison against daily
 TRADEDATE is prohibited. This policy does not introduce synthetic candles or make
 positive turnover a prerequisite for held-position financing.
+
+
+The first full-universe validation exposed the importance of this distinction:
+MOEX publishes daily candles for 2025-08-16/17 on GLDRUBF, IMOEXF, SBERF and GAZPF,
+while the corresponding board history has no rows for those civil dates. The
+[official weekend-session launch notice](https://www.moex.com/n92862) says these
+sessions belong to the following trading day and have no clearing/settlement at
+the end of the weekend session. This is corroborating evidence, **not** a generic
+weekday blacklist or a newly inferred mapping of candle timestamps to clearing
+dates. The implementation compares complete original source inventories,
+discloses unmatched dates through `candle_session_warnings`, and neither drops
+those candles nor invents settlement/funding events. Business-calendar alignment
+remains separate from retrieval completeness.

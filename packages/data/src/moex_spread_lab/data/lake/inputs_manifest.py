@@ -171,7 +171,7 @@ def _session_status(paths: tuple[Path, Path], start: str, end: str, timeframe: s
         if all(
             verified_daily_sessions(json.loads(path.read_bytes()), start, end) for path in paths
         ):
-            return "reconciled_published_history"
+            return "compared_source_inventories"
     except (OSError, ValueError):
         pass
     return "unverified"

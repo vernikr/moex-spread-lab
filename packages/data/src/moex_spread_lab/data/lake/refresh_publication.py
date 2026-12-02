@@ -78,7 +78,7 @@ def _build_generation(
         or entry.get("retrieval") != "verified"
         or (
             entry["timeframe"] == "1d"
-            and entry.get("session_gaps") != "reconciled_published_history"
+            and entry.get("session_gaps") != "compared_source_inventories"
         )
         for entry in required
     ):

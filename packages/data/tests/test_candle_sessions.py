@@ -194,3 +194,32 @@ def test_global_refresh_rejects_missing_daily_evidence_and_preserves_generation(
     assert not report["applied"]
     assert report["segments"][0]["reason_code"] == "candle_history_unverified"
     assert all(Path(path).read_bytes() == raw for path, raw in before.items())
+
+
+def test_source_candle_on_calendar_day_without_history_is_retained_not_misclassified():
+    value = payload()
+    value["rows"].insert(
+        1, {"begin": "2022-11-19 00:00:00", "end": "2022-11-19 23:59:59", "close": 10}
+    )
+    value = json.loads(with_inventory(json.dumps(value).encode()))
+    opener, calls = transport(history_rows())
+    value["daily_sessions"] = reconcile_daily_candles(value, timeout=1, opener=opener)
+    assert value["daily_sessions"]["classification"]["candles_without_history"] == ["2022-11-19"]
+    assert len(value["rows"]) == 3
+    assert verified_daily_sessions(value, "2022-11-16", "2022-11-30")
+    assert not any("/candles.json" in url for url in calls)
+
+
+def test_calendar_difference_is_disclosed_as_warning_not_a_failed_download():
+    from moex_spread_lab.data.lake.refresh_orchestrator import _candle_session_warnings
+
+    value = payload()
+    value["daily_sessions"]["classification"]["candles_without_history"] = [
+        "2025-08-16",
+        "2025-08-17",
+    ]
+    warnings = _candle_session_warnings(
+        {"data/w1/candles/CRU3_1d.json": json.dumps(value).encode()}
+    )
+    assert warnings[0]["reason_code"] == "candle_history_calendar_difference"
+    assert warnings[0]["dates"] == ["2025-08-16", "2025-08-17"]

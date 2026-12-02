@@ -4,6 +4,7 @@ let controller = null;
 let refreshBlocked = true;
 let statusRequest = 0;
 const REASONS = {
+  candle_history_calendar_difference: 'Календарные даты свечей и дневных итогов различаются. Оба источника проверены отдельно; дата клиринга и нулевая ставка из этого не выводятся.',
   candle_history_unverified: 'Дневные свечи не удалось сверить с опубликованными итогами. Прежний набор сохранён.',
   candle_retrieval_gap: 'Контрольный запрос обнаружил потерянную дневную свечу. Повторите загрузку полного диапазона.',
   candle_source_inconsistent: 'Источник сообщает о сделках, но не возвращает дневную свечу даже в контрольном запросе. Данные не применены.',
@@ -32,8 +33,8 @@ function renderReport(report) {
   if (!list || !details) return;
   const failed = (report?.segments || []).filter(item => !item.obtained);
   const excluded = [...(report?.excluded_nature || []), ...(report?.excluded_no_data || []), ...(report?.excluded_history_support || [])];
-  const warnings = (report?.segments || []).filter(item => item.obtained && item.reason_code);
-  const rows = [...failed, ...excluded, ...warnings];
+  const warnings = (report?.segments || []).filter(item => item.obtained && item.reason_code && item.reason_code !== 'ok');
+  const rows = [...failed, ...excluded, ...warnings, ...(report?.candle_session_warnings || [])];
   if (report?.reason_code) rows.unshift({ id: 'Применение', reason_code: report.reason_code });
   list.replaceChildren(...rows.map(item => {
     const code = item.reason_code || item.reason;

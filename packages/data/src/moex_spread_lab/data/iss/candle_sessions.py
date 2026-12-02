@@ -140,10 +140,6 @@ def reconcile_daily_candles(
         raise IssIntakeError(
             f"{code}: {query['secid']} {day}; daily history reports trades but the original candle inventory has no bar"
         )
-    if classification["candles_without_history"]:
-        raise IssIntakeError(
-            f"candle_history_unverified: {query['secid']} candles lack published history: {classification['candles_without_history']}"
-        )
     return {
         "schema_version": SCHEMA,
         "query": query,
@@ -176,7 +172,6 @@ def verified_daily_sessions(payload: dict[str, Any], start: str, end: str) -> bo
             len(history) == total
             and classification == proof["classification"]
             and not classification["missing_with_trades"]
-            and not classification["candles_without_history"]
         )
     except (KeyError, ValueError, TypeError, AttributeError):
         return False

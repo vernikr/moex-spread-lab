@@ -280,6 +280,28 @@ def _collect(
     return staged, reports
 
 
+def _candle_session_warnings(files: dict[str, bytes]) -> list[dict[str, Any]]:
+    warnings: list[dict[str, Any]] = []
+    for path, raw in sorted(files.items()):
+        if not path.endswith("_1d.json"):
+            continue
+        payload = json.loads(raw)
+        sessions = cast(dict[str, Any], payload.get("daily_sessions") or {})
+        classification = cast(dict[str, Any], sessions.get("classification", {}))
+        for field in ("candles_without_history", "unknown_trade_count_days"):
+            if days := classification.get(field):
+                warnings.append(
+                    {
+                        "id": payload["secid"],
+                        "reason_code": "candle_history_calendar_difference",
+                        "kind": field,
+                        "dates": days,
+                        "detail": ", ".join(days),
+                    }
+                )
+    return warnings
+
+
 def _run(
     root: Path,
     fetcher: SegmentFetcher,
@@ -308,6 +330,7 @@ def _run(
     failed = [s for s in reports if not s["obtained"]]
     report: dict[str, Any] = {
         "segments": reports,
+        "candle_session_warnings": _candle_session_warnings(staged),
         "excluded_nature": plan["excluded_nature"],
         "excluded_no_data": plan["excluded_no_data"],
         "excluded_history_support": plan["excluded_history_support"],

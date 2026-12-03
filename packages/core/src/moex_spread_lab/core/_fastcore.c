@@ -14,16 +14,20 @@
 #define SHORTFALL_TOLERANCE 1e-7
 static PyObject *k_date = NULL; static PyObject *k_cumulative_net_rub = NULL;
 static PyObject *k_account_value_rub = NULL; static PyObject *k_cash_shortfall = NULL, *k_funding_rub = NULL;
-static PyObject *k_funding_contracts = NULL; static PyObject *s_round_method = NULL; static PyObject *py_two = NULL;
+static PyObject *k_funding_contracts = NULL; static PyObject *k_posted_margin_rub = NULL, *k_free_cash_rub = NULL;
+static PyObject *s_round_method = NULL; static PyObject *py_two = NULL;
 static int ensure_interned_keys(void) { if (k_date != NULL) return 0; k_date = PyUnicode_InternFromString("date");
     k_cumulative_net_rub = PyUnicode_InternFromString("cumulative_net_rub");
     k_account_value_rub = PyUnicode_InternFromString("account_value_rub");
     k_cash_shortfall = PyUnicode_InternFromString("cash_shortfall");
     k_funding_rub = PyUnicode_InternFromString("funding_rub");
     k_funding_contracts = PyUnicode_InternFromString("funding_contracts");
+    k_posted_margin_rub = PyUnicode_InternFromString("posted_margin_rub");
+    k_free_cash_rub = PyUnicode_InternFromString("free_cash_rub");
     s_round_method = PyUnicode_InternFromString("__round__"); py_two = PyLong_FromLong(2);
     if (!k_date || !k_cumulative_net_rub || !k_account_value_rub || !k_cash_shortfall ||
-        !k_funding_rub || !k_funding_contracts || !s_round_method || !py_two) { return -1;
+        !k_funding_rub || !k_funding_contracts || !k_posted_margin_rub || !k_free_cash_rub ||
+        !s_round_method || !py_two) { return -1;
     }
     return 0;
 }
@@ -114,12 +118,53 @@ static Py_ssize_t raw_quantity(double budget, double required, double uc_sum) {
     double raw = floor(budget / (required + 2.0 * uc_sum)); return (raw > 0.0) ? (Py_ssize_t)raw : 0;
 }
 typedef struct TradeSpec TradeSpec; static int parse_double_item(PyObject *obj, double *out);
-typedef struct { double start_wealth, open_wealth, open_cum_net, end_wealth, end_cum_net, end_price; int any_shortfall; } ScalarWindow;
-typedef struct { Py_ssize_t i, start_idx, end_idx; int shortfall; double wealth, open_wealth, price_i, cumulative, prev_cum; } ScalarStep;
+typedef struct {
+    double start_wealth, open_wealth, open_cum_net, end_wealth, end_cum_net, end_price;
+    double open_topup_h, end_topup_h, twr_mant;
+    int twr_exp, any_twr_deficit, any_shortfall;
+} ScalarWindow;
+typedef struct {
+    Py_ssize_t i, start_idx, end_idx;
+    int shortfall;
+    double prev_wealth, wealth, prev_free, free_cash, m_active;
+    double open_wealth, topup_h, price_i, cumulative, prev_cum;
+} ScalarStep;
+static double step_peak_deficit(
+    double prev_wealth, double wealth, double prev_free, double free_cash, double m_active
+) {
+    double prev_def = (prev_free < -SHORTFALL_TOLERANCE) ? (-prev_free) : 0.0;
+    double curr_def = (free_cash < -SHORTFALL_TOLERANCE) ? (-free_cash) : 0.0;
+    double d_peak = fmax(prev_def, curr_def);
+    if (m_active > 0.0) {
+        if (free_cash < -SHORTFALL_TOLERANCE || wealth <= SHORTFALL_TOLERANCE) {
+            d_peak = fmax(d_peak, m_active - wealth);
+        }
+        if (prev_free < -SHORTFALL_TOLERANCE || prev_wealth <= SHORTFALL_TOLERANCE) {
+            d_peak = fmax(d_peak, m_active - prev_wealth);
+        }
+    }
+    return d_peak;
+}
 static void scalar_window_step(ScalarWindow *sw, const ScalarStep *st) {
     if (st->i >= st->start_idx && st->i <= st->end_idx && st->shortfall) sw->any_shortfall = 1;
-    if (st->i == st->start_idx) { sw->start_wealth = st->wealth; sw->open_wealth = st->open_wealth; sw->open_cum_net = st->prev_cum; }
-    if (st->i == st->end_idx) { sw->end_wealth = st->wealth; sw->end_cum_net = st->cumulative; sw->end_price = st->price_i; }
+    if (st->i == st->start_idx) {
+        sw->start_wealth = st->wealth; sw->open_wealth = st->open_wealth;
+        sw->open_cum_net = st->prev_cum; sw->open_topup_h = st->topup_h;
+        if (st->shortfall) sw->any_twr_deficit = 1;
+    }
+    if (st->i > st->start_idx && st->i <= st->end_idx) {
+        double d_peak = step_peak_deficit(st->prev_wealth, st->wealth, st->prev_free, st->free_cash, st->m_active);
+        if (st->prev_free < -SHORTFALL_TOLERANCE || d_peak > 0.0) sw->any_twr_deficit = 1;
+        double b_t = st->prev_wealth + d_peak;
+        double g_t = (b_t <= SHORTFALL_TOLERANCE && fabs(st->wealth - st->prev_wealth) <= SHORTFALL_TOLERANCE)
+                         ? 1.0
+                         : ((st->wealth + d_peak) / b_t);
+        int dexp = 0; sw->twr_mant = frexp(sw->twr_mant * g_t, &dexp); sw->twr_exp += dexp;
+    }
+    if (st->i == st->end_idx) {
+        sw->end_wealth = st->wealth; sw->end_cum_net = st->cumulative;
+        sw->end_price = st->price_i; sw->end_topup_h = st->topup_h;
+    }
 }
 static int require_mr_window(Py_ssize_t row_count, Py_ssize_t lookback, Py_ssize_t delay) {
     if (row_count < 0 || lookback <= 0 || delay < 0) {
@@ -593,22 +638,40 @@ static int try_open_candidate(
     if (apply_trade_exit_costs(cand, qd, rules->funding_only, &exit_fee) < 0) return -1; st->cost += exit_fee;
     st->pos_trade = NULL; return 0;
 }
+typedef struct { double cumulative, wealth, posted, free_cash; int shortfall; } LedgerRowValues;
 static int emit_ledger_row(
-    PyObject *ledger, Py_ssize_t i, PyObject *date_obj,
-    double cumulative, double wealth, int shortfall
-) { PyObject *entry = _PyDict_NewPresized(4); PyObject *cum_obj = PyFloat_FromDouble(cumulative);
-    PyObject *w_obj = PyFloat_FromDouble(wealth); PyObject *sf_obj = shortfall ? Py_True : Py_False;
-    if (!entry || !cum_obj || !w_obj) { Py_XDECREF(entry); Py_XDECREF(cum_obj); Py_XDECREF(w_obj); return -1;
+    PyObject *ledger, Py_ssize_t i, PyObject *date_obj, const LedgerRowValues *rv
+) { PyObject *entry = _PyDict_NewPresized(6); PyObject *cum_obj = PyFloat_FromDouble(rv->cumulative);
+    PyObject *w_obj = PyFloat_FromDouble(rv->wealth); PyObject *pm_obj = PyFloat_FromDouble(rv->posted);
+    PyObject *fc_obj = PyFloat_FromDouble(rv->free_cash); PyObject *sf_obj = rv->shortfall ? Py_True : Py_False;
+    if (!entry || !cum_obj || !w_obj || !pm_obj || !fc_obj) {
+        Py_XDECREF(entry); Py_XDECREF(cum_obj); Py_XDECREF(w_obj); Py_XDECREF(pm_obj); Py_XDECREF(fc_obj);
+        return -1;
     }
     Py_INCREF(sf_obj); int rc = (PyDict_SetItem(entry, k_date, date_obj) < 0 ||
               PyDict_SetItem(entry, k_cumulative_net_rub, cum_obj) < 0 ||
               PyDict_SetItem(entry, k_account_value_rub, w_obj) < 0 ||
-              PyDict_SetItem(entry, k_cash_shortfall, sf_obj) < 0)
+              PyDict_SetItem(entry, k_cash_shortfall, sf_obj) < 0 ||
+              PyDict_SetItem(entry, k_posted_margin_rub, pm_obj) < 0 ||
+              PyDict_SetItem(entry, k_free_cash_rub, fc_obj) < 0)
                  ? -1
-                 : 0; Py_DECREF(cum_obj); Py_DECREF(w_obj); Py_DECREF(sf_obj); if (rc < 0) { Py_DECREF(entry);
-        return -1;
-    }
+                 : 0;
+    Py_DECREF(cum_obj); Py_DECREF(w_obj); Py_DECREF(sf_obj); Py_DECREF(pm_obj); Py_DECREF(fc_obj);
+    if (rc < 0) { Py_DECREF(entry); return -1; }
     PyList_SET_ITEM(ledger, i, entry); return 0;
+}
+static int read_bar_funding(
+    PyObject *rows_lst, Py_ssize_t i, int has_funding, double *out_unit_funding, int *out_contracts
+) {
+    *out_unit_funding = 0.0; *out_contracts = 0;
+    if (!has_funding) return 0;
+    PyObject *row = PyList_GET_ITEM(rows_lst, i);
+    if (!PyDict_Check(row)) { PyErr_SetString(PyExc_TypeError, "rows entries must be dicts"); return -1; }
+    return extract_row_funding(row, out_unit_funding, out_contracts);
+}
+static double advance_topup_hurdle(double topup_h, double prev_free, double growth) {
+    double prev_def = (prev_free < -SHORTFALL_TOLERANCE) ? (-prev_free) : 0.0;
+    return (topup_h != 0.0 || prev_def != 0.0) ? (topup_h * growth + prev_def * (growth - 1.0)) : 0.0;
 }
 static PyObject *build_accepted_tuples(
     PyObject *accepted_out, const TradeSpec *specs, int scalar_only
@@ -635,6 +698,26 @@ static PyObject *build_accepted_tuples(
         PyList_SET_ITEM(acc_tuples, a, tup);
     }
     return acc_tuples;
+}
+static PyObject *pack_sizing_output(
+    PyObject *accepted_out, const TradeSpec *specs, PyObject *ledger,
+    const ScalarWindow *sw, double p0, int scalar_only
+) {
+    PyObject *acc_tuples = build_accepted_tuples(accepted_out, specs, scalar_only);
+    if (!acc_tuples) return NULL;
+    PyObject *ret_obj = NULL;
+    if (scalar_only) {
+        PyObject *summary = Py_BuildValue(
+            "(ddddddddddiii)",
+            p0, sw->end_price, sw->end_wealth, sw->end_cum_net, sw->start_wealth, sw->open_wealth,
+            sw->open_cum_net, sw->open_topup_h, sw->end_topup_h, sw->twr_mant,
+            sw->twr_exp, sw->any_twr_deficit, sw->any_shortfall
+        );
+        if (summary) { ret_obj = PyTuple_Pack(2, summary, acc_tuples); Py_DECREF(summary); }
+    } else {
+        ret_obj = PyTuple_Pack(2, ledger, acc_tuples);
+    }
+    Py_DECREF(acc_tuples); return ret_obj;
 }
 // NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)tion
 static PyObject *fast_size_proof_metrics(PyObject *Py_UNUSED(self), PyObject *args) { PyObject *dates_lst;
@@ -672,61 +755,52 @@ static PyObject *fast_size_proof_metrics(PyObject *Py_UNUSED(self), PyObject *ar
     exit_elig = buf_data(&buffers[6]); if (!scalar_only) { ledger = PyList_New(n); if (!ledger) goto cleanup;
     }
     accepted_out = PyList_New(0); if (!accepted_out) goto cleanup;
-    double cumulative = 0.0, free_cash = initial, posted = 0.0; double wealth = initial;
+    double cumulative = 0.0, free_cash = initial, posted = 0.0; double wealth = initial, topup_h = 0.0;
     SizingRules rules = {funding_only, initial}; double p0 = (n > 0) ? prices[0] : 1.0;
-    ScalarWindow sw = {initial, initial, 0.0, initial, 0.0, p0, 0};
+    ScalarWindow sw = {initial, initial, 0.0, initial, 0.0, p0, 0.0, 0.0, 1.0, 0, 0, 0};
     TradeSpec *pos_trade = NULL; double pos_mark = 0.0; Py_ssize_t next_trade_cursor = 0;
-    for (Py_ssize_t i = 0; i < n; i++) { double unit_funding = 0.0; int unit_funding_contracts = 0; if (has_funding) {
-            PyObject *row = PyList_GET_ITEM(rows_lst, i); if (!PyDict_Check(row)) {
-                PyErr_SetString(PyExc_TypeError, "rows entries must be dicts"); goto cleanup;
-            }
-            if (extract_row_funding(row, &unit_funding, &unit_funding_contracts) < 0) { goto cleanup;
-            }
-        }
+    for (Py_ssize_t i = 0; i < n; i++) {
+        double unit_funding = 0.0; int unit_funding_contracts = 0;
+        if (read_bar_funding(rows_lst, i, has_funding, &unit_funding, &unit_funding_contracts) < 0) goto cleanup;
         int is_elig = elig[i]; int is_entry_elig = entry_elig[i]; int is_exit_elig = exit_elig[i];
+        double prev_wealth = wealth, prev_free = free_cash, prev_posted = posted, m_cand = 0.0;
         SizingBarStep step = {
             .i = i, .is_elig = is_elig, .is_exit_elig = is_exit_elig, .unit_funding_contracts = unit_funding_contracts,
             .spread_i = spreads[i], .point_i = points[i], .pos_mark = pos_mark, .fill_wealth = wealth, .pos_trade = pos_trade
-        }; if (step_open_position(&step, funding_only) < 0) { goto cleanup;
-        }
-        while (next_trade_cursor < n_trades && specs[next_trade_cursor].entry_idx < i) { next_trade_cursor++;
-        }
-        TradeSpec *candidate = (next_trade_cursor < n_trades && specs[next_trade_cursor].entry_idx == i)
-                                   ? &specs[next_trade_cursor]
-                                   : NULL; if (candidate != NULL && is_entry_elig) {
+        }; if (step_open_position(&step, funding_only) < 0) { goto cleanup; }
+        while (next_trade_cursor < n_trades && specs[next_trade_cursor].entry_idx < i) { next_trade_cursor++; }
+        if (next_trade_cursor < n_trades && specs[next_trade_cursor].entry_idx == i && is_entry_elig) {
+            TradeSpec *candidate = &specs[next_trade_cursor];
+            Py_ssize_t acc_before = PyList_GET_SIZE(accepted_out);
             int open_rc = try_open_candidate(&step, candidate, next_trade_cursor, &rules, accepted_out);
-            if (open_rc < 0) goto cleanup; if (open_rc > 0) { ret_obj = Py_BuildValue("(sO)", "overlap", Py_None);
-                goto cleanup;
-            }
+            if (open_rc < 0) goto cleanup;
+            if (open_rc > 0) { ret_obj = Py_BuildValue("(sO)", "overlap", Py_None); goto cleanup; }
+            if (PyList_GET_SIZE(accepted_out) > acc_before) m_cand = candidate->margin_rub;
         }
         pos_trade = step.pos_trade; pos_mark = step.pos_mark;
         Py_ssize_t funding_q = funding_quantity(step.funding_owner, unit_funding_contracts); double funding = 0.0;
         if (exact_round2(unit_funding * (double)funding_q, &funding) < 0) goto cleanup;
-        if (step.funding_owner != NULL) { step.funding_owner->gross_rub += funding;
-        }
-        double prev_cum = cumulative; if (exact_round2(step.daily + funding, &step.daily) < 0 ||
+        if (step.funding_owner != NULL) { step.funding_owner->gross_rub += funding; }
+        double prev_cum = cumulative;
+        if (exact_round2(step.daily + funding, &step.daily) < 0 ||
             exact_round2(step.cost, &step.cost) < 0 ||
-            exact_round2(cumulative + step.daily - step.cost, &cumulative) < 0) { goto cleanup;
-        }
+            exact_round2(cumulative + step.daily - step.cost, &cumulative) < 0) { goto cleanup; }
         double growth = (i > 0) ? (prices[i] / prices[i - 1]) : 1.0;
+        topup_h = advance_topup_hurdle(topup_h, prev_free, growth);
         double open_w = fmax(free_cash, 0.0) * growth + fmin(free_cash, 0.0) + posted; wealth = open_w + step.daily - step.cost;
         if (pos_trade == NULL) posted = 0.0;
         else if (is_elig || is_entry_elig) posted = posted_units[i] * (double)pos_trade->quantity;
         free_cash = wealth - posted; int shortfall = (free_cash < -SHORTFALL_TOLERANCE);
-        if (scalar_only) { ScalarStep st = {i, start_idx, end_idx, shortfall, wealth, open_w, prices[i], cumulative, prev_cum};
+        double m_active = fmax(fmax(prev_posted, posted), m_cand);
+        if (scalar_only) {
+            ScalarStep st = {i, start_idx, end_idx, shortfall, prev_wealth, wealth, prev_free, free_cash, m_active, open_w, topup_h, prices[i], cumulative, prev_cum};
             scalar_window_step(&sw, &st);
-        } else if (emit_ledger_row(ledger, i, PyList_GET_ITEM(dates_lst, i), cumulative, wealth, shortfall) < 0) {
-            goto cleanup;
+        } else {
+            LedgerRowValues rv = {cumulative, wealth, posted, free_cash, shortfall};
+            if (emit_ledger_row(ledger, i, PyList_GET_ITEM(dates_lst, i), &rv) < 0) goto cleanup;
         }
     }
-    PyObject *acc_tuples = build_accepted_tuples(accepted_out, specs, scalar_only); if (!acc_tuples) goto cleanup;
-    if (scalar_only) {
-        PyObject *summary = Py_BuildValue("(dddddddi)", p0, sw.end_price, sw.end_wealth, sw.end_cum_net, sw.start_wealth, sw.open_wealth, sw.open_cum_net, sw.any_shortfall);
-        if (summary) { ret_obj = PyTuple_Pack(2, summary, acc_tuples); Py_DECREF(summary);
-        }
-    } else { ret_obj = PyTuple_Pack(2, ledger, acc_tuples);
-    }
-    Py_DECREF(acc_tuples);
+    ret_obj = pack_sizing_output(accepted_out, specs, ledger, &sw, p0, scalar_only);
 cleanup: Py_XDECREF(ledger); Py_XDECREF(accepted_out); buf_release_all(buffers, 7); FASTCORE_FREE(specs);
     return ret_obj;
 }

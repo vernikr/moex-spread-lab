@@ -1,6 +1,7 @@
 """Retired pre-screens do not gate search; data and account integrity still apply."""
 
 import json
+import math
 from pathlib import Path
 from unittest.mock import patch
 
@@ -213,9 +214,9 @@ def test_no_free_margin_new_data_or_risk_override(tmp_path_factory):
     assert "passes_capital_screen" not in proof["window"]
     assert proof["trades"][0]["margin_rub"] > 30000
     r = proof["evaluation"]["result"]
-    assert "недостаточны для маржи" in r["reason"]
-    assert r.get("annualized_excess_pp") is None
-    assert all(f["score"] is None for f in proof["plateau"]["fields"].values())
+    assert "reason" not in r
+    assert isinstance(r["annualized_excess_pp"], float) and math.isfinite(r["annualized_excess_pp"])
+    assert any(f["score"] is not None for f in proof["plateau"]["fields"].values())
     # Missing funding data isn't a volume exception. HTTP flags in a proof request are not an override.
     next((root / "data/carry-history-cache").glob("CNYRUBF-*.json")).unlink()
     r = research_run(svc, {**ACTIVE, "targets": [P, C]}, optimize=True)

@@ -30,12 +30,12 @@ from moex_spread_lab.core.settings import (
 from moex_spread_lab.core.timeframes import get_timeframe as get_timeframe
 from moex_spread_lab.core.w0 import W0Error, run_id
 
+from .evaluation import METHOD, annualize, annualize_twr, excess_curve
 from .evaluation import account_checks as account_checks
-from .evaluation import annualize, excess_curve
 from .evaluation import annualized_returns as _annualized_returns
+from .evaluation import matched_period_excess as _matched_period_excess
 from .evaluation import missing_exposure as _missing_exposure
 from .evaluation import period_evaluation as _period_evaluation
-from .evaluation import scalar_excess as _scalar_excess
 from .landscape import Axis, Landscape
 from .landscape import ordered as _ordered
 from .request_validation import EXECUTION_AXES as EXECUTION_AXES
@@ -57,7 +57,6 @@ _Marks = dict[str, float]
 
 _Summary = tuple[float, float, float, float, float, float, bool, bool]
 
-SHORTFALL_REASON = "Свободные средства недостаточны для маржи."
 UNEXPOSED_REASON = "Открытого спреда не было на обучении."
 
 
@@ -97,20 +96,27 @@ def measure_scalar_train(
     if reason := admission(proof):
         return {"utility": None, "reason": reason}
     summary: _Summary = proof["_scalar_train_summary"]
-    _initial, _p0, end_price, end_wealth, end_cum_net, start_wealth, shortfall, exposed = summary
+    _initial, _p0, end_price, end_wealth, end_cum_net, start_wealth, _shortfall, exposed = summary
     start, end = split.training[0], split.training[-1]
     anchor = marks.get(start)
     open_wealth = float(proof.get("_scalar_train_open_wealth", start_wealth))
     net_change = end_cum_net - float(proof.get("_scalar_train_open_cum_net", 0.0))
     hurdle = float(proof.get("_scalar_train_hurdle", 0.0))
-    train_x = _scalar_excess(end_wealth, open_wealth, anchor, end_price)
+    open_topup_h = float(proof.get("_scalar_train_open_topup_hurdle", 0.0))
+    end_topup_h = float(proof.get("_scalar_train_end_topup_hurdle", 0.0))
+    train_x = _matched_period_excess(
+        end_wealth, open_wealth, end_topup_h, open_topup_h, anchor, end_price
+    )
     train_rate = train_x / len(split.training)
     if not all(math.isfinite(v) for v in (train_rate, train_x, hurdle)):
         return {"utility": None, "reason": "Нет конечной оценки результата."}
     metrics = _metrics(net_change, hurdle, train_x, train_rate, train_rate, None)
     reasons = [] if exposed else [UNEXPOSED_REASON]
+    twr_info = proof.get("_scalar_train_twr")
     if anchor is None or not all(math.isfinite(v) and v > 0 for v in (anchor, end_price)):
         annual: dict[str, float] | str = "Непригодная отметка LQDT в расчётном периоде."
+    elif twr_info is not None and twr_info[2]:
+        annual = annualize_twr(twr_info[0], twr_info[1], anchor, end_price, start, end)
     else:
         # The strategy opens at its wealth on the first training day — the same
         # anchor as the benchmark — so a ledger that compounded in LQDT before
@@ -118,9 +124,6 @@ def measure_scalar_train(
         annual = annualize(start_wealth, end_wealth, anchor, end_price, start, end)
     if isinstance(annual, str):
         return _blocked(metrics, [*reasons, annual])
-    if shortfall:
-        # A failed cash path keeps the descriptive metrics and blocks only the score.
-        return _blocked(metrics, [*reasons, SHORTFALL_REASON])
     score = annual["annualized_excess_pp"]
     return {
         **metrics,
@@ -282,8 +285,7 @@ def _measure(
         annual = _annualized_returns(proof, marks, split)
     except W0Error as exc:
         return _blocked(metrics, [*reasons, str(exc)])
-    if annual.pop("cash_shortfall"):
-        return _blocked(metrics, [*reasons, SHORTFALL_REASON])
+    annual.pop("cash_shortfall", None)
     # An honestly inactive book holds LQDT: include its zero in the fixed denominator.
     # It is not evidence of a stable trading neighborhood. A risk/data failure is NOT zero.
     # The measured excess over LQDT is the score; risk limits never veto a candidate.
@@ -421,7 +423,7 @@ class StudyWindow:
             **p,
             "proof_run_id": p["run_id"],
             "evaluation": evaluation,
-            "run_id": run_id({"policy": "annual-excess.v1", "proof": p["run_id"], **evaluation}),
+            "run_id": run_id({"policy": METHOD, "proof": p["run_id"], **evaluation}),
         }
 
 

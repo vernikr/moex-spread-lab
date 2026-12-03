@@ -392,6 +392,11 @@ def size_proof_fast_c(
             start_wealth,
             open_wealth,
             open_cum_net,
+            open_topup_h,
+            end_topup_h,
+            twr_mant,
+            twr_exp,
+            any_twr_deficit,
             any_window_shortfall,
         ) = ledger_or_summary
         exposed = any(
@@ -413,6 +418,9 @@ def size_proof_fast_c(
         proof["_scalar_train_open_wealth"] = open_wealth
         proof["_scalar_train_open_cum_net"] = open_cum_net
         proof["_scalar_train_hurdle"] = hurdle
+        proof["_scalar_train_open_topup_hurdle"] = open_topup_h
+        proof["_scalar_train_end_topup_hurdle"] = end_topup_h
+        proof["_scalar_train_twr"] = (twr_mant, int(twr_exp), bool(any_twr_deficit))
     else:
         proof["trades"] = _hydrate_accepted_trades(intent_list, acc_tuples, marks)
         proof["ledger"] = ledger_or_summary

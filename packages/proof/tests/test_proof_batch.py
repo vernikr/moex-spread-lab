@@ -525,14 +525,18 @@ def test_validation_uses_continuous_automatic_account_and_reports_shortfall():
     split = EvaluationSplit.from_dates(days, 25)
     result = evaluation.annualized_returns(proof, marks, split)
     assert result["calendar_days"] == 365
-    assert result["strategy_annualized_pct"] == pytest.approx(10)
+    assert result["strategy_annualized_pct"] == pytest.approx(9.6)
     assert result["lqdt_annualized_pct"] == pytest.approx(10)
-    assert result["annualized_excess_pp"] == 0
+    assert result["annualized_excess_pp"] == pytest.approx(-0.4)
     assert result["cash_shortfall"] is True
     assert evaluation.account_checks(proof) == {
         "cash_shortfall_rows": 1,
         "first_cash_shortfall_date": days[1],
         "minimum_free_cash_rub": -5,
+        "underwater_episodes": 1,
+        "max_underwater_bars": 1,
+        "max_underwater_sessions": 1,
+        "max_virtual_topup_rub": 5.0,
     }
     for invalid in (0, math.inf, math.nan):
         with pytest.raises(W0Error, match="LQDT"):

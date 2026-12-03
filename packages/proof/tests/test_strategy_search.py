@@ -95,7 +95,7 @@ def test_holdout_changes_do_not_choose_a_different_strategy_or_trial_sequence(se
         assert before[key] == after[key]
     assert before["group"]["training_mean_pp"] == after["group"]["training_mean_pp"]
     assert after["selected_strategy"] == "funding_only"
-    assert after["group"]["result_mean_pp"] is None
+    assert after["group"]["result_mean_pp"] is not None and after["group"]["result_mean_pp"] < -100
     assert after["group"]["member_count"] == 1
 
 
@@ -234,11 +234,13 @@ def test_entered_trade_can_later_have_an_unfundable_mark_never_a_zero_rate():
     report = case.report({})
     result = compact_result(report)
     assert result["trades"] == 1
-    assert result["annualized_excess_pp"] is None
+    assert result["annualized_excess_pp"] is not None and result["annualized_excess_pp"] < 0
     evidence = result["evaluation"]["account_checks"]
     assert evidence["first_cash_shortfall_date"] == list(marks)[1]
     assert evidence["minimum_free_cash_rub"] < 0
-    assert "Свободные средства" in result["evaluation"]["result"]["reason"]
+    assert evidence["underwater_episodes"] == 1
+    assert evidence["max_virtual_topup_rub"] > 0
+    assert "reason" not in result["evaluation"]["result"]
 
 
 def test_funding_can_replace_mr_with_a_full_budget_for_each_and_native_execution(service):

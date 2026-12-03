@@ -173,7 +173,6 @@ class TuningOptions:
     seed_label: object | None
     startup_trials: int = DEFAULT_OPTUNA_STARTUP_TRIALS
     parameter_bounds: Mapping[str, Any] = field(default_factory=dict[str, Any])
-    multivariate: bool = False
 
 
 def _suggest_point(
@@ -217,7 +216,6 @@ def run_tuning(
         sampler=optuna.samplers.TPESampler(
             seed=base,
             n_startup_trials=options.startup_trials,
-            multivariate=options.multivariate,
             constant_liar=False,
         ),
     )

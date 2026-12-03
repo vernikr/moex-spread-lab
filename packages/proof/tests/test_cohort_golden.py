@@ -20,6 +20,7 @@ import json
 import platform
 from unittest.mock import patch
 
+import optuna
 import pytest
 
 from moex_spread_lab.core.settings import save_settings
@@ -57,15 +58,17 @@ BYTE_EXACT_PLATFORM = "Linux"
 # supplies its historical 40 trials and initial point. Removing additive metadata
 # and compact readings retains all exact legacy financial/numeric hashes below.
 # #446/#447: Optuna 5.1 and additive bounds/warmup metadata update current identities.
-# Historical warmup=8 and independent TPE preserve legacy financial payload exactly;
+# Historical warmup=8 and test-only independent TPE preserve legacy financial payload exactly;
 # legacy projection normalizes only library version plus previously additive metadata.
+# #450: inherit Optuna multivariate default; current search proposals/winners may change.
+# Legacy digests below remain tested through an explicitly historical test-only sampler.
 LEGACY_RUN_ID = "124891b636e16722"
 LEGACY_DIGEST = "a8bb3cbce0e902eaebae8e05307f545153b0b5a1119e1c03ce9906bb58653b1c"
 LEGACY_NUMERIC_DIGEST = "b92ef3b6c5a1a0f804fc22e9ef1a210837b27f354d7029e767ef3d77df252233"
-BYTE_EXACT_RUN_ID = "0055c1357824570d"
-BYTE_EXACT_DIGEST = "cec9057d6f8c70524d4a15c3d8fbcb1b63b3ee2c99da7114ef845558a14d255a"
+BYTE_EXACT_RUN_ID = "0081d21a85b897f0"
+BYTE_EXACT_DIGEST = "73b5b4bd9430f20272835a89a7cd9c7285a78e681d2ef207d8d43bc07cd51b71"
 # Platform-independent: floats rounded to 9 decimals, generated ids replaced.
-NUMERIC_DIGEST = "1f17c676ee3f6bc63a38ff8860e163224c9155b5804b35b3535f7ce20de852fd"
+NUMERIC_DIGEST = "9d61c3ca6c9388b33f54ffda817f93dabfeb50e46218a28877789f3c438bd54f"
 ROUND_DIGITS = 9
 
 
@@ -136,6 +139,15 @@ def _run_mixed_cohort(tmp_path) -> tuple[dict, list[dict]]:
     return result, events
 
 
+def _run_legacy_cohort(tmp_path):
+    """Historical independent sampler is a test-only financial characterization."""
+    sampler = optuna.samplers.TPESampler
+    with patch.object(
+        optuna.samplers, "TPESampler", side_effect=lambda **kw: sampler(**kw, multivariate=False)
+    ):
+        return _run_mixed_cohort(tmp_path)
+
+
 def _legacy_projection(result):
     projected = json.loads(json.dumps(result))
     for member in projected["group"]["members"]:
@@ -149,7 +161,9 @@ def _legacy_projection(result):
 def test_mixed_cohort_payload_is_unchanged_on_every_platform(tmp_path):
     """The regression guard: same numbers, same stages, wherever the suite runs."""
     result, events = _run_mixed_cohort(tmp_path)
-    old = _canonical(_numeric_form(_legacy_projection(result))).replace(str(tmp_path), "$ROOT")
+    legacy_root = tmp_path / "legacy"
+    legacy, _ = _run_legacy_cohort(legacy_root)
+    old = _canonical(_numeric_form(_legacy_projection(legacy))).replace(str(legacy_root), "$ROOT")
     assert hashlib.sha256(old.encode()).hexdigest() == LEGACY_NUMERIC_DIGEST
     numeric = _canonical(_numeric_form(result)).replace(str(tmp_path), "$ROOT")
     assert hashlib.sha256(numeric.encode()).hexdigest() == NUMERIC_DIGEST, (
@@ -168,10 +182,14 @@ def test_mixed_cohort_payload_is_unchanged_on_every_platform(tmp_path):
 def test_mixed_cohort_full_payload_and_run_id_before_decomposition(tmp_path):
     """The strictest guard, on the platform its golden was recorded on."""
     result, _ = _run_mixed_cohort(tmp_path)
-    projected = _legacy_projection(result)
+    legacy_root = tmp_path / "legacy"
+    legacy, _ = _run_legacy_cohort(legacy_root)
+    projected = _legacy_projection(legacy)
     assert projected["run_id"] == LEGACY_RUN_ID
     assert (
-        hashlib.sha256(_canonical(projected).replace(str(tmp_path), "$ROOT").encode()).hexdigest()
+        hashlib.sha256(
+            _canonical(projected).replace(str(legacy_root), "$ROOT").encode()
+        ).hexdigest()
         == LEGACY_DIGEST
     )
     canonical = _canonical(result).replace(str(tmp_path), "$ROOT")

@@ -60,6 +60,7 @@ CONTRACT_GROUP = {
     "S2": "commodity",
     "IMOEXF": "index",
     "MM": "index",
+    "MX": "index",  # MOEX s205: MX/MIX is an index contract (MM/MXI is its mini).
     "SBERF": "perpetual_stock",
     "GAZPF": "perpetual_stock",
     "SR": "stock",

@@ -130,7 +130,7 @@ def test_actual_search_paths_forward_warmup_and_bounds(tmp_path, choose_strategy
             service.close()
     assert sampler.call_args_list
     assert all(
-        call.kwargs["n_startup_trials"] == 0 and call.kwargs["multivariate"] is False
+        call.kwargs["n_startup_trials"] == 0 and "multivariate" not in call.kwargs
         for call in sampler.call_args_list
     )
     rows = [

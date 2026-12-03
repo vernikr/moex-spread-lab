@@ -182,6 +182,8 @@ def test_side_cost_rejects_invalid_legs_and_quantities(
         ("SiH7", "currency"),
         ("EuH7", "currency"),
         ("MMH7", "index"),
+        ("MXZ6", "index"),
+        ("MXH7", "index"),
         ("S2H7", "commodity"),
         ("GDZ6", "commodity"),
         ("GNZ6", "commodity"),

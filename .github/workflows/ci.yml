@@ -158,8 +158,26 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Report-only coverage (#496): line+branch summary in the log, XML
+          # retained as an artifact, totals appended to the job summary.
+          # No fail-under — a threshold needs a separate owner decision.
           uv run pytest -q -n auto --dist loadfile "packages/${{ matrix.package }}/tests" --durations=15 \
+            --cov=moex_spread_lab --cov-report=term-missing:skip-covered \
+            --cov-report=xml:coverage-${{ matrix.package }}.xml \
             | tee "durations-${{ matrix.package }}.log"
+
+      - name: Append coverage summary to the job page
+        if: always()
+        shell: bash
+        run: |
+          if [ -f .coverage ]; then
+            {
+              echo "### Coverage - ${{ matrix.package }}"
+              echo '```'
+              uv run coverage report
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Upload package duration report
         if: always()
@@ -167,6 +185,14 @@ jobs:
         with:
           name: durations-${{ matrix.package }}
           path: durations-${{ matrix.package }}.log
+          retention-days: 7
+
+      - name: Upload coverage XML
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.package }}
+          path: coverage-${{ matrix.package }}.xml
           retention-days: 7
 
   perf-equivalence:

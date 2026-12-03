@@ -86,6 +86,23 @@ testpaths = [
     "packages/web/tests",
 ]
 
+# Non-blocking coverage reporting (#496): report-only, no fail_under — any
+# threshold is a separate owner decision once a trustworthy baseline exists.
+# Coverage is opt-in per invocation (`--cov`); CI package-tests enables it and
+# publishes the XML artifact plus a job summary, so default local/verify/ASan
+# runs stay uncovered and fast.
+[tool.coverage.run]
+branch = true
+source = ["moex_spread_lab"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+]
+
 [dependency-groups]
 dev = [
     "basedpyright>=1.28,<2",
@@ -95,6 +112,7 @@ dev = [
     "lizard>=1.17,<2",
     "pyarrow-stubs==20.0.0.20260819",
     "pytest>=8.3,<10",
+    "pytest-cov>=7.0",
     "pytest-subtests>=0.14,<1",
     "pytest-testmon>=2.3,<3",
     "pytest-xdist>=3.6,<4",

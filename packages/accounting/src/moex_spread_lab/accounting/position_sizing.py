@@ -34,7 +34,7 @@ class _Replay:
     def __init__(self, terms: Terms, initial: float, *, metrics_only: bool) -> None:
         self.terms = terms
         self.initial = self.free = self.wealth = initial
-        self.posted = self.cumulative = self.peak = self.drawdown = 0.0
+        self.posted = self.cumulative = self.peak = self.drawdown = self.topup_hurdle = 0.0
         self.shortfalls = 0
         self.metrics_only = metrics_only
         self.position: dict[str, Any] | None = None
@@ -166,6 +166,9 @@ class _Replay:
         daily, cost = round(daily + funding, 2), round(cost, 2)
         self.cumulative = round(self.cumulative + daily - cost, 2)
         growth = self.prices[idx] / self.prices[idx - 1] if idx else 1.0
+        prev_deficit = -self.free if self.free < -SHORTFALL_TOLERANCE else 0.0
+        if self.topup_hurdle or prev_deficit:
+            self.topup_hurdle = self.topup_hurdle * growth + prev_deficit * (growth - 1.0)
         grown = self.free * growth if self.free > 0 else self.free
         self.wealth = grown + self.posted + daily - cost
         if self.position is None:
@@ -176,6 +179,8 @@ class _Replay:
         shortfall = self.free < -SHORTFALL_TOLERANCE
         self.shortfalls += int(shortfall)
         excess = self.wealth - self.initial * self.prices[idx] / self.prices[0]
+        if self.topup_hurdle:
+            excess -= self.topup_hurdle
         self.peak = max(self.peak, excess)
         self.drawdown = max(self.drawdown, self.peak - excess)
         ledger = {
@@ -184,6 +189,9 @@ class _Replay:
             "account_value_rub": self.wealth,
             "cash_shortfall": shortfall,
         }
+        if self.metrics_only:
+            ledger["posted_margin_rub"] = self.posted
+            ledger["free_cash_rub"] = self.free
         self.ledger.append(ledger)
         if not self.metrics_only:
             self.full_row(ledger, daily, cost, funding, funding_q)
@@ -285,7 +293,11 @@ class _Replay:
             net_rub=round(gross - costs, 2),
             cost_totals=cost_totals(trades),
             lqdt_on_margin_rub=hurdle,
-            excess_over_lqdt_rub=round(gross - costs - hurdle, 2),
+            excess_over_lqdt_rub=(
+                round(gross - costs - hurdle - self.topup_hurdle, 2)
+                if self.topup_hurdle
+                else round(gross - costs - hurdle, 2)
+            ),
             max_excess_drawdown_rub=round(self.drawdown, 2),
             ledger_reconciliation_rub=round(gross - costs - self.cumulative, 2),
             skipped_entries=len(self.rejected),

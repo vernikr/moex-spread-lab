@@ -129,21 +129,32 @@ typedef struct {
     double prev_wealth, wealth, prev_free, free_cash, m_active;
     double open_wealth, topup_h, price_i, cumulative, prev_cum;
 } ScalarStep;
-static double step_peak_deficit(
-    double prev_wealth, double wealth, double prev_free, double free_cash, double m_active
+static double step_twr_factor(
+    double prev_w, double curr_w, double prev_f, double m_active, int *out_exp, int *out_def
 ) {
-    double prev_def = (prev_free < -SHORTFALL_TOLERANCE) ? (-prev_free) : 0.0;
-    double curr_def = (free_cash < -SHORTFALL_TOLERANCE) ? (-free_cash) : 0.0;
-    double d_peak = fmax(prev_def, curr_def);
-    if (m_active > 0.0) {
-        if (free_cash < -SHORTFALL_TOLERANCE || wealth <= SHORTFALL_TOLERANCE) {
-            d_peak = fmax(d_peak, m_active - wealth);
+    const double ln2 = 0.69314718055994530942;
+    double prev_def = (prev_f < -SHORTFALL_TOLERANCE) ? (-prev_f) : 0.0;
+    double b_start = prev_w + prev_def;
+    *out_exp = 0; *out_def = (prev_def > 0.0) ? 1 : 0;
+    if (b_start <= SHORTFALL_TOLERANCE) {
+        if (fabs(curr_w - prev_w) <= SHORTFALL_TOLERANCE) {
+            if (prev_w <= SHORTFALL_TOLERANCE) *out_def = 1;
+            return 1.0;
         }
-        if (prev_free < -SHORTFALL_TOLERANCE || prev_wealth <= SHORTFALL_TOLERANCE) {
-            d_peak = fmax(d_peak, m_active - prev_wealth);
-        }
+        double floor_init = (m_active > SHORTFALL_TOLERANCE) ? m_active : 1.0;
+        prev_def = floor_init - prev_w; b_start = floor_init; *out_def = 1;
     }
-    return d_peak;
+    double v_end_pre = curr_w + prev_def;
+    if (curr_w >= prev_w - SHORTFALL_TOLERANCE) return v_end_pre / b_start;
+    double floor_m = (m_active > SHORTFALL_TOLERANCE) ? m_active : b_start;
+    if (v_end_pre >= floor_m - SHORTFALL_TOLERANCE && v_end_pre > SHORTFALL_TOLERANCE) {
+        return v_end_pre / b_start;
+    }
+    double above_top = fmin(b_start, floor_m);
+    double log2_decay = -((above_top - v_end_pre) / floor_m) / ln2;
+    double fl = floor(log2_decay);
+    *out_exp = (int)fl; *out_def = 1;
+    return (above_top / b_start) * exp((log2_decay - fl) * ln2);
 }
 static void scalar_window_step(ScalarWindow *sw, const ScalarStep *st) {
     if (st->i >= st->start_idx && st->i <= st->end_idx && st->shortfall) sw->any_shortfall = 1;
@@ -153,13 +164,10 @@ static void scalar_window_step(ScalarWindow *sw, const ScalarStep *st) {
         if (st->shortfall) sw->any_twr_deficit = 1;
     }
     if (st->i > st->start_idx && st->i <= st->end_idx) {
-        double d_peak = step_peak_deficit(st->prev_wealth, st->wealth, st->prev_free, st->free_cash, st->m_active);
-        if (st->prev_free < -SHORTFALL_TOLERANCE || d_peak > 0.0) sw->any_twr_deficit = 1;
-        double b_t = st->prev_wealth + d_peak;
-        double g_t = (b_t <= SHORTFALL_TOLERANCE && fabs(st->wealth - st->prev_wealth) <= SHORTFALL_TOLERANCE)
-                         ? 1.0
-                         : ((st->wealth + d_peak) / b_t);
-        int dexp = 0; sw->twr_mant = frexp(sw->twr_mant * g_t, &dexp); sw->twr_exp += dexp;
+        int extra_exp = 0, step_def = 0;
+        double g_t = step_twr_factor(st->prev_wealth, st->wealth, st->prev_free, st->m_active, &extra_exp, &step_def);
+        if (step_def || st->free_cash < -SHORTFALL_TOLERANCE) sw->any_twr_deficit = 1;
+        int dexp = 0; sw->twr_mant = frexp(sw->twr_mant * g_t, &dexp); sw->twr_exp += dexp + extra_exp;
     }
     if (st->i == st->end_idx) {
         sw->end_wealth = st->wealth; sw->end_cum_net = st->cumulative;

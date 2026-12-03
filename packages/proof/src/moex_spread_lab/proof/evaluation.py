@@ -279,6 +279,36 @@ def _account_series(
     return overlay.values, list(overlay.free_values), held, opened, bool(overlay.shortfall_rows)
 
 
+def _step_twr_factor(
+    prev_w: float,
+    curr_w: float,
+    prev_f: float,
+    m_active: float,
+) -> tuple[float, int, bool]:
+    prev_def = -prev_f if prev_f < -SHORTFALL_TOLERANCE else 0.0
+    b_start = prev_w + prev_def
+    if b_start <= SHORTFALL_TOLERANCE:
+        if abs(curr_w - prev_w) <= SHORTFALL_TOLERANCE:
+            return 1.0, 0, prev_def > 0.0 or prev_w <= SHORTFALL_TOLERANCE
+        floor_init = m_active if m_active > SHORTFALL_TOLERANCE else 1.0
+        prev_def = floor_init - prev_w
+        b_start = floor_init
+    v_end_pre = curr_w + prev_def
+    deficit_seen = prev_def > 0.0
+    if curr_w >= prev_w - SHORTFALL_TOLERANCE:
+        return v_end_pre / b_start, 0, deficit_seen
+    floor_m = m_active if m_active > SHORTFALL_TOLERANCE else b_start
+    if v_end_pre >= floor_m - SHORTFALL_TOLERANCE and v_end_pre > SHORTFALL_TOLERANCE:
+        return v_end_pre / b_start, 0, deficit_seen
+    above_top = min(b_start, floor_m)
+    above_factor = above_top / b_start
+    ln2 = math.log(2.0)
+    log2_decay = -((above_top - v_end_pre) / floor_m) / ln2
+    exp_shift = math.floor(log2_decay)
+    rem = log2_decay - exp_shift
+    return above_factor * math.exp(rem * ln2), exp_shift, True
+
+
 def _twr_period_factor(
     values: list[float],
     frees: list[float],
@@ -291,20 +321,14 @@ def _twr_period_factor(
     exp_sum = 0
     any_deficit = frees[anchor_idx] < -SHORTFALL_TOLERANCE
     for i in range(anchor_idx + 1, end_idx + 1):
-        prev_w, curr_w = values[i - 1], values[i]
-        prev_f, curr_f = frees[i - 1], frees[i]
         m_active = max(posteds[i - 1], posteds[i], opened[i])
-        d_peak = _step_peak_deficit(prev_w, curr_w, prev_f, curr_f, m_active)
-        if prev_f < -SHORTFALL_TOLERANCE or d_peak > 0.0:
-            any_deficit = True
-        b_t = prev_w + d_peak
-        g_t = (
-            1.0
-            if b_t <= SHORTFALL_TOLERANCE and abs(curr_w - prev_w) <= SHORTFALL_TOLERANCE
-            else (curr_w + d_peak) / b_t
+        g_t, extra_exp, step_def = _step_twr_factor(
+            values[i - 1], values[i], frees[i - 1], m_active
         )
+        if step_def or frees[i] < -SHORTFALL_TOLERANCE:
+            any_deficit = True
         mant, dexp = math.frexp(mant * g_t)
-        exp_sum += dexp
+        exp_sum += dexp + extra_exp
     return mant, exp_sum, any_deficit
 
 

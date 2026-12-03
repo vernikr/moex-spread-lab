@@ -7,7 +7,7 @@ import {
   PROGRESS_WINDOWS_TAU_MS,
   WINDOW_READINGS_DELAY_MS,
 } from './constants.js';
-import { $, FILL_RU, apiStream, cls, el, emit, finishProgress, fmt, signed, startProgress, updateProgressChannel } from './dom.js';
+import { $, FILL_RU, apiStream, cls, el, emit, finishProgress, fmt, signed, startProgress, underwaterDiagnostics, updateProgressChannel } from './dom.js';
 import { diagnosticCode, shortReason } from './data-reasons.js';
 import { settingsKey, state, strategyLabel, targetKey } from './state.js';
 import { proofPlanKey } from './strategy-plans.js';
@@ -136,9 +136,7 @@ export function paintWindowReadings() {
     const period = e?.periods?.[e.result_basis];
     const reason = reading?.reason || e?.result?.reason || (!l.enabled ? 'Нужна загрузка локальных данных.' : 'Выполняется расчёт для этих параметров.');
     const cash = e?.account_checks;
-    const cashNote = cash?.cash_shortfall_rows
-      ? `Дефицит свободных средств: ${cash.cash_shortfall_rows} сесс.; впервые ${cash.first_cash_shortfall_date}; минимум ${fmt(cash.minimum_free_cash_rub, 2)} ₽. Входы могли пройти раньше, но годовая оценка такого счёта недопустима.`
-      : '';
+    const cashNote = underwaterDiagnostics(cash, reading?.annualized_excess_pp != null);
     const settings = `${strategyLabel(plan.req.strategy)} · ${FILL_RU[plan.req.fill] || plan.req.fill || 'справочное закрытие'} · ${JSON.stringify(plan.req.parameters)} · ${plan.common ? 'общие параметры' : 'параметры окна'} · капитал ${fmt(e?.initial_capital_rub ?? state.preferences.initial_capital_rub, 2)} ₽`;
     count.title = reading?.trades == null ? reason : `Вся симуляция: ${reading.trades} входов; ${reading.closed_trades} закрыто, ${reading.open_positions} открыто на конце. ${settings}`;
     rate.title = [

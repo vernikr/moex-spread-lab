@@ -104,7 +104,14 @@ export function paneOptions(opts) {
     ...cloneOpts(opts),
     leftPriceScale: { visible: true, borderColor: CHART_BORDER_COLOR },
   });
-  return { legFrom, cumFrom };
+  // The free-capital pane is the trailing pane, so the cumulative pane yields
+  // the shared time axis to it while keeping its own left drawdown scale.
+  const cumNoAxisFrom = () => {
+    const o = cumFrom();
+    o.timeScale.visible = false;
+    return o;
+  };
+  return { legFrom, cumFrom, cumNoAxisFrom };
 }
 
 export function buildMarkers() {
@@ -145,6 +152,7 @@ export function buildSeries({
   cVol,
   cFund,
   cCum,
+  freeSeries,
   rawSpreadPane,
   hasLast,
   showLast,
@@ -306,7 +314,7 @@ export function buildSeries({
   });
   ddSeries.setData(ddPoints);
 
-  return { nearSeries, farSeries, rawSpreadSeries, sRaw, spreadSeries, sDisp, volSeries, volumeOf, fundSeries, cumSeries, ddSeries };
+  return { nearSeries, farSeries, rawSpreadSeries, sRaw, spreadSeries, sDisp, volSeries, volumeOf, fundSeries, cumSeries, ddSeries, freeSeries };
 }
 
 /* Chart pane scaffolding: collapsible panes, validation markers, marker colours. */

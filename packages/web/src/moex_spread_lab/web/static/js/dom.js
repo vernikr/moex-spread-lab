@@ -54,6 +54,22 @@ export const cls = v => (v > 0 ? 'pos' : v < 0 ? 'neg' : '');
 export const signed = v => (v == null ? '—' : `${v > 0 ? '+' : ''}${fmt(v, 2)}`);
 export const pct = v => percentFormatter.format(Number(v)) + '%';
 export const pp = v => (v == null ? 'нет оценки' : `${signed(v)} п.п./год`);
+// Shared account_checks wording: the window table (tooltip) and the period
+// result line describe the same cash-path diagnostics, so both use this text.
+export const underwaterDiagnostics = (cash, rateFinite) => {
+  if (!cash?.cash_shortfall_rows) return '';
+  const parts = [
+    `Дефицит свободных средств: ${cash.cash_shortfall_rows} сесс.; впервые ${cash.first_cash_shortfall_date}; минимум ${fmt(cash.minimum_free_cash_rub, 2)} ₽`,
+  ];
+  if (cash.max_virtual_topup_rub) parts.push(`макс. виртуальное покрытие ${fmt(cash.max_virtual_topup_rub, 2)} ₽`);
+  if (cash.underwater_episodes) parts.push(`подводных эпизодов: ${cash.underwater_episodes} (до ${cash.max_underwater_sessions} сесс.)`);
+  parts.push(
+    rateFinite
+      ? 'годовая оценка — TWR по дефицитному пути, не прямое отношение концов'
+      : 'входы могли пройти раньше, но годовая оценка такого счёта недопустима',
+  );
+  return parts.join('; ') + '.';
+};
 
 export const FILL_RU = {
   next_open: 'следующее открытие',

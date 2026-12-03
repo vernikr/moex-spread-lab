@@ -7,7 +7,7 @@ import {
   OBJECT_URL_REVOKE_MS,
 } from './constants.js';
 import { ledgerIndex, refreshSelection } from './charts.js';
-import { $, FILL_RU, GROUP_RU, cls, displayTime, el, escapeHtml, fmt, humanCost, humanReason, pct, pp, px, rub, signed, status } from './dom.js';
+import { $, FILL_RU, GROUP_RU, cls, displayTime, el, escapeHtml, fmt, humanCost, humanReason, pct, pp, px, rub, signed, status, underwaterDiagnostics } from './dom.js';
 import { isIntraday, proofLabel, rowPeriod, state, strategyLabel, timeframeLabel } from './state.js';
 
 const HR = '<hr style="border:0;border-top:1px solid #233648;margin:6px 0">';
@@ -313,9 +313,12 @@ export function renderPeriodResult() {
   rate.title = `База — весь расчётный счёт: на старте ${fmt(e.initial_capital_rub, 2)} ₽ на окно, на проверке — стоимость счёта на конец обучения. Вычитается годовая доходность LQDT за те же даты.`;
   head.append(rate);
   const period = (label, dates, count) => `${label}: ${dates.map(displayTime).join(' — ')} (${count} набл.)`;
+  const diagnostics = underwaterDiagnostics(e.account_checks, r.annualized_excess_pp != null);
+  if (diagnostics) rate.title += ' ' + diagnostics;
   elRoot.replaceChildren(
     head,
     el('div', 'result-meta', period('Обучение', e.periods.training, e.observations.training) + ' · ' + (check ? period(`Проверка ${pct(e.validation_percent)}`, e.periods.validation, e.observations.validation) : 'Проверка отключена (0%)')),
+    ...(diagnostics ? [el('div', 'result-meta warn', diagnostics)] : []),
   );
   $('chart-scope').textContent = check ? 'Вся история · пунктир — начало проверки' : 'Вся история · обучение';
 }

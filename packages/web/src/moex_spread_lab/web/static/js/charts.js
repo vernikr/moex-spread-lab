@@ -1,4 +1,6 @@
 import {
+  CHART_PANE_ORDINAL_FREE_WITH_FUNDING,
+  CHART_PANE_ORDINAL_FREE_WITHOUT_FUNDING,
   CHART_PANE_ORDINAL_WITHOUT_FUNDING,
   CHART_PANE_ORDINAL_WITH_FUNDING,
   TIP_CURSOR_OFFSET_X_PX,
@@ -9,6 +11,7 @@ import {
 /** Lightweight-charts orchestration: panes, chart creation, series wiring and crosshair binding. */
 
 import { $, cls, COLORS, chartTime, displayTime, escapeHtml, fmt, humanCost, rub, signed } from './dom.js';
+import { buildFreeSeries, indexUnderwaterEpisodes } from './free-capital.js';
 import { NORM_PANEL, applyNormHint, spreadDisplayValues } from './normalizations.js';
 import { isIntraday, legPrice, state } from './state.js';
 import { buildMarkers, buildSeries, chartOpts, makePane, markValidationStart, paneOptions } from './chart-series.js';
@@ -141,7 +144,20 @@ export function buildCharts() {
       ['просадка', COLORS.warn],
     ],
   );
-  const { legFrom, cumFrom } = paneOptions(chartOpts());
+  // Free capital rides on the replayed ledger; third-party plugin payloads
+  // rebuild the ledger without per-day free cash, so the pane is omitted there.
+  const hasFreeCash = state.payload.ledger.some(r => r.free_cash_rub != null);
+  const freeNo = showFunding ? CHART_PANE_ORDINAL_FREE_WITH_FUNDING : CHART_PANE_ORDINAL_FREE_WITHOUT_FUNDING;
+  const freePane = hasFreeCash
+    ? makePane(
+        root,
+        'h-free',
+        `${freeNo} · СВОБОДНЫЙ КАПИТАЛ — ₽ сверх ГО`,
+        'свёрнут по умолчанию · ниже нуля — дефицит средств',
+        [['свободный капитал', COLORS.spread]],
+      )
+    : null;
+  const { legFrom, cumFrom, cumNoAxisFrom } = paneOptions(chartOpts());
   const cNear = LWC.createChart(nearPane, legFrom());
   const cFar = LWC.createChart(farPane, legFrom());
   const cSpreadRaw = LWC.createChart(rawSpreadPane, legFrom());
@@ -154,11 +170,18 @@ export function buildCharts() {
   volPane._chart = cVol;
   state.primarySpreadChart = cSpread;
   const cFund = fundingPane ? LWC.createChart(fundingPane, legFrom()) : null;
-  const cCum = LWC.createChart(cumPane, cumFrom());
+  const cCum = LWC.createChart(cumPane, freePane ? cumNoAxisFrom() : cumFrom());
+  const cFree = freePane ? LWC.createChart(freePane, chartOpts()) : null;
   state.charts.push(cNear, cFar, cSpreadRaw, cSpread, cVol);
   if (cFund) state.charts.push(cFund);
   state.charts.push(cCum);
+  if (cFree) {
+    state.charts.push(cFree);
+    freePane._chart = cFree;
+  }
 
+  indexUnderwaterEpisodes();
+  const freeSeries = buildFreeSeries({ LWC, cFree });
   const { nearSeries, farSeries, rawSpreadSeries, sRaw, spreadSeries, sDisp, volSeries, volumeOf, fundSeries, cumSeries } = buildSeries({
     LWC,
     S,
@@ -170,6 +193,7 @@ export function buildCharts() {
     cVol,
     cFund,
     cCum,
+    freeSeries,
     rawSpreadPane,
     hasLast,
     showLast,
@@ -195,6 +219,7 @@ export function buildCharts() {
   ]);
   if (cFund && fundSeries) chartMeta.set(cFund, { pane: fundingPane, series: fundSeries, value: r => r.funding_rub });
   chartMeta.set(cCum, { pane: cumPane, series: cumSeries, value: r => L[r.date]?.cumulative_net_rub });
+  if (cFree && freeSeries) chartMeta.set(cFree, { pane: freePane, series: freeSeries, value: r => r.free_cash_rub });
   chartMeta.forEach(({ pane }, chart) => {
     chart._pane = pane;
     markValidationStart(chart, pane, state.payload.evaluation.periods.validation?.[0]);
@@ -332,6 +357,15 @@ function tipHtml(s, l, i, dayEvents) {
   if (s.ruonia_rate_date) h += `<br><span class=\"k\">RUONIA as-of</span> ${s.ruonia_rate_date} · ${fmt(s.ruonia_rate_pct, 2)}%`;
   if (l) {
     h += `<hr><span class=\"k\">позиция</span> ${l.position > 0 ? 'лонг' : l.position < 0 ? 'шорт' : 'флэт'}${l.quantity ? ` · ${l.quantity} контр.` : ''} · <span class=\"k\">${isIntraday(s.timeframe) ? 'результат бара' : 'результат дня'}</span> ${rub(l.mark_pnl_rub, 2)} · <span class=\"k\">издержки</span> −${fmt(l.costs_rub, 2)} ₽${l.funding_rub != null ? ` · <span class=\"k\">фондирование</span> ${signed(l.funding_rub)} ₽` : ''} · <span class=\"k\">кумулятивно</span> <b class=\"${cls(l.cumulative_net_rub)}\">${rub(l.cumulative_net_rub, 2)}</b>${state.drawdownByDate[s.date] != null ? ` · <span class=\"k\">просадка</span> <b class=\"warn\">−${fmt(-state.drawdownByDate[s.date], 2)} ₽</b>` : ''}`;
+  }
+  if (l?.free_cash_rub != null) {
+    h += `<br><span class=\\"k\\">свободный капитал</span> <b class=\\"${cls(l.free_cash_rub)}\\">${rub(l.free_cash_rub, 2)}</b>`;
+    const ep = state.underwaterByDate?.[s.date];
+    if (ep) {
+      const unit = isIntraday(state.payload.selection?.timeframe) ? 'бар.' : 'сесс.';
+      const until = ep.ongoing ? 'конец окна' : displayTime(ep.end);
+      h += `<br><span class=\\"k\\">дефицит средств</span> эпизод с ${displayTime(ep.start)} по ${until} · ${ep.dates.length} ${unit}${ep.spanDays > 0 ? ` · ${ep.spanDays} дн. календ.` : ''}${ep.recovery ? ` · восстановлено ${displayTime(ep.recovery)}` : ''}<br><span class=\\"k\\">минимум эпизода</span> <b class=\\"loss\\">−${fmt(-ep.minFreeRub, 2)} ₽</b> · ${displayTime(ep.minFreeDate)}`;
+    }
   }
   for (const { kind, t } of dayEvents) {
     const leg = kind === 'ENTRY' ? t.entry : t.exit;

@@ -202,6 +202,7 @@ body.is-resizing-row,body.is-resizing-row *{cursor:row-resize!important;user-sel
 .h-vol{min-height:72px}
 .h-fund{min-height:64px}
 .h-cum{flex-grow:1.25;min-height:96px}
+.h-free{flex-grow:1;min-height:88px}
 #charts-empty{flex:1;display:grid;place-items:center}
 .pane-toggle{display:inline-flex;align-items:center;gap:6px;appearance:none;border:0;background:transparent;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .pane-toggle:hover{color:#e7eef5}

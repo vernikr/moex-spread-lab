@@ -401,7 +401,7 @@ class CalendarProofTests(unittest.TestCase):
             proof["summary"]["closed_trades"],
             sum(not trade["open_at_end"] for trade in proof["trades"]),
         )
-        self.assertEqual(proof["sizing"]["policy"], "max-affordable.v3")
+        self.assertEqual(proof["sizing"]["policy"], "max-affordable.v4")
         self.assertGreater(proof["summary"]["max_quantity"], 0)
         self.assertNotIn("failed_screens", proof["evaluation"])
         self.assertNotIn("passes_capital_screen", proof["window"])

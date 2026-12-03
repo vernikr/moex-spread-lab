@@ -5,6 +5,8 @@ from __future__ import annotations
 import random
 from typing import Any
 
+import pytest
+
 from moex_spread_lab.strategies.pair_data import daily_volumes, daily_volumes_from_columns
 from moex_spread_lab.strategies.pair_screener.inputs import (
     BarSeries,
@@ -124,3 +126,29 @@ def test_parse_candle_values_matches_reference() -> None:
         expected = _reference_parse(values, non_negative_vol=non_negative)
         got = _parse_candle_values(iter(values), non_negative_vol=non_negative)
         assert got == expected
+
+
+@pytest.mark.parametrize(
+    ("begins", "volumes"),
+    [
+        (["2026-01-05 10:00:00", "2026-01-05 11:00:00"], [10, 5]),
+        (["2026-01-05 10:00:00", "2026-01-05 11:00:00"], [float("nan"), 5]),
+        (["2026-01-05 10:00:00"], [float("inf")]),
+        (["2026-01-05 10:00:00"], [float("-inf")]),
+        (["2026-01-05 10:00:00"], [True]),
+        (["2026-01-05 10:00:00"], [None]),
+        (["2026-01-05 10:00:00"], [-1]),
+        (["2026-01-05 10:00:00"], ["12"]),
+        (["2026-01-05 10:00:00"], [object()]),
+        ([None, "2026-01-05 10:00:00"], [1, 2]),
+        (["2026-01"], [3]),
+        ([12345, "2026-01-05 10:00:00"], [1, 2]),
+        (["2026-01-05 09:00:00", "2026-01-05 10:00:00"], [0, 0]),
+    ],
+)
+def test_daily_volumes_column_twin_voids_days_like_the_row_rule(begins, volumes) -> None:
+    rows = [
+        {"begin": begin, "volume": volume, "close": 1.0}
+        for begin, volume in zip(begins, volumes, strict=True)
+    ]
+    assert daily_volumes_from_columns(begins, volumes) == daily_volumes(rows)

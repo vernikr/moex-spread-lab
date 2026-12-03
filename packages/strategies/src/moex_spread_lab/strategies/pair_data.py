@@ -58,18 +58,26 @@ def daily_volumes(rows: Iterable[Mapping[str, Any]]) -> VolumeMap:
     return volumes
 
 
-def daily_volumes_from_columns(begins: list[str | None], volumes: list[int | None]) -> VolumeMap:
+def daily_volumes_from_columns(begins: Iterable[Any], volumes: Iterable[Any]) -> VolumeMap:
     """Typed mart-column twin of :func:`daily_volumes` for verified candle columns."""
     totals: VolumeMap = {}
     invalid_days: set[str] = set()
     for begin, value in zip(begins, volumes, strict=True):
-        if begin is None or len(begin) < 10:
+        if not isinstance(begin, str) or len(begin) < 10:
             continue
         day = begin[:10]
-        if value is None or value < 0:
+        if value is None or isinstance(value, bool):
             invalid_days.add(day)
             continue
-        totals[day] = float(totals.get(day) or 0.0) + float(value)
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
+            invalid_days.add(day)
+            continue
+        if not math.isfinite(number) or number < 0:
+            invalid_days.add(day)
+            continue
+        totals[day] = float(totals.get(day) or 0.0) + number
     for day in invalid_days:
         totals[day] = None
     return totals

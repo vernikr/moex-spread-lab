@@ -31,8 +31,9 @@ Ignored, restart-safe, read-mostly (see `.gitignore` and `packages/data/docs/dat
 | `data-lake/` | DuckDB/Parquet lake | hundreds of MB | derived |
 | `data/analytics/*.jsonl`, `data/analytics/research-settings.json` | user state, not market data | small | **must not be shared** |
 
-A cloud agent needs either a verified mart plus the matching inputs manifest and RUONIA file,
-or the source inputs needed to build that mart offline. `data-lake/` is derived and
+A cloud agent needs either a verified mart plus the matching inputs manifest
+(RUONIA is snapshotted inside the mart), or the source inputs — including the
+RUONIA source — needed to build that mart offline. `data-lake/` is derived and
 `data/analytics/` contains user state that agents must not touch.
 
 ## 3. How teams usually move private market data to remote compute

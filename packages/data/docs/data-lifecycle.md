@@ -12,7 +12,7 @@ committed and is never redistributed. Paths below are relative to a run `--root`
 |---|---|---|
 | `data/w1/candles/`, `data/w1/candles-screen/` | normalized `iss-candles.v1` source JSON used for intake and mart construction | `active_input` |
 | `data/w1/current-intake.json`, `data/w1/historical-contracts.json` | current contract snapshot and fallback terms; hashed into proof provenance | `active_input` |
-| `data/w1/*-cache/`, `data/benchmark-cache/` | resumable intake caches; RUONIA is also a separately read runtime input | `rebuildable_cache` |
+| `data/w1/*-cache/`, `data/benchmark-cache/` | resumable intake caches; the RUONIA source feeds the mart snapshot at build time | `rebuildable_cache` |
 | `data/mart` → `data/w1/mart` | verified columnar runtime generation | derived runtime |
 | `data/analytics/` | runtime settings, screen/run histories and user state (not market data) | `derived_runtime` |
 | `data-lake/` | verified Parquet mirror of the JSON series with its authoritative `manifest.json` (`market-data-lake.v1`) | derived mirror |
@@ -180,8 +180,9 @@ reuse; incomplete or corrupt active marts fail closed. HTTP proof, catalog,
 coverage and diagnostic probes require the mart. History, candle, contract and
 LQDT reads use `MartReader`; an unindexed hourly candle is not fetched or parsed
 as a fallback. Direct non-HTTP legacy compatibility remains in `MarketDataStore`.
-RUONIA is currently external to the mart and is content-hashed for catalog and
-calendar invalidation. The relative mart link is the only permitted symlink in
+RUONIA is snapshotted into the mart at build time; its source content hash
+contributes to the epoch and calendar calculations fail closed when the
+snapshot is absent. The relative mart link is the only permitted symlink in
 private workstation benchmark data copies.
 
 ### History completeness evidence in the mart

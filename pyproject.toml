@@ -2,7 +2,7 @@
 name = "moex-spread-lab"
 version = "0.9.0"
 description = "Research-first MOEX futures-spread evaluation"
-requires-python = ">=3.12"
+requires-python = ">=3.15"
 dependencies = [
     "certifi>=2024",
     "msl-accounting",
@@ -15,7 +15,6 @@ dependencies = [
     "openpyxl>=3.1,<4",
     "optuna>=5.1.0",
     "pyarrow>=26.0.1",
-    "zstandard>=0.23,<1",
 ]
 
 [project.scripts]
@@ -169,7 +168,7 @@ max-statements = 50
 "packages/*/tests/**/*.py" = ["S101"]
 
 [tool.basedpyright]
-pythonVersion = "3.12"
+pythonVersion = "3.15"
 include = [
     "packages/core/src",
     "packages/data/src",

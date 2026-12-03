@@ -20,6 +20,13 @@ DEFAULT_TARGETS = (
 )
 
 # Suppress only interpreter-lifetime allocators so LSan stays armed for _fastcore leaks.
+# `_PyUnicode_ResizeCompact` / `_TAIL_CALL_LIST_APPEND` are CPython 3.15 shutdown
+# artifacts of the tail-call interpreter: marshal string decode and a module-level
+# list append whose pymalloc frames are elided by tail calls, so the existing
+# object-allocator entries no longer match (same family as CPython issue #158963,
+# "LeakSanitizer reports leaked code object ... on 3.15 and main").  They appear
+# only on `import` of project modules under LSan and are not reachable from
+# _fastcore's direct malloc/realloc paths, which stay fully armed.
 LSAN_SUPPRESSIONS = """\
 leak:_PyObject_Malloc
 leak:_PyObject_Realloc
@@ -29,11 +36,12 @@ leak:_PyMem_RawRealloc
 leak:_PyMem_RawCalloc
 leak:_PyUnicodeWriter_Finish
 leak:PyThread_allocate_lock
-leak:_duckdb
 leak:_multiarray_umath
 leak:_mt19937
 leak:libarrow
 leak:pyarrow
+leak:_PyUnicode_ResizeCompact
+leak:_TAIL_CALL_LIST_APPEND
 """
 
 

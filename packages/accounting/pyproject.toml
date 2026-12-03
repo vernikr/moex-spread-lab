@@ -2,7 +2,7 @@
 name = "msl-accounting"
 version = "0.9.0"
 description = "MOEX Spread Lab Layer 1 accounting: costs, EBS charges, sizing, portfolio overlay, analytical ledger"
-requires-python = ">=3.12"
+requires-python = ">=3.15"
 dependencies = [
     "msl-core",
 ]

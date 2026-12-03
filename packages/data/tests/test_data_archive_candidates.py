@@ -4,7 +4,7 @@ import tarfile
 from pathlib import Path
 
 import pytest
-import zstandard as zstd
+from compression import zstd
 
 from moex_spread_lab.core.w0 import canonical_bytes
 from moex_spread_lab.data.lake.parquet_store import ParquetBarStore
@@ -128,7 +128,7 @@ def test_roundtrip_and_protection(setup):
     assert all((root / "data" / p).read_bytes() == body for p, body in before.items())
     verify_archive(archive, verified["manifest"])
     # Restore rehearsal without extracting over working data.
-    payload = zstd.ZstdDecompressor().stream_reader(io.BytesIO(archive.read_bytes())).read()
+    payload = zstd.decompress(archive.read_bytes())
     with tarfile.open(fileobj=io.BytesIO(payload)) as tar:
         assert len(tar.getmembers()) == 4
         for entry in result["files"]:
@@ -230,7 +230,7 @@ def _faulty_archive(root, manifest, fault):
             _add_faulty_member(tar, root, entry, fault if i == 0 else "")
         if fault == "extra":
             tar.addfile(tarfile.TarInfo("extra"))
-    return zstd.ZstdCompressor().compress(buf.getvalue())
+    return zstd.compress(buf.getvalue())
 
 
 @pytest.mark.parametrize("fault", ["publication-race", "source-changed"])

@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TypedDict, cast
 
-import zstandard as zstd
+from compression import zstd
 
 from moex_spread_lab.core.constants import (
     READ_CHUNK_BYTES,
@@ -196,7 +196,9 @@ def _validate(plan: JsonObject, root: Path) -> None:
 
 
 def verify_archive(path: Path, manifest: JsonObject) -> None:
-    with path.open("rb") as raw, zstd.ZstdDecompressor().stream_reader(raw) as stream:
+    # The drain loop below reads the stream to EOF, which is exactly where
+    # compression.zstd verifies the frame checksum (ZstdFile, read path).
+    with zstd.ZstdFile(path, mode="rb") as stream:
         with tarfile.open(fileobj=stream, mode="r|") as tar:
             _data_retention.verify_tar(
                 tar, _entries(manifest), "manifest.json", canonical_bytes(manifest)
@@ -221,9 +223,16 @@ def _publish(
     staging = Path(name)
     try:
         with os.fdopen(fd, "wb") as raw:
+            # ZstdFile does not close the wrapped file object (the old
+            # closefd=False contract), so `raw` stays ours to flush/fsync.
             with (
-                zstd.ZstdCompressor(level=ZSTD_LEVEL, write_checksum=True).stream_writer(
-                    raw, closefd=False
+                zstd.ZstdFile(
+                    raw,
+                    mode="wb",
+                    options={
+                        zstd.CompressionParameter.compression_level: ZSTD_LEVEL,
+                        zstd.CompressionParameter.checksum_flag: True,
+                    },
                 ) as stream,
                 tarfile.open(fileobj=stream, mode="w|") as tar,
             ):

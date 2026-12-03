@@ -41,7 +41,7 @@ def runtime_signature() -> dict[str, Any]:
         "platform": platform.platform(),
         "dependencies": {
             name: importlib.metadata.version(name)
-            for name in ("numpy", "pyarrow", "optuna", "duckdb", "sqlalchemy")
+            for name in ("numpy", "pyarrow", "optuna", "sqlalchemy")
         },
     }
 

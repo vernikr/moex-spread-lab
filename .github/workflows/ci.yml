@@ -213,64 +213,10 @@ jobs:
           path: durations-perf.log
           retention-days: 7
 
-  py-compat:
-    name: pytest newest stable CPython (${{ matrix.python }}, ubuntu-latest)
-    needs: [scope, architecture-gate]
-    if: needs.scope.outputs.has_packages == 'true'
-    runs-on: ubuntu-latest
-    # First sync on the newest interpreter builds duckdb/zstandard from sdist
-    # (no cp315 wheels yet); uv's cache makes later runs fast.
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        # The oldest supported interpreter (3.12.x) is pinned by .python-version
-        # and runs in every job above; this leg covers the newest stable GIL
-        # release available for the declared >=3.12 range.
-        python: ["3.15"]
-    env:
-      UV_PYTHON: ${{ matrix.python }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v6
-        with:
-          enable-cache: true
-          cache-dependency-glob: uv.lock
-          python-version: ${{ matrix.python }}
-
-      - name: Sync locked environment (incl. dev group)
-        run: uv sync --frozen
-
-      - name: Precompile and verify C99 fastcore
-        run: >-
-          uv run python -c "from moex_spread_lab.core._fastcore_loader import load_fastcore;
-          import sys; sys.exit(0 if load_fastcore() is not None else 1)"
-
-      - name: Report the resolved interpreter
-        run: uv run python -c "import sys; print(sys.version)"
-
-      - name: Run full package-scoped test suite
-        shell: bash
-        run: |
-          set -euo pipefail
-          uv run pytest -q -n auto --dist loadfile --durations=15 \
-            | tee "durations-pycompat-${{ matrix.python }}.log"
-
-      - name: Upload duration report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: durations-pycompat-${{ matrix.python }}
-          path: durations-pycompat-${{ matrix.python }}.log
-          retention-days: 7
-
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [scope, architecture-gate, code-health, package-tests, perf-equivalence, py-compat]
+    needs: [scope, architecture-gate, code-health, package-tests, perf-equivalence]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

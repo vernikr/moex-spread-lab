@@ -264,12 +264,13 @@ def cost_totals(trades: list[dict[str, Any]]) -> dict[str, float]:
 
 
 class LqdtOverlay(NamedTuple):
-    """Daily free-cash walk with the shortfall evidence used to reject a run."""
+    """Daily free-cash walk with shortfall diagnostics for fixed-size overlays."""
 
     values: list[float]
     shortfall_rows: int
     first_shortfall_index: int | None
     max_deficit: float
+    free_values: tuple[float, ...] = ()
 
 
 def _overlay_series(
@@ -326,6 +327,7 @@ def lqdt_overlay_values(
         capital, cumulative_pnl, margins, benchmark_prices
     )
     values: list[float] = []
+    free_values: list[float] = []
     shortfall_rows = 0
     first_shortfall_index: int | None = None
     max_deficit = 0.0
@@ -341,5 +343,8 @@ def lqdt_overlay_values(
             if first_shortfall_index is None:
                 first_shortfall_index = index
             max_deficit = max(max_deficit, -free)
+        free_values.append(free)
         values.append(free + margins[index])
-    return LqdtOverlay(values, shortfall_rows, first_shortfall_index, max_deficit)
+    return LqdtOverlay(
+        values, shortfall_rows, first_shortfall_index, max_deficit, tuple(free_values)
+    )

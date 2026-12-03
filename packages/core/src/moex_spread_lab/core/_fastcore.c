@@ -11,6 +11,7 @@
 #define FASTCORE_MALLOC(sz) PyMem_Malloc(sz)
 #define FASTCORE_FREE(ptr) PyMem_Free(ptr)
 #endif
+#define SHORTFALL_TOLERANCE 1e-7
 static PyObject *k_date = NULL; static PyObject *k_cumulative_net_rub = NULL;
 static PyObject *k_account_value_rub = NULL; static PyObject *k_cash_shortfall = NULL, *k_funding_rub = NULL;
 static PyObject *k_funding_contracts = NULL; static PyObject *s_round_method = NULL; static PyObject *py_two = NULL;
@@ -486,7 +487,7 @@ static int parse_double_item(PyObject *obj, double *out) {
     if (v == -1.0 && PyErr_Occurred()) return -1;
     *out = v; return 0;
 }
-typedef struct { int funding_only, paused; double initial; } SizingRules;
+typedef struct { int funding_only; double initial; } SizingRules;
 typedef struct { Py_ssize_t i; int is_elig, is_exit_elig, unit_funding_contracts;
     double spread_i, point_i, pos_mark, daily, cost, fill_wealth; TradeSpec *pos_trade, *funding_owner;
 } SizingBarStep; static int parse_one_trade_spec(PyObject *tup, TradeSpec *sp) {
@@ -565,17 +566,16 @@ static int step_open_position(SizingBarStep *st, int funding_only) { TradeSpec *
         return 0;
     }
     if (st->unit_funding_contracts) st->funding_owner = tr; double fee = 0.0;
-    if (apply_trade_exit_costs(tr, (double)tr->quantity, funding_only, &fee) < 0) return -1; if (tr->has_exit_costs) {
-        st->cost += fee; st->fill_wealth += chg - fee;
-    }
+    if (apply_trade_exit_costs(tr, (double)tr->quantity, funding_only, &fee) < 0) return -1;
+    st->cost += fee; st->fill_wealth += chg - fee;
     st->pos_trade = NULL; return 0;
 }
 static int try_open_candidate(
     SizingBarStep *st, TradeSpec *cand, Py_ssize_t cand_idx,
     const SizingRules *rules, PyObject *accepted_out
 ) { if (st->pos_trade != NULL) return 1; /* overlap */
-    double budget = fmax(0.0, fmin(st->fill_wealth, rules->initial)); Py_ssize_t q = 0; if (!rules->paused &&
-        calc_max_quantity(budget, cand->entry_margin, cand->ec, &q) < 0) {
+    double budget = (st->fill_wealth > SHORTFALL_TOLERANCE) ? fmin(st->fill_wealth, rules->initial) : 0.0;
+    Py_ssize_t q = 0; if (calc_max_quantity(budget, cand->entry_margin, cand->ec, &q) < 0) {
         return -1;
     }
     if (q <= 0) return 0; double qd = (double)q; cand->quantity = q; cand->gross_rub = 0.0; double entry_fee = 0.0;
@@ -673,7 +673,7 @@ static PyObject *fast_size_proof_metrics(PyObject *Py_UNUSED(self), PyObject *ar
     }
     accepted_out = PyList_New(0); if (!accepted_out) goto cleanup;
     double cumulative = 0.0, free_cash = initial, posted = 0.0; double wealth = initial;
-    SizingRules rules = {funding_only, 0, initial}; double p0 = (n > 0) ? prices[0] : 1.0;
+    SizingRules rules = {funding_only, initial}; double p0 = (n > 0) ? prices[0] : 1.0;
     ScalarWindow sw = {initial, initial, 0.0, initial, 0.0, p0, 0};
     TradeSpec *pos_trade = NULL; double pos_mark = 0.0; Py_ssize_t next_trade_cursor = 0;
     for (Py_ssize_t i = 0; i < n; i++) { double unit_funding = 0.0; int unit_funding_contracts = 0; if (has_funding) {
@@ -712,7 +712,7 @@ static PyObject *fast_size_proof_metrics(PyObject *Py_UNUSED(self), PyObject *ar
         double open_w = fmax(free_cash, 0.0) * growth + fmin(free_cash, 0.0) + posted; wealth = open_w + step.daily - step.cost;
         if (pos_trade == NULL) posted = 0.0;
         else if (is_elig || is_entry_elig) posted = posted_units[i] * (double)pos_trade->quantity;
-        free_cash = wealth - posted; int shortfall = (free_cash < -1e-7); rules.paused |= shortfall;
+        free_cash = wealth - posted; int shortfall = (free_cash < -SHORTFALL_TOLERANCE);
         if (scalar_only) { ScalarStep st = {i, start_idx, end_idx, shortfall, wealth, open_w, prices[i], cumulative, prev_cum};
             scalar_window_step(&sw, &st);
         } else if (emit_ledger_row(ledger, i, PyList_GET_ITEM(dates_lst, i), cumulative, wealth, shortfall) < 0) {

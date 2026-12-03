@@ -23,7 +23,7 @@ from .sizing_fast import (
 )
 
 AUTO_SIZING = "max_affordable"
-SIZING_POLICY = "max-affordable.v3"
+SIZING_POLICY = "max-affordable.v4"
 
 
 def automatic(request: dict[str, Any]) -> bool:
@@ -35,7 +35,6 @@ class _Replay:
         self.terms = terms
         self.initial = self.free = self.wealth = initial
         self.posted = self.cumulative = self.peak = self.drawdown = 0.0
-        self.paused = False
         self.shortfalls = 0
         self.metrics_only = metrics_only
         self.position: dict[str, Any] | None = None
@@ -85,12 +84,14 @@ class _Replay:
         owner = trade if self.row.get("funding_contracts", 0) else None
         return daily, cost, self.wealth + daily - cost, owner
 
-    def skip(self, candidate: dict[str, Any], budget: float, margin: float) -> None:
+    def skip(
+        self, candidate: dict[str, Any], fill_wealth: float, budget: float, margin: float
+    ) -> None:
         if self.metrics_only:
             return
         why = (
-            "Недостаточно свободных средств для маржи; новые входы остановлены."
-            if self.paused
+            "Свободный капитал отрицателен; новые входы временно заблокированы до восстановления баланса."
+            if fill_wealth < -SHORTFALL_TOLERANCE
             else "Недостаточно средств на один спред, издержки и обязательный резерв."
         )
         self.rejected.append(
@@ -115,18 +116,10 @@ class _Replay:
         margin, costs = self.terms.at_fill(
             candidate["entry"], self.index, at_open=self.terms.open_fill
         )
-        budget = max(0.0, min(self.initial, fill_wealth))
-        qty = (
-            0
-            if self.paused
-            else maximum_quantity(
-                budget,
-                margin,
-                costs,
-            )
-        )
+        budget = min(self.initial, fill_wealth) if fill_wealth > SHORTFALL_TOLERANCE else 0.0
+        qty = maximum_quantity(budget, margin, costs)
         if not qty:
-            self.skip(candidate, budget, margin)
+            self.skip(candidate, fill_wealth, budget, margin)
             return 0.0, 0.0, owner
         candidate.update(
             number=len(self.accepted) + 1,
@@ -185,7 +178,6 @@ class _Replay:
         excess = self.wealth - self.initial * self.prices[idx] / self.prices[0]
         self.peak = max(self.peak, excess)
         self.drawdown = max(self.drawdown, self.peak - excess)
-        self.paused |= shortfall
         ledger = {
             "date": row["date"],
             "cumulative_net_rub": self.cumulative,
@@ -308,7 +300,7 @@ class _Replay:
             )
         proof["notes"].extend(
             [
-                f"Размер каждого входа — максимум целых спредов по последней доступной стоимости счёта, не выше исходного капитала {initial:,.2f} ₽ из общих настроек; размер удерживается до выхода. Прибыль не расширяет исходный лимит, пополнений нет.",
+                f"Размер каждого входа — максимум целых спредов при положительном свободном капитале (не выше исходного лимита {initial:,.2f} ₽ из общих настроек); открытые позиции удерживаются и закрываются даже при отрицательном свободном капитале, а новые входы возобновляются после восстановления баланса.",
                 (
                     "Размер покрывает ГО, комиссию и проскальзывание входа плюс резерв выхода "
                     "по ценам входа."

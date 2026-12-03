@@ -294,31 +294,121 @@ def run_shortfall(page, url, root):
     edit_parameters(page, entry=0.8, exit=0.1, lookback=6)
     current = row(page, "pair_screen||CNYRUBF/CRZ6")
     expect(current).to_have_attribute("data-reading", "measured")
-    expect(current).to_have_attribute("data-rate-state", "unavailable")
+    expect(current).to_have_attribute("data-rate-state", "measured")
     expect(current).to_have_attribute("data-run-id", expected["run_id"])
     expect(current.locator("[data-metric=trades]")).to_have_text(str(expected["summary"]["trades"]))
-    rate = current.locator("[data-metric=rate]")
-    expect(rate).to_have_text("—")
-    title = rate.get_attribute("title")
+    result_rate = expected["evaluation"]["result"]["annualized_excess_pp"]
+    assert result_rate is not None, "annual-excess.v2 keeps a finite TWR rate on shortfall windows"
     checks = expected["evaluation"]["account_checks"]
+    assert checks["cash_shortfall_rows"] > 0
+    rate = current.locator("[data-metric=rate]")
+    expect(rate).to_have_text(
+        page.evaluate(
+            "x => new Intl.NumberFormat('ru-RU', {maximumSignificantDigits: 3, useGrouping: false, signDisplay: 'exceptZero'}).format(x)",
+            result_rate,
+        )
+    )
+    title = rate.get_attribute("title")
     for text in (
-        "Годовая оценка недоступна",
         "Дефицит свободных средств",
         checks["first_cash_shortfall_date"],
         page.evaluate("x=>fmt(x,2)", checks["minimum_free_cash_rub"]),
         "минимум",
-        "Входы могли пройти раньше",
+        "годовая оценка — TWR по дефицитному пути, не прямое отношение концов",
     ):
         assert text in title
+    for retired in ("Годовая оценка недоступна", "Входы могли пройти раньше"):
+        assert retired not in title
     expect(rate).to_have_attribute("tabindex", "0")
     expect(rate).to_have_attribute("aria-label", title)
+    assert_free_pane_and_underwater_tooltip(page, checks)
     apply_settings(page, validation_percent=25)
     page.locator("#lookback + .plateau-dot").hover()
     expect(page.locator("#plateau-tip")).to_contain_text("Проверка:")
     expect(page.locator("#plateau-tip")).to_contain_text("Соседи на обучении")
-    reason = page.evaluate("payload.evaluation.result.reason")
-    assert reason
-    expect(page.locator("#plateau-tip")).to_contain_text(reason)
+
+
+def assert_free_pane_and_underwater_tooltip(page, checks) -> None:
+    """The Free Capital pane starts collapsed, renders both baseline regions and
+    describes the hovered bar's underwater episode."""
+    pane = page.locator("#chart-h-free")
+    toggle = page.locator('button[aria-controls="chart-h-free"]')
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    expect(pane).to_be_hidden()
+    toggle.click()
+    expect(pane).to_be_visible()
+    expect(pane.locator("canvas").first).to_be_visible()
+    episode = page.evaluate(
+        """() => {
+          const l = payload.ledger;
+          let bi = -1;
+          l.forEach((r, i) => {
+            if (r.free_cash_rub != null && (bi < 0 || r.free_cash_rub < l[bi].free_cash_rub)) bi = i;
+          });
+          let s = bi;
+          while (s > 0 && l[s - 1].free_cash_rub != null && l[s - 1].free_cash_rub < 0) s--;
+          let e = bi;
+          let minFree = l[s].free_cash_rub;
+          while (e + 1 < l.length && l[e + 1].free_cash_rub != null && l[e + 1].free_cash_rub < 0) {
+            e++;
+            minFree = Math.min(minFree, l[e].free_cash_rub);
+          }
+          return { bar: bi, start: l[s].date, bars: e - s + 1, min: minFree, ongoing: e === l.length - 1 };
+        }"""
+    )
+    dates = page.evaluate("payload.ledger.map(r => r.date)")
+    date_index = {d: i for i, d in enumerate(dates)}
+    episodes_seen = page.evaluate(
+        """() => {
+          let n = 0;
+          let inRun = false;
+          for (const r of payload.ledger) {
+            const neg = r.free_cash_rub != null && r.free_cash_rub < 0;
+            if (neg && !inRun) { n++; inRun = true; } else if (!neg) inRun = false;
+          }
+          return n;
+        }"""
+    )
+    assert episodes_seen == checks["underwater_episodes"]
+    box = page.locator("#chart-h-free canvas").first.bounding_box()
+    count = len(dates)
+    tip = page.locator("#tip")
+
+    def hover_bar(target):
+        """Hover one bar of the free pane, self-correcting from the tooltip date.
+
+        LWC maps the fitted logical range [0, count + rightOffset - 1] over the
+        plot area; the right price scale width is estimated, so the first guess
+        may land on a neighbouring bar and the tooltip's date steers back.
+        """
+        index = target
+        for _ in range(6):
+            plot = box["width"] - 62
+            page.mouse.move(
+                box["x"] + plot * (index + 0.5) / (count + 3), box["y"] + box["height"] / 2
+            )
+            expect(tip).to_be_visible()
+            observed = page.evaluate(
+                "() => (document.querySelector('#tip')?.textContent || '').slice(0, 10)"
+            )
+            seen = date_index.get(observed)
+            if seen is None or seen == target:
+                return
+            index += target - seen
+        raise AssertionError(f"crosshair never reached {dates[target]} on the free pane")
+
+    hover_bar(episode["bar"])
+    expect(tip).to_contain_text("свободный капитал")
+    expect(tip).to_contain_text("дефицит средств")
+    expect(tip).to_contain_text(f"эпизод с {episode['start']} по")
+    if episode["ongoing"]:
+        expect(tip).to_contain_text("по конец окна")
+    expect(tip).to_contain_text(f"{episode['bars']} сесс.")
+    expect(tip).to_contain_text("минимум эпизода")
+    expect(tip).to_contain_text(page.evaluate("x=>fmt(x,2)", episode["min"]))
+    hover_bar(2)
+    expect(tip).to_contain_text("свободный капитал")
+    assert "дефицит средств" not in (tip.text_content() or "")
 
 
 def scenario(browser):

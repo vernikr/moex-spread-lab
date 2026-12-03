@@ -2,7 +2,7 @@
 name = "msl-web"
 version = "0.9.0"
 description = "Loopback execution-proof workbench, streaming API, and same-origin UI"
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.12"
 dependencies = ["msl-core", "msl-proof"]
 
 [project.entry-points."moex_spread_lab.cli"]

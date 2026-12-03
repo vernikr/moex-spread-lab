@@ -119,11 +119,25 @@ def test_cyclic_structure_raises_recursion_error_not_segfault() -> None:
 
 
 def test_deeply_nested_structure_raises_recursion_error_not_segfault() -> None:
-    native_payload: Any = 0.0
-    for _ in range(10000):
-        native_payload = [native_payload]
-    with pytest.raises(RecursionError):
-        _clean_native(native_payload)
+    # The native kernel guards with Py_EnterRecursiveCall. CPython <= 3.13
+    # charged that against the Python recursion limit, so any depth above the
+    # limit raised immediately. CPython >= 3.14 checks the C stack instead and
+    # raises much later (verified to raise, never crash, by 120k on 3.14.10).
+    # Probe upward so the safety contract "RecursionError, never a segfault"
+    # holds across the whole supported interpreter range.
+    depth = 10_000
+    for _attempt in range(6):  # 10k .. 320k
+        native_payload: Any = 0.0
+        for _ in range(depth):
+            native_payload = [native_payload]
+        try:
+            _clean_native(native_payload)
+        except RecursionError:
+            break
+        depth *= 2
+    else:
+        pytest.fail(f"native clean_obj never raised RecursionError below {depth // 2}")
+
     fallback_payload: Any = 0.0
     for _ in range(10000):
         fallback_payload = [fallback_payload]

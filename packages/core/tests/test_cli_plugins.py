@@ -60,7 +60,9 @@ def test_duplicate_plugin_command_is_rejected():
 
     with (
         _plugins(register, register),
-        pytest.raises(argparse.ArgumentError, match="conflicting subparser"),
+        # CPython 3.14 changed add_parser()'s duplicate rejection from
+        # argparse.ArgumentError to ValueError; both carry the same message.
+        pytest.raises((argparse.ArgumentError, ValueError), match="conflicting subparser"),
     ):
         cli.build_parser()
 

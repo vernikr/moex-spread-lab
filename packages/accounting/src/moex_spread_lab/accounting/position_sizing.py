@@ -60,16 +60,31 @@ class _Replay:
         self.position = None
         return sum(trade["exit"]["costs"].values())
 
+    def _fill_wealth(self, base: float) -> float:
+        """Money available at this bar's fill, per the fill-family convention.
+
+        For next_open fills the day's LQDT mark is not yet published at the
+        fill, so the account is valued at the last settled mark. For
+        close-family fills the day's LQDT mark is known by the fill: the
+        settled free cash accrues the day's LQDT growth before sizing — the
+        same accrual append_row() books after the bar's fills for next_open.
+        Posted margin stays nominal: it is not invested in LQDT (A-11), and a
+        negative free balance never accrues growth.
+        """
+        if self.terms.open_fill or self.index <= 0 or self.free <= 0:
+            return base
+        return base + self.free * (self.prices[self.index] / self.prices[self.index - 1] - 1.0)
+
     def exit(self) -> tuple[float, float, float, dict[str, Any] | None]:
         trade = self.position
         if trade is None:
-            return 0.0, 0.0, self.wealth, None
+            return 0.0, 0.0, self._fill_wealth(self.wealth), None
         exiting = self.row["date"] == trade["exit"]["date"]
         if exiting and not self.exit_eligible and not trade.get("open_at_end"):
             raise W0Error("exit bar is not exit-eligible")
         should_exit = exiting and (self.exit_eligible or bool(trade.get("open_at_end")))
         if not should_exit and not (self.eligible and not exiting):
-            return 0.0, 0.0, self.wealth, trade
+            return 0.0, 0.0, self._fill_wealth(self.wealth), trade
         at_open = should_exit and self.terms.open_fill and not trade.get("open_at_end")
         point = (
             self.terms.fill_point(self.index, at_open=at_open)
@@ -80,10 +95,10 @@ class _Replay:
             trade, trade["exit"]["spread_fill"] if should_exit else self.row["spread"], point
         )
         if not should_exit:
-            return daily, 0.0, self.wealth, trade
+            return daily, 0.0, self._fill_wealth(self.wealth), trade
         cost = self.close(trade, at_open=at_open)
         owner = trade if self.row.get("funding_contracts", 0) else None
-        return daily, cost, self.wealth + daily - cost, owner
+        return daily, cost, self._fill_wealth(self.wealth) + daily - cost, owner
 
     def skip(
         self, candidate: dict[str, Any], fill_wealth: float, budget: float, margin: float
@@ -117,10 +132,11 @@ class _Replay:
         margin, costs = self.terms.at_fill(
             candidate["entry"], self.index, at_open=self.terms.open_fill
         )
-        # Money-availability convention: sizing values the account at the last
-        # settled LQDT mark — append_row() applies the day's LQDT growth only
-        # after this bar's fills (the C99 replay keeps the same order). Closing
-        # the gap for next_close fills needs a per-fill availability model.
+        # Money-availability convention: `fill_wealth` comes from exit() valued
+        # per the fill family (_fill_wealth) — next_open at the last settled
+        # LQDT mark, close-family fills with the day's LQDT growth accrued on
+        # the settled free cash. append_row() books the day's growth into the
+        # account after the bar's fills (the C99 replay keeps the same order).
         budget = min(self.initial, fill_wealth) if fill_wealth > SHORTFALL_TOLERANCE else 0.0
         qty = maximum_quantity(budget, margin, costs)
         if not qty:
@@ -170,8 +186,10 @@ class _Replay:
             owner["_funding"] += funding
         daily, cost = round(daily + funding, 2), round(cost, 2)
         self.cumulative = round(self.cumulative + daily - cost, 2)
-        # The day's LQDT growth lands here, after the bar's fills, by the
-        # money-availability convention documented at the entry budget above.
+        # The day's LQDT growth lands here, after the bar's fills. For
+        # next_open fills this is the first time the day's mark affects the
+        # account; close-family fills already accrued it in the fill valuation
+        # (_fill_wealth) — the accrual itself is booked exactly once, here.
         growth = self.prices[idx] / self.prices[idx - 1] if idx else 1.0
         prev_deficit = -self.free if self.free < -SHORTFALL_TOLERANCE else 0.0
         if self.topup_hurdle or prev_deficit:

@@ -583,6 +583,7 @@ class SameBarRoundTripTests(unittest.TestCase):
                 30000.0,
                 False,
                 True,
+                False,
             )
 
 
@@ -662,6 +663,7 @@ class BoundedQuantitySearchTests(unittest.TestCase):
             1e300,
             False,
             True,
+            False,
         )
         self.assertEqual(trades[0][1], SIZING_QUANTITY_CEILING)
         self.assertEqual(trades[0][1], maximum_quantity(1e300, 2500.0, {}))

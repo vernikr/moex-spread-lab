@@ -405,6 +405,10 @@ def size_proof_fast_c(
         float(initial),
         carry_settlement(proof),
         has_funding,
+        # Close-family fills know the day's LQDT mark by the fill, so the
+        # settled free cash accrues the day's growth before sizing (per-fill
+        # money availability, mirroring _Replay._fill_wealth).
+        not terms.open_fill,
         use_scalar,
         start_idx,
         end_idx,

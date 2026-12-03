@@ -1,0 +1,48 @@
+name: OSV-Scanner
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/osv-scanner.yml
+      - osv-scanner.toml
+      - uv.lock
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan-pr:
+    name: Check for new dependency vulnerabilities
+    if: github.event_name == 'pull_request'
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+    with:
+      scan-args: |-
+        --lockfile=uv.lock
+      fail-on-vuln: true
+      # Avoid SARIF writes on PRs; annotations and artifacts remain available to fork runs.
+      upload-sarif: false
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+
+  scan-full:
+    name: Report current uv.lock vulnerabilities
+    if: github.event_name != 'pull_request'
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+    with:
+      scan-args: |-
+        --lockfile=uv.lock
+      # The existing HIGH PyArrow baseline is tracked by #491; promote this gate after it is cleared.
+      fail-on-vuln: false
+      upload-sarif: true
+    permissions:
+      actions: read
+      contents: read
+      security-events: write

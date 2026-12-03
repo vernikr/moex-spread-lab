@@ -1,0 +1,9 @@
+# No vulnerabilities are suppressed.
+#
+# Policy:
+# - Critical/High findings need immediate review and remediation before merge.
+# - Medium/Low findings remain visible and are handled in the normal dependency review;
+#   newly introduced findings still fail the PR comparison by default.
+# - Any temporary exception must name one exact advisory ID, include an evidence-based
+#   reason, and set effectiveUntil no more than 90 days ahead. Re-review or remove it
+#   by that date. Never ignore a whole package, ecosystem, or wildcard group.

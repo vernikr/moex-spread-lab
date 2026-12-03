@@ -12,6 +12,8 @@
 #define FASTCORE_FREE(ptr) PyMem_Free(ptr)
 #endif
 #define SHORTFALL_TOLERANCE 1e-7
+// Mirrors SIZING_QUANTITY_CEILING in core/constants.py; the C kernel cannot import the registry.
+#define SIZING_QUANTITY_CEILING 1000000
 static PyObject *k_date = NULL; static PyObject *k_cumulative_net_rub = NULL;
 static PyObject *k_account_value_rub = NULL; static PyObject *k_cash_shortfall = NULL, *k_funding_rub = NULL;
 static PyObject *k_funding_contracts = NULL; static PyObject *k_posted_margin_rub = NULL, *k_free_cash_rub = NULL;
@@ -524,16 +526,18 @@ static int calc_max_quantity(
     if (!quantity_inputs_ok(margin, uc)) {
         PyErr_SetString(PyExc_ValueError, "margin must be finite and > 0, costs finite and >= 0"); return -1;
     }
-    double uc_sum = uc[0] + uc[1] + uc[2];
-    Py_ssize_t q = raw_quantity(budget, margin, uc_sum);
-    while (q > 0) { double req; if (quantity_requirement(q, uc, margin, &req) < 0) return -1;
-        if (req <= budget + 1e-9) break; q--;
+    double ratio = budget / margin;
+    Py_ssize_t cap = SIZING_QUANTITY_CEILING;
+    if (ratio < (double)SIZING_QUANTITY_CEILING) {
+        double bounded = floor(ratio) + 2.0;
+        cap = bounded >= (double)SIZING_QUANTITY_CEILING ? SIZING_QUANTITY_CEILING : (Py_ssize_t)bounded;
     }
-    Py_ssize_t cap = (Py_ssize_t)(budget / margin) + 2; while (q < cap) { Py_ssize_t q1 = q + 1; double req;
-        if (quantity_requirement(q1, uc, margin, &req) < 0) return -1;
-        if (req > budget + 1e-9) break; q = q1;
+    Py_ssize_t low = 0; /* requirement is non-decreasing, so bisect the exact boundary */
+    while (low < cap) { Py_ssize_t mid = low + (cap - low + 1) / 2; double req;
+        if (quantity_requirement(mid, uc, margin, &req) < 0) return -1;
+        if (req <= budget + 1e-9) low = mid; else cap = mid - 1;
     }
-    *out_q = q; return 0;
+    *out_q = low; return 0;
 }
 static int parse_double_item(PyObject *obj, double *out) {
     double v = PyFloat_CheckExact(obj) ? PyFloat_AS_DOUBLE(obj) : PyFloat_AsDouble(obj);

@@ -8,6 +8,7 @@ from typing import Any, cast
 
 from moex_spread_lab.core.constants import (
     ALLOCATION_EPSILON,
+    SIZING_QUANTITY_CEILING,
 )
 from moex_spread_lab.core.margin import contracts_margin, pair_margin
 from moex_spread_lab.core.w0 import W0Error
@@ -63,14 +64,22 @@ def maximum_quantity(
     def requirement(qty: int) -> float:
         return margin * qty + 2 * sum(round(v * qty, 2) for v in unit_costs.values())
 
-    qty = max(0, math.floor(budget / (margin + 2 * sum(unit_costs.values()))))
-    # Component rounding can move the exact boundary by a kopeck.
-    while qty and requirement(qty) > budget + ALLOCATION_EPSILON:
-        qty -= 1
-    cap = int(budget / margin) + 2
-    while qty < cap and requirement(qty + 1) <= budget + ALLOCATION_EPSILON:
-        qty += 1
-    return qty
+    # Requirement is non-decreasing in quantity, so the exact boundary is found by bisection
+    # inside a bound that an extreme budget-to-margin ratio cannot blow up.
+    ratio = budget / margin
+    cap = (
+        SIZING_QUANTITY_CEILING
+        if not math.isfinite(ratio)
+        else min(math.floor(ratio) + 2, SIZING_QUANTITY_CEILING)
+    )
+    low = 0
+    while low < cap:
+        mid = low + (cap - low + 1) // 2
+        if requirement(mid) <= budget + ALLOCATION_EPSILON:
+            low = mid
+        else:
+            cap = mid - 1
+    return low
 
 
 def unique_entry_intents(trades: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:

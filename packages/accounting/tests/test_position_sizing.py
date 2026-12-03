@@ -2,6 +2,7 @@
 
 import math
 import tempfile
+import time
 import unittest
 from copy import deepcopy
 from datetime import date, timedelta
@@ -602,3 +603,65 @@ class SizingSettingsTests(unittest.TestCase):
                 with self.subTest(value=value), self.assertRaises(W0Error):
                     save_settings(root, {"slippage_ticks": value})
             self.assertEqual(read_settings(root)["slippage_ticks"], 2.5)
+
+
+class BoundedQuantitySearchTests(unittest.TestCase):
+    def test_solver_returns_the_exact_boundary(self):
+        from moex_spread_lab.core.constants import ALLOCATION_EPSILON
+
+        def requirement(qty, margin, costs):
+            return margin * qty + 2 * sum(round(v * qty, 2) for v in costs.values())
+
+        for budget in (0.5, 1.0, 2500.0, 30000.0, 123456.78):
+            for margin in (2500.0, 100.0, 1.0):
+                for costs in (
+                    {},
+                    {"broker": 1.0},
+                    {"exchange_clearing": 0.3, "broker": 1.7, "slippage": 0.11},
+                ):
+                    with self.subTest(budget=budget, margin=margin, costs=costs):
+                        qty = maximum_quantity(budget, margin, costs)
+                        self.assertLessEqual(
+                            requirement(qty, margin, costs), budget + ALLOCATION_EPSILON
+                        )
+                        self.assertGreater(
+                            requirement(qty + 1, margin, costs), budget + ALLOCATION_EPSILON
+                        )
+
+    def test_extreme_budget_to_margin_ratio_is_bounded(self):
+        from moex_spread_lab.core.constants import SIZING_QUANTITY_CEILING
+
+        started = time.monotonic()
+        self.assertEqual(maximum_quantity(1e300, 2500.0, {"broker": 1.0}), SIZING_QUANTITY_CEILING)
+        self.assertEqual(maximum_quantity(1e300, 1e-9, {}), SIZING_QUANTITY_CEILING)
+        self.assertLess(time.monotonic() - started, 2.0)
+
+    def test_kernel_and_python_stop_at_the_same_ceiling(self):
+        from array import array
+
+        from moex_spread_lab.core import _fastcore_loader as loader
+        from moex_spread_lab.core.constants import SIZING_QUANTITY_CEILING
+
+        fastcore = loader.load_fastcore()
+        if fastcore is None:
+            self.skipTest("_fastcore extension must load for the direct-kernel check")
+        dates = [f"2026-01-0{i + 1}" for i in range(6)]
+        rows = [{"funding_rub": None, "funding_contracts": 0} for _ in range(6)]
+        specs = [(0, 1, 3, 1, False, 10.0, 12.0, 2500.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0)]
+        _, trades = fastcore.size_proof_metrics(
+            dates,
+            array("d", [100.0] * 6),
+            array("d", [0.0] * 6),
+            array("d", [1.0] * 6),
+            array("d", [1000.0] * 6),
+            array("B", [1] * 6),
+            array("B", [1] * 6),
+            array("B", [1, 1, 1, 1, 1, 1]),
+            rows,
+            specs,
+            1e300,
+            False,
+            True,
+        )
+        self.assertEqual(trades[0][1], SIZING_QUANTITY_CEILING)
+        self.assertEqual(trades[0][1], maximum_quantity(1e300, 2500.0, {}))

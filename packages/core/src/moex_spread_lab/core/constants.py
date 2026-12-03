@@ -80,6 +80,7 @@ DATE_ISO_LEN = (
     10  # why: length of an ISO YYYY-MM-DD date string; used to slice timestamps down to the day.
 )
 ALLOCATION_EPSILON = 1e-9  # why: slack in the integer contract-size solver so a value just within budget is not rejected by float error.
+SIZING_QUANTITY_CEILING = 1_000_000  # why: hard ceiling for the contract-size solver search; a size above this can never be executable, and the bound keeps an extreme budget-to-margin ratio from running an unbounded search or overflowing a platform integer.
 
 # ---------------------------------------------------------------------------
 # Strategies — calendar / pair intent boundaries

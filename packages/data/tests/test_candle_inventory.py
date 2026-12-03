@@ -9,7 +9,12 @@ import pytest
 from candle_evidence_fixtures import with_inventory
 from moex_spread_lab.core.w0 import canonical_bytes, sha256_bytes
 from moex_spread_lab.data.iss.candle_coverage import inventory_rows, verified_inventory
-from moex_spread_lab.data.lake.iss_refresh import _covers, _merge
+from moex_spread_lab.data.lake.iss_refresh import (
+    IssRefreshFetcher,
+    _covers,
+    _merge,
+    _merged_span,
+)
 from moex_spread_lab.data.lake.refresh_staging import RefreshStaging
 
 
@@ -146,3 +151,64 @@ def test_shared_receipts_are_replayed_once_but_each_window_is_checked(tmp_path, 
     assert len(calls) == 2
     assert reports[0]["obtained"]
     assert reports[1] == {"obtained": False, "reason_code": "candle_retrieval_unverified"}
+
+
+def _span_payload(secid, first, last, stamps):
+    return json.loads(
+        with_inventory(
+            json.dumps(
+                {
+                    "schema_version": "iss-candles.v1",
+                    "secid": secid,
+                    "interval": 60,
+                    "timeframe": "1h",
+                    "from": first,
+                    "till": last,
+                    "rows": [{"begin": stamp, "end": stamp, "close": 1} for stamp in stamps],
+                }
+            ).encode()
+        )
+    )
+
+
+def test_merged_span_covers_every_retained_row():
+    existing = _span_payload("CRU3", "2022-11-01", "2022-12-06", ("2022-12-05 20:00:00",))
+    assert _merged_span(existing, "2022-11-29", "2022-12-13") == ("2022-11-01", "2022-12-13")
+    assert _merged_span(existing, "2022-11-01", "2022-12-06") == ("2022-11-01", "2022-12-06")
+    assert _merged_span(None, "2022-11-29", "2022-12-13") == ("2022-11-29", "2022-12-13")
+
+
+def test_tail_refresh_refetches_the_whole_span_so_receipts_stay_verifiable(tmp_path):
+    existing = _span_payload(
+        "CRU3", "2022-11-01", "2022-12-06", ("2022-11-16 14:00:00", "2022-12-05 20:00:00")
+    )
+    path = tmp_path / "data/w1/candles/CRU3_1h.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps(existing), encoding="utf-8")
+    requested = []
+
+    def request(secid, tf, start, end):
+        requested.append((start, end))
+        stamps = [
+            stamp
+            for stamp in ("2022-11-16 14:00:00", "2022-12-05 20:00:00", "2022-12-12 20:00:00")
+            if start <= stamp[:10] <= end
+        ]
+        return _span_payload("CRU3", start, end, stamps) | {
+            "retrieval": {},
+            "source_availability": {},
+        }
+
+    fetcher = IssRefreshFetcher.__new__(IssRefreshFetcher)
+    fetcher.root = tmp_path.resolve()
+    fetcher.availability = {}
+    fetcher.check_cancelled = lambda: None
+    fetcher._request = request
+
+    _, raw = fetcher._fetch_leg("CRU3", "1h", "2022-11-29", "2022-12-13")
+    merged = json.loads(raw)
+    assert requested == [("2022-11-01", "2022-12-13")]
+    assert merged["from"] == "2022-11-01"
+    assert merged["till"] == "2022-12-13"
+    assert _covers(merged, "2022-11-01", "2022-12-13")
+    assert verified_inventory(merged, "2022-11-01", "2022-12-13")

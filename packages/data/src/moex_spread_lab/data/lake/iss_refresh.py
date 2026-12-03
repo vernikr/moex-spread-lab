@@ -79,6 +79,18 @@ def _covers(payload: dict[str, Any] | None, start: str, end: str) -> bool:
     )
 
 
+def _merged_span(payload: dict[str, Any] | None, start: str, end: str) -> tuple[str, str]:
+    """Receipts prove one exhausted source query, so a wider retained file is refetched whole."""
+    if not payload:
+        return start, end
+    prior_from = str(payload.get("from") or "")
+    prior_till = str(payload.get("till") or "")
+    return (
+        min(filter(None, (start, prior_from)), default=start),
+        max(filter(None, (end, prior_till)), default=end),
+    )
+
+
 def _merge(
     existing: dict[str, Any] | None, fetched: dict[str, Any], start: str, end: str
 ) -> dict[str, Any]:
@@ -87,11 +99,7 @@ def _merge(
         if existing
         else {}
     )
-    for row in fetched["rows"]:
-        previous = old_rows.get(row["begin"])
-        prices = ("open", "high", "low", "close", "volume", "value", "end")
-        if previous is None or any(row.get(k) != previous.get(k) for k in prices):
-            old_rows[row["begin"]] = row
+    old_rows.update({row["begin"]: row for row in fetched["rows"]})
     rows = [old_rows[k] for k in sorted(old_rows)]
     base = existing or fetched
     return {
@@ -197,10 +205,11 @@ class IssRefreshFetcher:
             return rel, original
         if not start or not end or start > end:
             return "invalid_window"
-        fetched = self._request(secid, tf, start, end)
+        span_from, span_till = _merged_span(payload, start, end)
+        fetched = self._request(secid, tf, span_from, span_till)
         if isinstance(fetched, str):
             return fetched
-        merged = _merge(payload, fetched, start, end)
+        merged = _merge(payload, fetched, span_from, span_till)
         return rel, (
             json.dumps(merged, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
         ).encode()

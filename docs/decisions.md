@@ -1,6 +1,6 @@
 # Decision register
 
-Updated 2026-11-27. User answers override proposed interpretations; project assumptions and delegated defaults remain distinct from verified external facts.
+Updated 2026-12-01. User answers override proposed interpretations; project assumptions and delegated defaults remain distinct from verified external facts.
 
 | ID | Confirmed user decision | Boundary / unresolved part |
 |---|---|---|
@@ -124,3 +124,11 @@ Hourly window construction resolves prior-day FX, RUONIA, benchmark date and day
 ## H1 catalog metadata without retained full rows (#400)
 
 Calendar catalogs use a metadata-only hourly preparation result, separate from the full-window cache used for proof and simulation. Both paths evaluate the same canonical per-bar values and validations, including causal liquidity, FX/benchmark coverage and margin arithmetic. The catalog path discards those transient values instead of allocating and retaining the 39-field row dictionaries; it retains only accepted timestamps to derive identical bounds, observation/session counts and source-selection metadata. Metadata results omit `rows` entirely and cannot satisfy a full-window request. Full rows are prepared when a window is requested. Existing generation/source signatures invalidate both cache forms; persisted catalog/proof envelopes and numerical identities are unchanged.
+
+## Reversible free-cash gating and deficit-path annualization (#414)
+
+Sizing `max-affordable.v4` and evaluation `annual-excess.v2` keep every affordability and evidence rule while changing two research-account behaviours. The negative-free-cash entry pause is reversible: entries resume when free cash recovers above zero, and held positions ride through deficits to their exits instead of being force-closed. Shortfall windows are annualized with a stepwise exact-cover TWR that repays cash deficits from future wealth up to the active margin floor — never beyond it — and subtracts the matched virtual top-up hurdle, replacing the retired null rate with a finite descriptive `п.п./г` figure. The default-collapsed Free Capital pane and one shared `account_checks` wording surface the same underwater diagnostics in the window table, period result and chart tooltip.
+
+- **Measuring device, not money:** the virtual top-up hurdle exists only inside the research replay to measure how much virtual coverage a deficit path needed. It never injects funds, never authorizes a transfer (A-02) and never relaxes the A-04 loss basis, the pilot's fixed 5k/10k/15k boundaries, emergency-money rules or broker authority. Entry sizing still passes with zero emergency funding, using only the original envelope.
+- **Preserved:** per-fill execution and cost rules, funding evidence, the initial-capital ceiling and finite-funds checks, shortfall invalidation of scoring admissibility (a finite TWR rate is a descriptive annualization of a deficit path, not a profitability claim), ledger reconciliation, and the run/evaluation identity changes recorded by the `max-affordable.v4` / `annual-excess.v2` policy versions.
+- **Not implied:** no executable-return claim, no market-liquidity guarantee, no automatic or delegated funding pathway, and no change to the contemporaneous capital/negative-limit model still tracked separately.

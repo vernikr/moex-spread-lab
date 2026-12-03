@@ -627,6 +627,9 @@ static int try_open_candidate(
     SizingBarStep *st, TradeSpec *cand, Py_ssize_t cand_idx,
     const SizingRules *rules, PyObject *accepted_out
 ) { if (st->pos_trade != NULL) return 1; /* overlap */
+    /* Money-availability convention: budget is valued at the last settled LQDT
+     * mark — the day's LQDT growth lands after this bar's fills, mirroring the
+     * Python replay's enter()/append_row() order. */
     double budget = (st->fill_wealth > SHORTFALL_TOLERANCE) ? fmin(st->fill_wealth, rules->initial) : 0.0;
     Py_ssize_t q = 0; if (calc_max_quantity(budget, cand->entry_margin, cand->ec, &q) < 0) {
         return -1;

@@ -20,6 +20,7 @@ from .sizing_fast import (
     maximum_quantity,
     positive,
     size_proof_fast_c,
+    unique_entry_intents,
 )
 
 AUTO_SIZING = "max_affordable"
@@ -116,6 +117,10 @@ class _Replay:
         margin, costs = self.terms.at_fill(
             candidate["entry"], self.index, at_open=self.terms.open_fill
         )
+        # Money-availability convention: sizing values the account at the last
+        # settled LQDT mark — append_row() applies the day's LQDT growth only
+        # after this bar's fills (the C99 replay keeps the same order). Closing
+        # the gap for next_close fills needs a per-fill availability model.
         budget = min(self.initial, fill_wealth) if fill_wealth > SHORTFALL_TOLERANCE else 0.0
         qty = maximum_quantity(budget, margin, costs)
         if not qty:
@@ -165,6 +170,8 @@ class _Replay:
             owner["_funding"] += funding
         daily, cost = round(daily + funding, 2), round(cost, 2)
         self.cumulative = round(self.cumulative + daily - cost, 2)
+        # The day's LQDT growth lands here, after the bar's fills, by the
+        # money-availability convention documented at the entry budget above.
         growth = self.prices[idx] / self.prices[idx - 1] if idx else 1.0
         prev_deficit = -self.free if self.free < -SHORTFALL_TOLERANCE else 0.0
         if self.topup_hurdle or prev_deficit:
@@ -223,7 +230,7 @@ class _Replay:
     def run(self, proof: dict[str, Any], marks: dict[str, float]) -> None:
         self.carry = carry_settlement(proof)
         self.prices = [positive(marks[r["date"]], "отметка LQDT") for r in self.terms.rows]
-        intents = {t["entry"]["date"]: t for t in proof["trades"]}
+        intents = unique_entry_intents(proof["trades"])
         for index, row in enumerate(self.terms.rows):
             self.index, self.row = index, row
             self.eligible = bool(row.get("volume_eligible", True))

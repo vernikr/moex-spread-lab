@@ -14,6 +14,7 @@ from moex_spread_lab.accounting.position_sizing import SIZING_POLICY, size_proof
 from moex_spread_lab.accounting.sizing_fast import Terms, size_proof_fast_c
 from moex_spread_lab.core import _fastcore_loader as loader
 from moex_spread_lab.core.settings import ResearchSettings
+from moex_spread_lab.core.w0 import W0Error
 
 
 def _make_unit(
@@ -256,3 +257,39 @@ def test_lqdt_overlay_exposes_per_step_free_values() -> None:
     overlay = lqdt_overlay_values(100.0, [0.0, -150.0, -90.0], [0.0, 40.0, 0.0], [1.0, 1.1, 1.21])
     assert overlay.free_values == pytest.approx((100.0, -80.0, 20.0))
     assert list(overlay.values) == pytest.approx([100.0, -40.0, 20.0])
+
+
+def test_duplicate_entry_dates_fail_closed_in_every_engine() -> None:
+    """Two signals on one date cannot share a finite account: no silent overwrite."""
+    unit, marks, contracts = _make_unit(
+        (100.0, 101.0, 102.0, 103.0, 104.0, 105.0, 106.0),
+        ((0, 2), (0, 3)),
+    )
+    settings = ResearchSettings()
+    message = "Два входа сигнала на одну дату"
+    with pytest.raises(W0Error, match=message):
+        size_proof(deepcopy(unit), marks, settings, contracts, metrics_only=False)
+    with pytest.raises(W0Error, match=message):
+        size_proof(deepcopy(unit), marks, settings, contracts, metrics_only=True)
+    with (
+        patch("moex_spread_lab.accounting.position_sizing.load_fastcore", return_value=None),
+        pytest.raises(W0Error, match=message),
+    ):
+        size_proof(deepcopy(unit), marks, settings, contracts, metrics_only=True)
+
+
+def test_summary_excess_over_lqdt_rub_is_the_trade_sum_estimate() -> None:
+    """The summary card subtracts LQDT on entry margins from the trade-net sum.
+
+    It stays a sum of per-trade estimates even though the period evaluation
+    computes its excess from the whole account curve; both cards are rendered
+    with distinct labels in the web ledger.
+    """
+    unit, marks, contracts = _make_unit((100.0, 101.0, 102.0, 103.0, 104.0), ((0, 3),))
+    full = _assert_three_way_parity(unit, marks, contracts)
+    summary = full["summary"]
+    assert "excess_over_lqdt_rub" in summary
+    assert "lqdt_on_margin_rub" in summary
+    assert summary["excess_over_lqdt_rub"] == round(
+        summary["net_rub"] - summary["lqdt_on_margin_rub"], 2
+    )

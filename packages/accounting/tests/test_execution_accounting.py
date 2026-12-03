@@ -10,6 +10,7 @@ from moex_spread_lab.accounting.account_risk import (
     ebs_undercovered_margin_charge,
 )
 from moex_spread_lab.accounting.costs import (
+    TAKER_RATE_PERCENT,
     cost_totals,
     lqdt_overlay_values,
     side_cost,
@@ -197,10 +198,24 @@ def test_side_cost_rejects_invalid_legs_and_quantities(
         ("IMOEXF", "index"),
         ("CNYRUBF", "currency"),
         ("BRX6", None),
+        # Malformed codes carrying two expiry-like suffixes must fail closed:
+        # a second strip would misclassify MXH7Z6 as index and GDH7Z6 as commodity.
+        ("MXH7Z6", None),
+        ("GDH7Z6", None),
+        ("MMH7Z6", None),
+        ("SiH7Z6", None),
+        ("S2H7Z6", None),
     ],
 )
 def test_tariff_group_covers_current_and_next_quarter_series(secid: str, group: str | None) -> None:
     assert tariff_group(secid) == group
+
+
+def test_tariff_profile_returns_an_independent_rate_table() -> None:
+    first, second = tariff_profile(), tariff_profile()
+    first["taker_rate_percent"]["index"] = 0.0
+    assert second["taker_rate_percent"]["index"] == TAKER_RATE_PERCENT["index"]
+    assert tariff_profile()["taker_rate_percent"]["index"] == TAKER_RATE_PERCENT["index"]
 
 
 def test_side_cost_prices_a_next_quarter_series_without_a_code_change() -> None:

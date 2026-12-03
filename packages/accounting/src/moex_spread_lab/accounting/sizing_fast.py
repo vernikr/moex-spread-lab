@@ -73,6 +73,25 @@ def maximum_quantity(
     return qty
 
 
+def unique_entry_intents(trades: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Map entry_date -> signal intent; duplicate entry dates fail closed.
+
+    One account window replays one position at a time, so two intents sharing
+    an entry date cannot both be executed: silently keeping the last one would
+    change the replay without any error in either engine.
+    """
+    intents: dict[str, dict[str, Any]] = {}
+    for trade in trades:
+        day = trade["entry"]["date"]
+        if day in intents:
+            raise W0Error(
+                f"Два входа сигнала на одну дату ({day}): "
+                "перекрывающиеся сигналы не поддерживаются одним счётом окна."
+            )
+        intents[day] = trade
+    return intents
+
+
 def hydrate_trade(
     trade: dict[str, Any],
     marks: dict[str, float],
@@ -280,7 +299,7 @@ def _build_single_trade_spec(
 def _pack_trade_specs(
     trades: list[dict[str, Any]], date_to_idx: dict[str, int], terms: Terms
 ) -> tuple[list[dict[str, Any]], list[tuple[Any, ...]]] | None:
-    intents = {t["entry"]["date"]: t for t in trades}
+    intents = unique_entry_intents(trades)
     intent_list: list[dict[str, Any]] = []
     trade_specs: list[tuple[Any, ...]] = []
     for entry_day, trade in intents.items():

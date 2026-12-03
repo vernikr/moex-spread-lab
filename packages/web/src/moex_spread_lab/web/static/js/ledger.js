@@ -304,7 +304,7 @@ export function renderPeriodResult() {
   elRoot.hidden = false;
   const head = el('div', 'result-head');
   head.append(el('strong', '', check ? 'Результат на проверке' : 'Результат на обучении'));
-  for (const [label, value] of [['Нетто', r.net_rub], ['Сверх LQDT', r.excess_rub]]) {
+  for (const [label, value] of [['Нетто', r.net_rub], ['Сверх LQDT (счёт)', r.excess_rub]]) {
     const item = el('span', '', label + ' ');
     item.append(el('b', cls(value), rub(value, 2)));
     head.append(item);
@@ -348,7 +348,12 @@ export function renderSummary() {
     tile('Издержки', `−${fmt(s.costs_rub, 2)} ₽`, '', `бирж ${fmt(s.cost_totals.exchange_clearing, 2)} · брок ${fmt(s.cost_totals.broker, 2)} · проск ${fmt(s.cost_totals.slippage, 2)}`),
     tile('Нетто P&L', rub(s.net_rub), cls(s.net_rub)),
     tile('LQDT на маржу', `−${fmt(s.lqdt_on_margin_rub)} ₽`),
-    tile('Сверх LQDT', rub(s.excess_over_lqdt_rub), cls(s.excess_over_lqdt_rub)),
+    tile(
+      'Сверх LQDT (сумма сделок)',
+      rub(s.excess_over_lqdt_rub),
+      cls(s.excess_over_lqdt_rub),
+      'нетто сделок − LQDT на маржу входа; период «Сверх LQDT (счёт)» считает ту же разницу по кривой всего счёта',
+    ),
   );
   if (s.displayed_trade_net_rounding_delta_rub != null) {
     t.append(tile('Округление сделок', rub(s.displayed_trade_net_rounding_delta_rub, 2), '', 'сумма показанных сделок − нетто без промежуточного округления'));

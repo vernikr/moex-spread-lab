@@ -75,9 +75,11 @@ _EXPIRY_CODE = re.compile(r"[FGHJKMNQUVXZ]\d{1,2}$")
 
 def tariff_group(secid: str) -> str | None:
     """Tariff group of a futures secid (`SiH7`) or perpetual (`SBERF`); None fails closed."""
-    base = secid
-    while (expiry := _EXPIRY_CODE.search(base)) is not None:
-        base = base[: expiry.start()]
+    expiry = _EXPIRY_CODE.search(secid)
+    # A dated contract carries exactly one expiry suffix. A code that still ends
+    # in expiry characters after one strip (MXH7Z6) is malformed data, not a new
+    # base code: it must fail closed, never classify through a second strip.
+    base = secid[: expiry.start()] if expiry is not None else secid
     return CONTRACT_GROUP.get(base)
 
 
@@ -105,6 +107,8 @@ def tariff_profile(
         date.fromisoformat(broker_fee_effective_to)
     except ValueError as exc:
         raise W0Error("broker fee window must be an ISO date") from exc
+    # Copy the rate table: a profile handed to a caller must not alias the
+    # module constant, or one mutated profile would retariff every later one.
     return {
         "schema_version": COST_SCHEMA,
         "scenario": "moex_taker_tariff_zero_broker",
@@ -113,7 +117,7 @@ def tariff_profile(
         "broker_fee": float(broker_fee),
         "broker_fee_unit": "rub_per_contract_per_side",
         "broker_fee_effective_to": broker_fee_effective_to,
-        "taker_rate_percent": TAKER_RATE_PERCENT,
+        "taker_rate_percent": dict(TAKER_RATE_PERCENT),
         "source": TARIFF_SOURCE,
     }
 

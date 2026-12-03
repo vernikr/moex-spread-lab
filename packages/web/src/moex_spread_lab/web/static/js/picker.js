@@ -52,7 +52,12 @@ function addLeaf(b, target, meta, enabled = true) {
 }
 
 function setChecks(entries, on) {
-  for (const l of entries) {
+  // why: integral checkboxes pass whole branch/family child lists; leaves without
+  // local history render no checkbox anywhere, so sweeping them into state.checked
+  // would silently select windows no strategy can run (and uncheck them invisibly
+  // later, flipping the integral to mixed without a visible change).
+  const selectable = entries.filter(l => l.enabled);
+  for (const l of selectable) {
     if (on) state.checked.add(l.key);
     else state.checked.delete(l.key);
   }
@@ -87,7 +92,7 @@ function pickerRow(text, entries, kind, open) {
 
 export function refreshChecks() {
   for (const cb of document.querySelectorAll('.pick-check')) {
-    const list = cb._leaves?.() || [];
+    const list = (cb._leaves?.() || []).filter(l => l.enabled);
     const count = list.reduce((s, l) => s + Number(state.checked.has(l.key)), 0);
     cb.disabled = !list.length;
     cb.checked = !!list.length && count === list.length;

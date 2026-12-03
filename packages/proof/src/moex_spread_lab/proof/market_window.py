@@ -17,7 +17,7 @@ from moex_spread_lab.core.timeframes import get_timeframe
 from moex_spread_lab.strategies.pair_mean_reversion.engine import compute_rolling_z
 from moex_spread_lab.strategies.pair_screener import _session_volumes
 
-from .payload_tools import has_positive_leg_observations
+from .payload_tools import UNIT_QUANTITY, has_positive_leg_observations
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,7 +99,6 @@ def resolve_window(spec: ReplaySpec) -> PairMarketWindow:
     series, analysis_rows, ticks, evidence, marks, rates, volume_map = base
     near, far = spec.pair["near"], spec.pair["far"]
     near_contract, far_contract = series["contracts"][near], series["contracts"][far]
-    quantity = int(spec.execution["quantity"])
     return PairMarketWindow(
         spec=spec,
         series=series,
@@ -117,7 +116,7 @@ def resolve_window(spec: ReplaySpec) -> PairMarketWindow:
             far_contract,
             series["rows"][0]["near_close"],
             series["rows"][0]["far_close"],
-            quantity,
+            UNIT_QUANTITY,
         ),
     )
 

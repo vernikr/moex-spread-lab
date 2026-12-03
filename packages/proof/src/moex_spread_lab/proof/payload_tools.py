@@ -37,6 +37,10 @@ from .catalog_store import (
 )
 
 PROOF_SCHEMA = "execution-proof.v1"
+
+# why: an execution proof replays one spread per signal intent; only the funded sizing
+# pass decides how many contracts an account can carry, so the replay itself is unit-sized.
+UNIT_QUANTITY = 1
 FORCED_EXIT_REASONS = frozenset(
     {"end_of_sample", "end_of_window", "open_at_data_end_no_executable_exit"}
 )

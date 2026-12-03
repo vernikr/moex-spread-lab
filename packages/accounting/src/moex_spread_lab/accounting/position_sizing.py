@@ -27,10 +27,6 @@ AUTO_SIZING = "max_affordable"
 SIZING_POLICY = "max-affordable.v4"
 
 
-def automatic(request: dict[str, Any]) -> bool:
-    return request.get("sizing") == AUTO_SIZING
-
-
 class _Replay:
     def __init__(self, terms: Terms, initial: float, *, metrics_only: bool) -> None:
         self.terms = terms
@@ -442,7 +438,6 @@ def size_proof(
 __all__ = [
     "AUTO_SIZING",
     "SIZING_POLICY",
-    "automatic",
     "maximum_quantity",
     "size_proof",
 ]

@@ -115,7 +115,7 @@ export function renderEvidence() {
   $('evidence').classList.add('show');
   $('ev-runid').textContent = p.run_id;
   $('ev-period').textContent = `Вся история: ${displayTime(p.window.from)} → ${displayTime(p.window.to)}`;
-  $('ev-selection').textContent = `${state.universe === 'pair_screen' ? 'пара' : 'календарь'} ${pairLabel} · ${timeframeLabel(s.timeframe || '1d')} · ${strategyLabel(s.strategy)} · ${FILL_RU[s.fill] || s.fill || ''} · ${s.sizing === 'max_affordable' ? `размер: авто (${p.summary.min_quantity}–${p.summary.max_quantity} контр.)` : `контрактов: ${s.quantity}`} · проскальзывание ${s.slippage_ticks} т.`;
+  $('ev-selection').textContent = `${state.universe === 'pair_screen' ? 'пара' : 'календарь'} ${pairLabel} · ${timeframeLabel(s.timeframe || '1d')} · ${strategyLabel(s.strategy)} · ${FILL_RU[s.fill] || s.fill || ''} · размер: по свободному капиталу (${p.summary.min_quantity}–${p.summary.max_quantity} контр.) · проскальзывание ${s.slippage_ticks} т.`;
   $('ev-role').textContent = p.price_role || '';
   const prov = p.provenance || {};
   const provKeys = Object.keys(prov);

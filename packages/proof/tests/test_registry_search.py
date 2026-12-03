@@ -131,7 +131,7 @@ def test_injected_adapted_plugin_enters_the_search_without_patching():
 
 
 def test_request_helpers_remain_reexported():
-    for name in ("EXECUTION_AXES", "execution_axes", "_identity", "_validate", "compact_result"):
+    for name in ("EXECUTION_FIELDS", "_identity", "_validate", "compact_result"):
         assert getattr(proof_kernel, name) is getattr(request_validation, name.lstrip("_"))
         assert getattr(proof_search, name) is getattr(request_validation, name.lstrip("_"))
 

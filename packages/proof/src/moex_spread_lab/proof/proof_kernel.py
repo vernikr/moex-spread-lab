@@ -16,7 +16,6 @@ from typing import Any
 
 import optuna
 
-from moex_spread_lab.accounting.position_sizing import automatic
 from moex_spread_lab.core.constants import (
     DEFAULT_OPTUNA_STARTUP_TRIALS,
     PROOF_MIN_SESSIONS,
@@ -38,9 +37,8 @@ from .evaluation import missing_exposure as _missing_exposure
 from .evaluation import period_evaluation as _period_evaluation
 from .landscape import Axis, Landscape
 from .landscape import ordered as _ordered
-from .request_validation import EXECUTION_AXES as EXECUTION_AXES
+from .request_validation import EXECUTION_FIELDS as EXECUTION_FIELDS
 from .request_validation import compact_result as compact_result
-from .request_validation import execution_axes as execution_axes
 from .request_validation import identity
 from .request_validation import validate as _validate
 from .service import reference_eval as reference_eval
@@ -337,12 +335,8 @@ class StudyWindow:
         # first access, and reused for the report winner instead of per trial.
         selection = self.full["selection"]
         self.strategy_axes: _Axes = get_strategy_axes(registry)[selection["strategy"]]
-        self.execution_axes: _Axes = execution_axes(selection)
-        self.axes: _Axes = self.strategy_axes | self.execution_axes
-        self.seed: dict[str, float] = {
-            **{k: selection["parameters"][k] for k in self.strategy_axes},
-            **{k: selection[k] for k in self.execution_axes},
-        }
+        self.axes: _Axes = self.strategy_axes
+        self.seed: dict[str, float] = {k: selection["parameters"][k] for k in self.strategy_axes}
         if not _ordered(self.seed):
             raise W0Error("Порог выхода должен быть ниже порога входа")
         days = [r["date"] for r in self.full["series"] if r.get("volume_eligible", True)]
@@ -371,7 +365,6 @@ class StudyWindow:
             return self.full
         req: _Obj = {
             **self.request,
-            **{k: point[k] for k in self.execution_axes},
             "parameters": {k: point[k] for k in self.strategy_axes},
         }
         through = (
@@ -416,7 +409,7 @@ class StudyWindow:
             **self.settings.metadata(),
             **self.split.metadata(),
             "execution_reference": p.get("execution_reference", False),
-            **({"account_checks": account_checks(p)} if automatic(p["selection"]) else {}),
+            "account_checks": account_checks(p),
             "result": {k: v for k, v in measured.items() if k not in ("utility", "rank_score")},
         }
         return {

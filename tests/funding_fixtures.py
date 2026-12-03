@@ -16,7 +16,7 @@ def request(strategy="mean_reversion", pair=PAIR):
         "universe": "pair_screen",
         "pair": pair,
         "strategy": strategy,
-        "quantity": 2,
+        "sizing": "max_affordable",
         "parameters": (
             {"lookback": 5, "entry_z": 1.5, "exit_z": 0.3}
             if strategy == "mean_reversion"

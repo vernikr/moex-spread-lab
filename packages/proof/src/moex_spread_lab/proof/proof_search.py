@@ -26,9 +26,8 @@ from .proof_kernel import StudyWindow as StudyWindow
 from .proof_kernel import measure as _measure
 from .proof_kernel import run_id as _run_id
 from .proof_kernel import tune as _tune
-from .request_validation import EXECUTION_AXES
+from .request_validation import EXECUTION_FIELDS
 from .request_validation import compact_result as compact_result
-from .request_validation import execution_axes as execution_axes
 from .request_validation import identity as _identity
 from .request_validation import validate as _validate
 from .service import ProofService as ProofService
@@ -58,7 +57,7 @@ def _noop() -> None:
 __all__ = [
     "AMBER",
     "DEFAULT_INITIAL_CAPITAL_RUB",
-    "EXECUTION_AXES",
+    "EXECUTION_FIELDS",
     "GREEN",
     "MIN_SESSIONS",
     "SEED",
@@ -84,7 +83,6 @@ __all__ = [
     "account_checks",
     "compact_result",
     "derive_seed",
-    "execution_axes",
     "get_proof_adapter_ids",
     "get_strategy_axes",
     "get_strategy_registry",

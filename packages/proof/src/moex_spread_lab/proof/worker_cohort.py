@@ -89,7 +89,6 @@ def worker_init_cohort(
                     {
                         "strategy": case.request["strategy"],
                         "strategy_axes": case.strategy_axes,
-                        "execution_axes": case.execution_axes,
                         "axes": case.axes,
                         "seed": case.seed,
                         "training_first": case.split.training[0],
@@ -158,7 +157,6 @@ def worker_report_cohort(
         exec_ref = bool(full.get("execution_reference", False))
         selection: _Obj = {
             **full["selection"],
-            **{k: local[k] for k in case.execution_axes},
             "parameters": {k: local[k] for k in case.strategy_axes},
         }
         if best_is_none and any(not a.contains(local[k]) for k, a in case.axes.items()):

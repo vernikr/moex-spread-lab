@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any, cast
 
 from moex_spread_lab.accounting.position_sizing import (
-    automatic,
     size_proof,
 )
 from moex_spread_lab.core.settings import DEFAULT_RESEARCH_SETTINGS, ResearchSettings
@@ -32,6 +31,7 @@ from .carry_route import funding_inputs
 from .pair_plugins import PairPluginRoute
 from .pair_route import check_sizing_request, prepare_native, prepare_pair
 from .payload_tools import (
+    UNIT_QUANTITY,
     benchmark_marks,
     catalog_payload,
     load_instruments,
@@ -94,18 +94,19 @@ def _intent_request(request: Any, registry: Any, settings: Any) -> dict[str, Any
     )
     return {
         **request,
-        "quantity": 1,
+        # The calendar research layer still speaks contracts; a proof always asks for the
+        # unit spread and lets funded sizing choose the real count.
+        "quantity": UNIT_QUANTITY,
         "slippage_ticks": settings.slippage_ticks,
         **({} if "fill" in request else {"fill": default_fill}),
     }
 
 
-def prepare_fixed(
+def prepare_replay(
     service: Any,
     selection: Any,
     calendar: Any,
     settings: ResearchSettings,
-    sizing_intents: Any,
 ) -> Callable[..., dict[str, Any]]:
     """Request-scoped replay of one instrument/strategy with different numeric settings.
 
@@ -129,9 +130,7 @@ def prepare_fixed(
             if isinstance(strategy, str) and strategy in carry_proof_plugin_ids(registry)
             else None
         )
-        return service._prepare_pair(
-            selection, settings, sizing_intents=sizing_intents, carry_plugin=plugin
-        )
+        return service._prepare_pair(selection, settings, carry_plugin=plugin)
     if universe != CALENDAR_UNIVERSE:
         raise W0Error("неизвестная вселенная")
     spec = get_timeframe(settings.timeframe)
@@ -154,7 +153,7 @@ def prepare_fixed(
             initial_capital=settings.initial_capital_rub,
             timeframe=settings.timeframe,
             metrics_only=metrics_only,
-            sizing_intents=sizing_intents,
+            sizing_intents=True,
             _cache=cal_cache,
         )
         # The search only needs trades, daily marks and admissions from partial replays.
@@ -172,11 +171,10 @@ def prepare_automatic(
     strategy: Any,
 ) -> Callable[..., dict[str, Any]]:
     """Automatic sizing for request-scoped proof replays."""
-    replay = service._prepare_fixed(
+    replay = service._prepare_replay(
         _intent_request(selection, registry, settings),
         calendar=calendar,
         settings=settings,
-        sizing_intents=True,
     )
     dates, prices = benchmark_marks(service.root / "data/benchmark/lqdt-lineage.json")
     contracts = load_instruments(service.root / "data/w1/current-intake.json")
@@ -195,8 +193,7 @@ def prepare_automatic(
 
         if strategy in carry_proof_plugin_ids(registry) and (
             not isinstance(request, dict)
-            or not automatic(cast(dict[str, Any], request))
-            or cast(dict[str, Any], request).get("quantity") is not None
+            or cast(dict[str, Any], request).get("quantity") not in (None, 1)
         ):
             raise W0Error("Запрос не соответствует подготовленному автоматическому размеру carry.")
         unit = replay(
@@ -215,7 +212,7 @@ def prepare_automatic(
                 for r in unit["series"]
             }
             marks_cache[through] = marks
-        return size_proof(
+        sized = size_proof(
             unit,
             marks,
             settings,
@@ -226,6 +223,12 @@ def prepare_automatic(
             _scan_key=through,
             scalar_summary=scalar_summary if metrics_only else None,
         )
+        finalize = getattr(replay, "finalize", None)
+        # Only the published pair report is rendered; templates stay market-only and
+        # training replays stay lean.
+        if finalize is None or template or metrics_only:
+            return sized
+        return cast(Callable[..., dict[str, Any]], finalize)(sized, unit)
 
     return sized_replay
 
@@ -322,25 +325,23 @@ class ProofService:
     ) -> Callable[..., dict[str, Any]]:
         return prepare_automatic(self, selection, calendar, settings, registry, strategy)
 
-    def _prepare_fixed(
+    def _prepare_replay(
         self,
         selection: Any,
         *,
         calendar: Any = None,
         settings: ResearchSettings = DEFAULT_RESEARCH_SETTINGS,
-        sizing_intents: bool = False,
     ) -> Callable[..., dict[str, Any]]:
-        return prepare_fixed(self, selection, calendar, settings, sizing_intents)
+        return prepare_replay(self, selection, calendar, settings)
 
     def _prepare_pair(
         self,
         selection: dict[str, Any],
         settings: ResearchSettings,
         *,
-        sizing_intents: bool = False,
         carry_plugin: Any = None,
     ) -> Callable[..., dict[str, Any]]:
-        return prepare_pair(self, selection, settings, sizing_intents, carry_plugin)
+        return prepare_pair(self, selection, settings, carry_plugin)
 
     def _prepare_daily_pair_plugin(
         self, selection: dict[str, Any], settings: ResearchSettings, plugin: Any

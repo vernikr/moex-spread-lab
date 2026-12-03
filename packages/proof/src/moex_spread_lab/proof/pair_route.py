@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, cast
 
-from moex_spread_lab.accounting.position_sizing import AUTO_SIZING, automatic
+from moex_spread_lab.accounting.position_sizing import AUTO_SIZING
 from moex_spread_lab.core.contracts import (
     StrategyIntentRun,
     WindowSnapshot,
@@ -36,20 +36,22 @@ from moex_spread_lab.strategies.pair_screener import (
 from moex_spread_lab.strategies.registry import builtin_pair_strategies
 
 from .carry_payload import run_carry
-from .fixed_plugin_payload import fixed_pair_accounting
-from .ledger_blocks import chart_rows, metrics_payload, sizing_unit
+from .ledger_blocks import chart_rows, sizing_unit, unit_intents
 from .market_window import ReplaySpec, cached, chart_signal_z, resolve_window
-from .pair_payload import full_payload
+from .pair_payload import full_payload, merge_pair_series_row
 from .pair_plugin_accounting import prepare_daily_pair_unit as _prepare_unit
 from .payload_tools import benchmark_marks, load_instruments, sha256_bytes
+from .sized_payload import enrich_sized_payload
 
 
 def check_sizing_request(selection: dict[str, Any]) -> None:
     """Reject sizing modes a request-scoped replay cannot honour."""
     if selection.get("sizing") not in (None, AUTO_SIZING):
         raise W0Error("Неизвестный режим расчёта размера позиции.")
-    if automatic(selection) and selection.get("quantity") is not None:
-        raise W0Error("При автоматическом размере количество не задаётся вручную.")
+    if selection.get("quantity") is not None:
+        raise W0Error(
+            "Фиксированное количество контрактов не поддерживается: размер всегда по свободному капиталу."
+        )
 
 
 def prepare_native(
@@ -61,8 +63,6 @@ def prepare_native(
 ) -> Callable[..., dict[str, Any]]:
     """Prepare a built-in replay without the plugin-route request translation."""
     check_sizing_request(selection)
-    if not automatic(selection):
-        return service._prepare_fixed(selection, calendar=calendar, settings=settings)
     from .strategy_catalog import get_strategy_registry
 
     registry = cast(Any, get_strategy_registry())
@@ -72,7 +72,7 @@ def prepare_native(
 
 
 def _native_gates(spec: ReplaySpec, rows: int, margin_pair: float) -> None:
-    """Built-in screening order: too short a window, then the fixed-quantity capital gate."""
+    """Built-in screening order: too short a window, then the unit-margin capital gate."""
     if rows < 2:
         raise AnalyticsError("fewer than two pair timestamps with benchmark marks")
     capital = float(spec.execution["initial_capital_rub"])
@@ -119,6 +119,19 @@ def pair_template_payload(spec: ReplaySpec) -> dict[str, Any]:
     return builtin_pair_proof(spec, template=True)
 
 
+def _unit_rows(unit: dict[str, Any], template_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Chart rows of the market window merged with the unit-scale daily funding journal."""
+    journal = {row["date"]: row for row in unit["series"]}
+    rows: list[dict[str, Any]] = []
+    for raw in template_rows:
+        entry = journal.get(raw["date"], {})
+        merged = merge_pair_series_row(raw, entry, builtin=True)
+        merged["funding_rub"] = entry.get("funding_rub")
+        merged["funding_contracts"] = entry.get("funding_contracts", 0)
+        rows.append(merged)
+    return rows
+
+
 def builtin_pair_proof(
     spec: ReplaySpec, *, metrics_only: bool = False, template: bool = False
 ) -> dict[str, Any]:
@@ -141,29 +154,19 @@ def builtin_pair_proof(
         isolate=False,
         memo=cache.setdefault("unit_rows", {}),
     )
-    if metrics_only and execution.get("sizing_intents"):
+    if metrics_only:
         return sizing_unit(window, unit, provenance)
     neutral = cached(cache["series"], spec.through, lambda: chart_rows(window, {}))
-    if metrics_only or template:
-        template_rows = neutral
-    else:
+    if not template:
         z = chart_signal_z(window, int(spec.params["lookback"]), PRICE_FILLS[execution["fill"]][0])
-        template_rows = [{**row, "signal_z": z.get(row["date"])} for row in neutral]
-    rows, trades, ledger, drawdown, raw_totals = fixed_pair_accounting(
-        template_rows,
-        unit,
-        (window.series, spec.pair, provenance),
-        execution,
-        (spec.benchmark_dates or [], spec.benchmark_prices or {}),
-        execution["initial_capital_rub"],
-        builtin=True,
-    )
-    if metrics_only:
-        return metrics_payload(window, trades, ledger, provenance)
-    return full_payload(
+        neutral = [{**row, "signal_z": z.get(row["date"])} for row in neutral]
+    # Only the market skeleton is built here: `position_sizing.size_proof` fills the
+    # trades, the journal and the account curve of every proof, so no unit account
+    # (fixed or otherwise) is ever assembled in this module.
+    payload = full_payload(
         window,
-        (rows, trades, ledger, drawdown),
-        raw_totals,
+        (_unit_rows(unit, neutral), [], [], 0.0),
+        (0.0, 0.0, 0.0),
         {
             **window.series["provenance"],
             **(spec.prepared[4] or {}),
@@ -172,6 +175,10 @@ def builtin_pair_proof(
             **unit["provenance"],
         },
     )
+    # Adapters that only need the chart/market template never get intents to size.
+    if not template:
+        payload["trades"] = unit_intents(unit)
+    return payload
 
 
 def _plugin_parameters(plugin: Any, request: Any, pair: Any, settings: Any) -> dict[str, Any]:
@@ -209,15 +216,12 @@ def _validate_pair_data(
         raise W0Error(cast(str, cast(dict[str, Any], entry["data_reasons"])[proof_strategy]))
 
 
-def _validate_pair_request(
-    request: Any, strategy: Any, pair: Any, carry_plugin: Any, sizing_intents: Any
-) -> None:
+def _validate_pair_request(request: Any, strategy: Any, pair: Any) -> None:
     req = cast(dict[str, Any], request)
     if (
         req.get("strategy") != strategy
         or req.get("pair") != cast(dict[str, Any], pair)["pair_id"]
         or req.get("universe", PAIR_UNIVERSE) != PAIR_UNIVERSE
-        or (carry_plugin is not None and automatic(request) != sizing_intents)
     ):
         raise W0Error("Запрос не соответствует подготовленному окну стратегии.")
 
@@ -235,6 +239,28 @@ def _validate_carry_result(result: Any, carry_plugin: Any, metrics_only: bool) -
         > 0.02
     ):
         raise W0Error("Учёт carry-плагина не согласован с журналом сделок.")
+
+
+class PairReplay:
+    """Request-scoped pair replay plus the renderer of its published report.
+
+    Price strategies publish the sized journal over their own market skeleton, so the
+    route owns both halves: the replay that produces the intent unit and the finalizer
+    that turns the sized account into the shared payload.
+    """
+
+    __slots__ = ("_replay", "finalize")
+
+    def __init__(
+        self,
+        replay: Callable[..., dict[str, Any]],
+        finalize: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] | None,
+    ) -> None:
+        self._replay = replay
+        self.finalize = finalize
+
+    def __call__(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        return self._replay(*args, **kwargs)
 
 
 def _replay_once(spec: ReplaySpec, price_strategy: bool, metrics_only: bool) -> dict[str, Any]:
@@ -261,7 +287,6 @@ def prepare_pair(
     service: Any,
     selection: dict[str, Any],
     settings: ResearchSettings,
-    sizing_intents: Any,
     carry_plugin: Any,
 ) -> Callable[..., dict[str, Any]]:
     """Prepare a request-scoped pair replay over directly imported canonical hooks."""
@@ -304,6 +329,8 @@ def prepare_pair(
 
         pair_cache["plugin"] = cast(Any, get_strategy_registry()).get(strategy)
 
+    last: dict[str, Any] = {}
+
     def replay(
         request: Any,
         through: Any = None,
@@ -313,12 +340,12 @@ def prepare_pair(
         template: bool = False,
     ) -> dict[str, Any]:
         execution = {
-            **execution_settings(request),
-            "sizing_intents": sizing_intents,
+            "slippage_ticks": execution_settings(request)["slippage_ticks"],
+            "sizing_intents": True,
             "fill": pair_fill(request, strategy, default_price_fill=settings.price_fill),
             "initial_capital_rub": settings.initial_capital_rub,
         }
-        _validate_pair_request(request, strategy, pair, carry_plugin, sizing_intents)
+        _validate_pair_request(request, strategy, pair)
         params = (
             _parameters(request, strategy)
             if carry_plugin is None
@@ -336,10 +363,26 @@ def prepare_pair(
             benchmark_dates=dates,
             benchmark_prices=prices,
         )
+        last["spec"] = spec
         if template:
             return pair_template_payload(spec)
         result = _replay_once(spec, price_strategy, metrics_only)
         _validate_carry_result(result, carry_plugin, metrics_only)
         return result
 
-    return replay
+    def finalize(sized: dict[str, Any], template_payload: dict[str, Any]) -> dict[str, Any]:
+        """Publish the sized journal over this route's own market skeleton."""
+        spec = cast(ReplaySpec, last["spec"])
+        return enrich_sized_payload(
+            template_payload,
+            sized,
+            resolve_window(spec).series,
+            spec.pair,
+            spec.prepared[3],
+            (spec.benchmark_dates or [], spec.benchmark_prices or {}),
+            builtin=True,
+        )
+
+    # The carry route publishes its own settlement payload; only the built-in price
+    # route renders the sized journal over a market skeleton.
+    return PairReplay(replay, finalize if price_strategy else None)

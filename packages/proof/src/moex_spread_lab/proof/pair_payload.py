@@ -26,7 +26,13 @@ from moex_spread_lab.strategies import REFERENCE_WARNING, attach_entry_levels
 
 from .ledger_blocks import apply_raw_trade_totals
 from .market_window import PairMarketWindow
-from .payload_tools import PROOF_SCHEMA, clean, has_positive_leg_observations, point_value
+from .payload_tools import (
+    PROOF_SCHEMA,
+    UNIT_QUANTITY,
+    clean,
+    has_positive_leg_observations,
+    point_value,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -360,7 +366,7 @@ def full_payload(
             pair=spec.pair,
             strategy="mean_reversion",
             fill_label=spec.execution["fill"],
-            quantity=int(spec.execution["quantity"]),
+            quantity=UNIT_QUANTITY,
             slippage=float(spec.execution["slippage_ticks"]),
             params=spec.params,
             terms=spec.terms,

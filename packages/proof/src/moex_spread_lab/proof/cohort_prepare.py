@@ -23,7 +23,6 @@ from moex_spread_lab.strategies.funding_carry.study import CarryStrategyError
 from .cohort_models import Cohort as _Cohort
 from .cohort_models import RemoteCohort as _RemoteCohort
 from .landscape import Axis, Landscape
-from .request_validation import execution_axes
 from .request_validation import identity as _identity
 from .strategy_catalog import get_strategy_axes, resolve_strategy_registry
 
@@ -91,7 +90,6 @@ def _prepare_remote(ctx: _Preparation) -> _RemoteCohort | _Obj:
         case = _RemoteCase(
             request={"strategy": info["strategy"]},
             strategy_axes=info["strategy_axes"],
-            execution_axes=info["execution_axes"],
             axes=info["axes"],
             seed=info["seed"],
             split=_TrainingSlice(
@@ -114,7 +112,7 @@ def _prepare_remote(ctx: _Preparation) -> _RemoteCohort | _Obj:
         by_strat = {s: _translate(point, s) for s in distinct}
         return cast(_Obj, pool.eval_point(state, by_strat, canary_box, total_members, check))
 
-    land = Landscape(ctx.axes | execution_axes(cast(dict[str, Any], inputs.request)), mean)
+    land = Landscape(ctx.axes, mean)
     return _RemoteCohort(
         active=ctx.active,
         axes=ctx.axes,
@@ -220,7 +218,7 @@ def _local_cohort(ctx: _Preparation, members: list[_Member]) -> _Cohort:
             **({} if exposed else {"reason": "Открытого спреда не было на обучении."}),
         }
 
-    land = Landscape(ctx.axes | execution_axes(cast(dict[str, Any], inputs.request)), average)
+    land = Landscape(ctx.axes, average)
     return _Cohort(ctx.active, ctx.axes, ctx.seed, members, land)
 
 
@@ -297,7 +295,6 @@ class _TrainingSlice:
 class _RemoteCase:
     request: dict[str, Any]
     strategy_axes: dict[str, Any]
-    execution_axes: dict[str, Any]
     axes: dict[str, Any]
     seed: dict[str, Any]
     split: _TrainingSlice
@@ -354,12 +351,11 @@ def _native_request(
             else f"Для этого актива не предусмотрена возможность «{capability}»."
         )
     fill = active.get("fill", default_price_fill)
-    exec_axes = execution_axes(cast(dict[str, Any], active))
     return {
         **target,
         "strategy": strategy,
         **({"fill": fill} if strategy != "funding_only" else {}),
-        **{k: active[k] for k in ("sizing", *exec_axes) if k in active},
+        **{k: active[k] for k in ("sizing",) if k in active},
         "parameters": _translate(active.get("parameters", {}), strategy),
     }
 
@@ -396,9 +392,7 @@ def _active_seed(request: _Obj, active: str, *, registry: StrategyRegistry | Non
     )
     plugin = resolve_strategy_registry(registry).get(active)
     defaults = {s.name: s.default for s in plugin.parameter_schema(context) if s.tunable}
-    q, s = request.get("quantity", 1), request.get("slippage_ticks", 1.0)
-    sized: _Obj = {"quantity": q, "slippage_ticks": s} if execution_axes(request) else {}
-    return {**defaults, **request.get("parameters", {}), **sized}
+    return {**defaults, **request.get("parameters", {})}
 
 
 def _intersect_axes(

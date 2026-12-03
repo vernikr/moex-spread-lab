@@ -117,15 +117,13 @@ def test_calendar_memory_cache_remains_valid_without_file_edits(tmp_path, monkey
     assert whole._load()["windows"].get("SR")
 
 
-def _zscore_request(quantity: int = 2, window: int = 20, timeframe: str | None = None) -> dict:
+def _zscore_request(window: int = 20, timeframe: str | None = None) -> dict:
     """The common ``zscore_mean_reversion`` proof request used by the calendar tests."""
     request = {
         "asset": "SR",
         "pair": "SRH3/SRM3",
         "strategy": "zscore_mean_reversion",
         "fill": "next_open",
-        "quantity": quantity,
-        "slippage_ticks": 1.0,
         "parameters": {"entry_z": 1.5, "exit_z": 0.5, "window": window},
     }
     if timeframe is not None:
@@ -202,14 +200,14 @@ def assert_zero_volume_day_isolated(
     testcase.assertNotIn("min_spread_volume", proof["window"])
 
 
-def assert_ledger_reconciliation(
-    testcase: unittest.TestCase, proof: dict[str, Any], quantity: int = 2
-) -> None:
+def assert_ledger_reconciliation(testcase: unittest.TestCase, proof: dict[str, Any]) -> None:
     testcase.assertGreaterEqual(len(proof["trades"]), 1)
     testcase.assertEqual(proof["summary"]["ledger_reconciliation_rub"], 0.0)
     testcase.assertEqual(proof["summary"]["fx_point_value_drift_rub"], 0.0)
     first = proof["trades"][0]
-    testcase.assertEqual(first["quantity"], quantity)
+    # Every trade is sized from free capital, so the contract count is derived,
+    # never requested.
+    testcase.assertGreaterEqual(first["quantity"], 1)
     testcase.assertGreater(first["entry"]["costs"]["exchange_clearing"], 0)
     testcase.assertEqual(first["entry"]["spread_volume"], 400)
     testcase.assertEqual(first["net_rub"], round(first["gross_rub"] - first["costs_rub"], 2))
@@ -294,7 +292,7 @@ class CalendarProofTests(unittest.TestCase):
         block["data"][30][volume_index] = 0
         path.write_text(json.dumps(payload), encoding="utf-8")
         self.data._loaded = None
-        proof = self.data.proof(_zscore_request(quantity=1))
+        proof = self.data.proof(_zscore_request())
         assert_zero_volume_day_isolated(self, proof, zero_day)
 
     def test_proof_reconciles_ledger_to_trades_and_is_strict_json(self):
@@ -345,7 +343,7 @@ class CalendarProofTests(unittest.TestCase):
         _write_h1_candles(self.root, "candles", "SRH3", _h1_rows("near", 20))
         _write_h1_candles(self.root, "candles", "SRM3", _h1_rows("far", 20))
 
-        proof = self.data.proof(_zscore_request(quantity=1, window=3, timeframe="1h"))
+        proof = self.data.proof(_zscore_request(window=3, timeframe="1h"))
         assert_h1_proxy_window(self, proof)
         json.dumps(proof, allow_nan=False)
         convergence = self.data.proof(
@@ -355,8 +353,6 @@ class CalendarProofTests(unittest.TestCase):
                 "timeframe": "1h",
                 "strategy": "convergence_to_ruonia",
                 "fill": "next_open",
-                "quantity": 1,
-                "slippage_ticks": 1.0,
                 "parameters": {"threshold_pp": 0.1},
             }
         )

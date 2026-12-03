@@ -498,20 +498,6 @@ def search_with_c(root, request, disable_c, *, workers, reference="0", force="0"
             service.close()
 
 
-def pair_screen_fixed_quantity_request(**overrides: Any) -> dict[str, Any]:
-    """Pair-screen request with a manual quantity and no automatic ``sizing`` key."""
-    request: dict[str, Any] = {
-        "universe": PAIR_UNIVERSE,
-        "pair": "CNYRUBF/CRZ6",
-        "strategy": "mean_reversion",
-        "fill": "next_open",
-        "quantity": 1,
-        "slippage_ticks": 1.0,
-    }
-    request.update(overrides)
-    return request
-
-
 def convergence_window_requests(targets: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """One ``convergence_to_ruonia`` window request per calendar target."""
     return [

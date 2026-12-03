@@ -28,6 +28,7 @@ from .ledger_blocks import pair_selection
 from .market_window import ReplaySpec
 from .payload_tools import (
     PROOF_SCHEMA,
+    UNIT_QUANTITY,
     has_positive_leg_observations,
     load_contracts_for_side_cost,
     point_value,
@@ -114,7 +115,7 @@ def study_cut(spec: ReplaySpec) -> CarryWindowState:
         near_mult=near_mult,
         far_mult=far_mult,
         margin_pair=contracts_margin(
-            spec.terms[near], spec.terms[far], ref_near, ref_far, int(spec.execution["quantity"])
+            spec.terms[near], spec.terms[far], ref_near, ref_far, UNIT_QUANTITY
         ),
     )
 
@@ -201,7 +202,7 @@ def _pluginreport_for(
     report = replay_carry_intents(
         state.study,
         intents,
-        quantity=int(execution["quantity"]),
+        quantity=UNIT_QUANTITY,
         side_cost=lambda r: round(sum(row_costs(state, r).values()), 8),
         far_expiry=leg_contracts[far].get("expiry"),
         account=account,
@@ -223,7 +224,7 @@ def _builtinreport_for(state: CarryWindowState, *, metrics_only: bool) -> dict[s
         warmup_observations=int(spec.params["lookback"]),
         strategy_variant="funding_only",
         initial_capital=execution["initial_capital_rub"],
-        quantity=int(execution["quantity"]),
+        quantity=UNIT_QUANTITY,
         execution_delay_rows=0,
         cash_in_lqdt=True,
         slippage_ticks=float(execution["slippage_ticks"]),
@@ -250,8 +251,6 @@ def sizing_intent_payload(
     state: CarryWindowState, report: dict[str, Any], strategy_name: str
 ) -> dict[str, Any]:
     """Price-only payload for the sizing pass: settlement spreads and funding only."""
-    spec = state.spec
-    quantity = int(spec.execution["quantity"])
     daily_by_date = {row["date"]: row for row in report["daily"]}
     last_date = report["daily"][-1]["date"]
     trades: list[dict[str, Any]] = []
@@ -280,7 +279,7 @@ def sizing_intent_payload(
                 row["near_settle"] * state.near_mult - row["far_settle"] * state.far_mult, 8
             ),
             "funding_rub": round(row["daily_funding_included_rub"], 8),
-            "funding_contracts": quantity if row["position"] else 0,
+            "funding_contracts": UNIT_QUANTITY if row["position"] else 0,
         }
         for row in report["daily"]
     ]

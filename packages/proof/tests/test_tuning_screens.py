@@ -189,30 +189,25 @@ def test_mid_search_settings_change_only_affects_next_request(tmp_path_factory):
     assert not {"allow_failed_volume", "allow_failed_capital"}.intersection(next_["group"])
 
 
-def test_no_free_margin_new_data_or_risk_override(tmp_path_factory):
+def test_sizing_replaces_the_capital_screen_and_missing_data_still_excludes(tmp_path_factory):
     root = tmp_path_factory.mktemp("free-margin")
     screen_failures(root, thin_calendar=True)
     svc = ProofService(root)
-    # ~36k posted margin cannot be financed from the independent 30k account.
-    req = {
-        **ACTIVE,
-        "quantity": 3,
-        "parameters": {"lookback": 6, "entry_z": 0.8, "exit_z": 0.1},
-    }
+    # A pair can no longer be priced out of a search: its margin is financed by taking
+    # fewer contracts, never by excluding the target.
+    req = {**ACTIVE, "parameters": {"lookback": 6, "entry_z": 0.8, "exit_z": 0.1}}
     r = research_run(svc, {**req, "targets": [P, C]}, optimize=True)
-    assert [x["target"] for x in r["excluded"]] == [P]
-    assert "превышает стартовый капитал" in r["excluded"][0]["reason"]
-    # The calendar engine can replay an observed entry, but will not rank a negative-cash book.
+    assert r.get("excluded", []) == []
     cal = {
         **C,
         "strategy": "zscore_mean_reversion",
-        "quantity": 12,
         "parameters": {"window": 10, "entry_z": 1.5, "exit_z": 0.5},
     }
     proof = research_run(svc, cal, optimize=False)
     assert len(proof["trades"]) > 0
     assert "passes_capital_screen" not in proof["window"]
-    assert proof["trades"][0]["margin_rub"] > 30000
+    assert proof["sizing"]["mode"] == "max_affordable"
+    assert all(trade["quantity"] >= 1 for trade in proof["trades"])
     r = proof["evaluation"]["result"]
     assert "reason" not in r
     assert isinstance(r["annualized_excess_pp"], float) and math.isfinite(r["annualized_excess_pp"])

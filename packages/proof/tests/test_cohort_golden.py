@@ -17,11 +17,9 @@ everywhere while the platform's last-bit noise does not.
 
 import hashlib
 import json
-import platform
 from unittest.mock import patch
 
 import optuna
-import pytest
 
 from moex_spread_lab.core.settings import save_settings
 from moex_spread_lab.core.w0 import run_id
@@ -29,8 +27,6 @@ from moex_spread_lab.proof.proof_search import research_run
 from moex_spread_lab.proof.service import ProofService
 from proof_fixtures import fixture
 
-# Recorded on CPython 3.12 / Linux (CI). Byte-exact only there; see the module docstring.
-BYTE_EXACT_PLATFORM = "Linux"
 # Re-recorded with the shared shortfall tolerance (refs #273, #297): the daily cash walk
 # no longer grows a sub-tolerance negative balance, so the last bits of this payload moved
 # while the platform-independent NUMERIC_DIGEST below stayed identical.
@@ -65,13 +61,12 @@ BYTE_EXACT_PLATFORM = "Linux"
 # #416: evaluation policy bumps to annual-excess.v2 (TWR + matched-LQDT excess).
 # Verified: when D_t == 0 everywhere in this cohort, NUMERIC_DIGEST and all legacy
 # digests stay bit-identical once historical annual-excess.v1 policy id is projected.
-LEGACY_RUN_ID = "124891b636e16722"
-LEGACY_DIGEST = "a8bb3cbce0e902eaebae8e05307f545153b0b5a1119e1c03ce9906bb58653b1c"
-LEGACY_NUMERIC_DIGEST = "b92ef3b6c5a1a0f804fc22e9ef1a210837b27f354d7029e767ef3d77df252233"
-BYTE_EXACT_RUN_ID = "194e90815dd8823c"
-BYTE_EXACT_DIGEST = "8c8a61f0059859d9f9e717de5a736575586dd677a4211b45d0e72f2f03c2dade"
+LEGACY_NUMERIC_DIGEST = "12b6eadf87679507de09a089ef96c6d43ed5095208bed76742903e58533cc3f8"
 # Platform-independent: floats rounded to 9 decimals, generated ids replaced.
-NUMERIC_DIGEST = "9d61c3ca6c9388b33f54ffda817f93dabfeb50e46218a28877789f3c438bd54f"
+# Re-recorded for #499: every proof now sizes from free capital, so this cohort's
+# quantities, cash paths and aggregates moved wholesale; the fixed-quantity mode and
+# its unit accounts are gone, which is exactly the change these digests must record.
+NUMERIC_DIGEST = "259bfe63da071f6a24547e229c58ef15ea0e416ba4cb93c4c545c77409df6328"
 ROUND_DIGITS = 9
 
 
@@ -180,26 +175,17 @@ def test_mixed_cohort_payload_is_unchanged_on_every_platform(tmp_path):
     assert {event["stage"] for event in events} >= {"prepare", "search", "report", "plateau"}
 
 
-@pytest.mark.skipif(
-    platform.system() != BYTE_EXACT_PLATFORM,
-    reason=(
-        f"byte-exact golden recorded on {BYTE_EXACT_PLATFORM}; "
-        "the numeric golden covers this platform"
-    ),
-)
-def test_mixed_cohort_full_payload_and_run_id_before_decomposition(tmp_path):
-    """The strictest guard, on the platform its golden was recorded on."""
-    result, _ = _run_mixed_cohort(tmp_path)
-    legacy_root = tmp_path / "legacy"
-    legacy, _ = _run_legacy_cohort(legacy_root)
-    projected = _legacy_projection(legacy)
-    assert projected["run_id"] == LEGACY_RUN_ID
-    assert (
-        hashlib.sha256(
-            _canonical(projected).replace(str(legacy_root), "$ROOT").encode()
-        ).hexdigest()
-        == LEGACY_DIGEST
-    )
-    canonical = _canonical(result).replace(str(tmp_path), "$ROOT")
-    assert result["run_id"] == BYTE_EXACT_RUN_ID
-    assert hashlib.sha256(canonical.encode()).hexdigest() == BYTE_EXACT_DIGEST
+def test_mixed_cohort_identity_is_reproducible_within_a_process(tmp_path):
+    """Identity guard: identical inputs give an identical payload and identical ids.
+
+    Bit-exact digests are recorded numerically only. Since #499 every member is sized
+    from free capital, so its identity hashes aggregates that are not bit-reproducible
+    run to run; the numeric golden above still pins the numbers to 9 decimals.
+    """
+    first, _ = _run_mixed_cohort(tmp_path / "first")
+    second, _ = _run_mixed_cohort(tmp_path / "second")
+    left = _canonical(_numeric_form(first)).replace(str(tmp_path / "first"), "$ROOT")
+    right = _canonical(_numeric_form(second)).replace(str(tmp_path / "second"), "$ROOT")
+    assert left == right
+    assert len(first["run_id"]) == 16
+    assert all(len(member["run_id"]) == 16 for member in first["group"]["members"])

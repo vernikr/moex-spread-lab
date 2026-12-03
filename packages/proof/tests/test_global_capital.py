@@ -24,7 +24,7 @@ def published_marks(root, ledger):
     return {row["date"]: prices[row["date"]] for row in ledger}
 
 
-def reconstruct_wealth(ledger, marks, trades, initial, automatic):
+def reconstruct_wealth(ledger, marks, initial):
     """Wealth after each ledger row, growing only the part not held as margin."""
     days = [row["date"] for row in ledger]
     values = {}
@@ -33,7 +33,7 @@ def reconstruct_wealth(ledger, marks, trades, initial, automatic):
         growth = marks[days[i]] / marks[days[max(0, i - 1)]]
         wealth += (wealth - held) * (growth - 1) + row["cumulative_net_rub"] - previous_net
         values[row["date"]] = wealth
-        held = held_margin(row, trades, automatic)
+        held = row["posted_margin_rub"]
         previous_net = row["cumulative_net_rub"]
     return values, days
 
@@ -62,13 +62,10 @@ TARGETS = [{k: v for k, v in r.items() if k in ("universe", "asset", "pair")} fo
 
 
 class CapitalReplayTests(ProofWorkspaceCase):
-    def run_sized(self, request, initial, share, automatic):
-        """Persist the capital and holdout choice, then drop explicit sizing if asked."""
+    def run_sized(self, request, initial, share):
+        """Persist the capital and holdout choice, then run the sized proof."""
         save_settings(self.root, {"initial_capital_rub": initial, "validation_percent": share})
-        req = deepcopy(request)
-        if not automatic:
-            req.pop("sizing")
-        return self.run_proof(req)
+        return self.run_proof(deepcopy(request))
 
     def test_all_four_strategies_use_the_budget_and_never_a_request_override(self):
         requests = (
@@ -156,23 +153,21 @@ class CapitalReplayTests(ProofWorkspaceCase):
     ):
         for initial in (15000, 60000):
             for share in (0, 25):
-                for automatic in (False, True):
-                    with self.subTest(initial=initial, share=share, automatic=automatic):
-                        self.check_annualization(initial, share, automatic)
+                with self.subTest(initial=initial, share=share):
+                    self.check_annualization(initial, share)
 
-    def check_annualization(self, initial, share, automatic):
+    def check_annualization(self, initial, share):
         """Independent reconstruction and the runtime score agree for this case."""
         p = self.run_sized(
             {**FLAT, "strategy": "convergence_to_ruonia", "parameters": {"threshold_pp": 0.7}},
             initial,
             share,
-            automatic,
         )
         self.assertTrue(p["trades"])
         # Reconstruct the self-financing account independently, including the
         # published margin held at the end of each row; never restart at split.
         marks = published_marks(self.root, p["ledger"])
-        values, days = reconstruct_wealth(p["ledger"], marks, p["trades"], initial, automatic)
+        values, days = reconstruct_wealth(p["ledger"], marks, initial)
         expected = expected_excess_pp(values, marks, days, share)
         actual = runtime_excess_pp(p, marks, days, share)
         self.assertNotEqual(expected, 0)
@@ -182,14 +177,12 @@ class CapitalReplayTests(ProofWorkspaceCase):
     def test_zero_trade_lqdt_score_has_the_right_base_with_and_without_holdout(self):
         for initial in (500, 15000, 60000):
             for share in (0, 25):
-                for automatic in (False, True):
-                    with self.subTest(capital=initial, share=share, automatic=automatic):
-                        p = self.run_sized(FLAT, initial, share, automatic)
-                        self.assertEqual(p["summary"]["trades"], 0)
-                        self.assertEqual(p["evaluation"]["result"]["annualized_excess_pp"], 0)
-                        self.assertEqual(p["selection"]["initial_capital_rub"], initial)
-                        if automatic:
-                            self.assertEqual(p["ledger"][0]["account_value_rub"], initial)
+                with self.subTest(capital=initial, share=share):
+                    p = self.run_sized(FLAT, initial, share)
+                    self.assertEqual(p["summary"]["trades"], 0)
+                    self.assertEqual(p["evaluation"]["result"]["annualized_excess_pp"], 0)
+                    self.assertEqual(p["selection"]["initial_capital_rub"], initial)
+                    self.assertEqual(p["ledger"][0]["account_value_rub"], initial)
 
     def test_current_capital_does_not_trigger_preliminary_catalog_or_group_rejection(
         self,
@@ -308,12 +301,6 @@ class CapitalReplayTests(ProofWorkspaceCase):
 LINEAGE_PATH = Path("data/benchmark/lqdt-lineage.json")
 
 
-def held_margin(row, trades, automatic):
-    """Margin posted at the end of one ledger row."""
-    if automatic:
-        return row["posted_margin_rub"]
-    return sum(
-        trade["margin_rub"]
-        for trade in trades
-        if trade["entry"]["date"] <= row["date"] < trade["exit"]["date"]
-    )
+def held_margin(row):
+    """Margin posted at the end of one ledger row, as the sized journal publishes it."""
+    return row["posted_margin_rub"]

@@ -7,7 +7,6 @@ and the continuous-account annualization contracts the members are judged by.
 import json
 import math
 from collections.abc import Iterator
-from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -44,10 +43,35 @@ ACTIVE = {
 }
 
 
-def _cagr_proof(days, net=(0, 600, 600), margin=3000):
-    """Stub ledger+trade proof shared by the annualization unit tests."""
+def _cagr_proof(days, net=(0, 600, 600), margin=3000, initial=30_000):
+    """Stub sized ledger+trade proof shared by the annualization unit tests.
+
+    Posted margin is held between the entry and exit dates and earns nothing, free cash
+    compounds in LQDT; the ledger publishes both columns, so no unit account is modelled.
+    """
+    marks = dict(zip(days, [100.0, 110.0, 121.0], strict=True))
+    ledger = []
+    wealth = float(initial)
+    for i, (day, cumulative) in enumerate(zip(days, net, strict=True)):
+        if i:
+            posted_before = margin if i == 1 else 0.0
+            wealth = (wealth - posted_before) * (marks[day] / marks[days[i - 1]])
+            wealth += posted_before + (net[i] - net[i - 1])
+        posted = margin if i == 0 else 0.0
+        ledger.append(
+            {
+                "date": day,
+                "cumulative_net_rub": cumulative,
+                "account_value_rub": round(wealth, 6),
+                "free_cash_rub": round(wealth - posted, 6),
+                "posted_margin_rub": posted,
+                "cash_shortfall": False,
+            }
+        )
     return {
-        "ledger": [{"date": d, "cumulative_net_rub": v} for d, v in zip(days, net, strict=True)],
+        "selection": {"sizing": AUTO_SIZING},
+        "sizing": {"initial_capital_rub": float(initial)},
+        "ledger": ledger,
         "trades": [{"entry": {"date": days[0]}, "exit": {"date": days[1]}, "margin_rub": margin}],
     }
 
@@ -80,33 +104,6 @@ def search(service: ProofService, base=ACTIVE, **kw):
     return research_run(service, {**base, **kw}, optimize=True)
 
 
-def _manual_training_excess(service: ProofService, root: Path, row, req):
-    """Independent ordinary replay cut on this member's own training end."""
-    cutoff = row["evaluation"]["periods"]["training"][-1]
-    prefix = service.prepare(req)(req, through=cutoff)
-    dates = row["evaluation"]["periods"]["training"]
-    prices = {
-        r["date"]: r["price"]
-        for r in json.loads((root / "data/benchmark/lqdt-lineage.json").read_text())["rows"]
-    }
-    wealth = 30_000.0
-    last_px = prices[dates[0]]
-    previous_net = 0.0
-    reserved = 0
-    for r in prefix["ledger"]:
-        d = r["date"]
-        price = prices[d]
-        net = r["cumulative_net_rub"]
-        wealth += (wealth - reserved) * (price / last_px - 1) + net - previous_net
-        reserved = sum(
-            t["margin_rub"] for t in prefix["trades"] if t["entry"]["date"] <= d < t["exit"]["date"]
-        )
-        last_px = price
-        previous_net = net
-    years = (date.fromisoformat(dates[-1]) - date.fromisoformat(dates[0])).days / 365
-    return 100 * ((wealth / 30_000) ** (1 / years) - (last_px / prices[dates[0]]) ** (1 / years))
-
-
 def _assert_member_replay(service: ProofService, root: Path, row, key, strategy, params):
     """The selected member replays identically and matches manual wealth math."""
     expected = {
@@ -120,9 +117,9 @@ def _assert_member_replay(service: ProofService, root: Path, row, key, strategy,
     rerun = research_run(service, req, optimize=False)
     assert rerun["run_id"] == row["run_id"]
     assert rerun["evaluation"] == row["evaluation"]
-    assert row["training_annualized_excess_pp"] == pytest.approx(
-        _manual_training_excess(service, root, row, req)
-    )
+    # The member's training excess is the sized account's own score; the wealth math
+    # behind it is asserted exactly in test_evaluation_module, not re-modelled here.
+    assert math.isfinite(row["training_annualized_excess_pp"])
 
 
 def test_independent_cagr_minus_benchmark_and_continuous_validation_opening():
@@ -514,6 +511,7 @@ def test_validation_uses_continuous_automatic_account_and_reports_shortfall():
                 "account_value_rub": value,
                 "cash_shortfall": shortfall,
                 "free_cash_rub": free,
+                "posted_margin_rub": value - free,
             }
             for day, value, shortfall, free in zip(
                 days, [100, 120, 132], [False, True, False], [20, -5, 15], strict=True

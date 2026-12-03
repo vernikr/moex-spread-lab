@@ -28,6 +28,7 @@ from .ledger_blocks import funding_ledger
 from .market_window import ReplaySpec
 from .pair_payload import SPREAD_NOTES, PairPayloadSpec, pair_payload
 from .payload_tools import (
+    UNIT_QUANTITY,
     TradeSpec,
     fill_block,
     rel_pct,
@@ -76,10 +77,9 @@ def _settlement_fill(
 
 
 def _entry_costs(state: CarryWindowState, row: Mapping[str, Any] | None = None) -> dict[str, float]:
-    """Side cost scaled to the requested quantity (row-causal when row is supplied)."""
-    quantity = int(state.spec.execution["quantity"])
+    """Unit side cost (row-causal when row is supplied); the sized journal scales it."""
     raw = reference_costs(state) if row is None else row_costs(state, row)
-    return {key: round(value * quantity, 2) for key, value in raw.items()}
+    return {key: round(value, 2) for key, value in raw.items()}
 
 
 def _trade_rows(state: CarryWindowState, report: dict[str, Any]) -> list[dict[str, Any]]:
@@ -100,7 +100,7 @@ def _trade_rows(state: CarryWindowState, report: dict[str, Any]) -> list[dict[st
                 TradeSpec(
                     number=number,
                     side="short_spread",
-                    quantity=int(spec.execution["quantity"]),
+                    quantity=UNIT_QUANTITY,
                     signal={
                         "kind": "funding",
                         "value": None,
@@ -117,8 +117,7 @@ def _trade_rows(state: CarryWindowState, report: dict[str, Any]) -> list[dict[st
                     margin_pair=pair_margin(
                         daily_by_date[entry_date]["near_settle"] * state.near_mult,
                         daily_by_date[entry_date]["far_settle"] * state.far_mult,
-                    )
-                    * int(spec.execution["quantity"]),
+                    ),
                     gross_rub=float(row["gross_pnl"]),
                     costs_rub=float(row["transaction_costs"]),
                     net_rub=float(row["net_pnl"]),
@@ -134,10 +133,9 @@ def _trade_rows(state: CarryWindowState, report: dict[str, Any]) -> list[dict[st
 def _series_rows(state: CarryWindowState, report: dict[str, Any]) -> list[dict[str, Any]]:
     """Daily settlement rows with funding, swaprate and margin columns."""
     spec = state.spec
-    quantity = int(spec.execution["quantity"])
     near = spec.pair["near"]
     near_lot = float(spec.terms[near].get("lot_size") or 1.0)
-    funding_digits = 8 if spec.execution.get("sizing_intents") else 2
+    funding_digits = 8
     marks = state.evidence.marks
     book_marks = state.funding_window.book.marks
     rows: list[dict[str, Any]] = []
@@ -166,15 +164,14 @@ def _series_rows(state: CarryWindowState, report: dict[str, Any]) -> list[dict[s
                 "funding_rub": round(row["daily_funding_included_rub"], funding_digits),
                 "funding_swaprate_rub_per_unit": study_row.get("near_swaprate"),
                 "funding_lot_size": near_lot,
-                "funding_contracts": quantity if position else 0,
+                "funding_contracts": UNIT_QUANTITY if position else 0,
                 "funding_source": "MOEX ISS SWAPRATE; EOD settlement history",
                 **(marks[row["date"]].series_fields(book_marks) if row["date"] in marks else {}),
                 "signal_z": None,
                 "margin_rub": round(
                     pair_margin(
                         row["near_settle"] * state.near_mult, row["far_settle"] * state.far_mult
-                    )
-                    * quantity,
+                    ),
                     2,
                 )
                 if position
@@ -210,13 +207,8 @@ def _notes(state: CarryWindowState, trades: list[dict[str, Any]]) -> list[str]:
             else []
         ),
         *SPREAD_NOTES,
-        (
-            "Комиссии и проскальзывание пересчитываются по прокси-ценам каждого входа и выхода; "
-            "проскальзывание — из общих настроек."
-            if spec.execution.get("sizing_intents")
-            else "Комиссии — опубликованный тариф MOEX taker, смоделированный на текущем референсе "
-            "(расчёт по последней строке), а не на каждом ценовом значении исполнения."
-        ),
+        "Комиссии и проскальзывание пересчитываются по прокси-ценам каждого входа и выхода; "
+        "проскальзывание — из общих настроек.",
         *([OPEN_POSITION_NOTE] if any(trade["open_at_end"] for trade in trades) else []),
     ]
 
@@ -241,8 +233,7 @@ def run_carry(spec: ReplaySpec, *, metrics_only: bool = False) -> dict[str, Any]
     state = study_cut(spec)
     strategy_name = strategy_name_of(spec)
     report = report_for(state, metrics_only=metrics_only)
-    quantity = int(spec.execution["quantity"])
-    if metrics_only and spec.execution.get("sizing_intents"):
+    if metrics_only:
         return sizing_intent_payload(state, report, strategy_name)
     trades = _trade_rows(state, report)
     if metrics_only:
@@ -256,7 +247,7 @@ def run_carry(spec: ReplaySpec, *, metrics_only: bool = False) -> dict[str, Any]
             pair=spec.pair,
             strategy=strategy_name,
             fill_label="same_day_settlement",
-            quantity=quantity,
+            quantity=UNIT_QUANTITY,
             slippage=float(spec.execution["slippage_ticks"]),
             params=spec.params,
             terms=spec.terms,

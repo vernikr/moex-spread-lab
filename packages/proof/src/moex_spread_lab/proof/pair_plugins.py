@@ -9,29 +9,21 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, cast
 
-from moex_spread_lab.accounting.position_sizing import automatic, size_proof
+from moex_spread_lab.accounting.position_sizing import size_proof
 from moex_spread_lab.core.contracts import WindowSnapshot
 from moex_spread_lab.core.settings import ResearchSettings
 from moex_spread_lab.core.universe import PAIR_UNIVERSE
-from moex_spread_lab.core.w0 import W0Error, run_id
-from moex_spread_lab.strategies import attach_entry_levels, pair_fill
+from moex_spread_lab.core.w0 import W0Error
+from moex_spread_lab.strategies import pair_fill
 from moex_spread_lab.strategies.funding_carry.proof_funding import ProofFunding
-from moex_spread_lab.strategies.pair_screener import _pair, execution_settings
+from moex_spread_lab.strategies.pair_screener import _pair
 from moex_spread_lab.strategies.registry import builtin_pair_strategies
 
-from .fixed_plugin_payload import fixed_daily_pair_plugin_payload
-from .pair_payload import (
-    apply_pair_notes,
-    merge_pair_series_row,
-)
 from .pair_plugin_accounting import prepare_daily_pair_unit as _prepare_daily_pair_unit
 from .payload_tools import (
-    TradeSpec,
     benchmark_marks,
-    fill_block,
-    point_value,
-    trade_block,
 )
+from .sized_payload import enrich_sized_payload
 
 
 class PairPluginRoute:
@@ -60,8 +52,7 @@ class PairPluginRoute:
             or req.get("strategy") != self.plugin.strategy_id
             or req.get("universe") != PAIR_UNIVERSE
             or req.get("pair") != pair_id
-            or automatic(req) != automatic(self.selection)
-            or (automatic(req) and req.get("quantity") is not None)
+            or req.get("quantity") not in (None, 1)
         ):
             raise W0Error("Запрос не соответствует подготовленному окну плагина.")
 
@@ -134,8 +125,6 @@ class PairPluginRoute:
                     self._template_request(req, fill), through=through, metrics_only=metrics_only
                 )
             snapshot, funding_window, marks, series, provenance, benchmark = prepared
-            auto = automatic(req)
-            execution = {} if auto else execution_settings(req)
             unit, unit_marks = _prepare_daily_pair_unit(
                 self.plugin,
                 snapshot,
@@ -146,112 +135,12 @@ class PairPluginRoute:
                 self.settings,
                 through=through,
             )
-            actual = (
-                size_proof(unit, unit_marks, self.settings, snapshot.contracts) if auto else None
-            )
+            actual = size_proof(unit, unit_marks, self.settings, snapshot.contracts)
             # The native proof supplies trusted market/chart/screen metadata only;
             # never retain its decisions, ledger or indicator values.
             template = native(self._template_request(req, fill), through=through, template=True)
-            if actual is not None:
-                return enrich_sized_plugin_payload(
-                    template, actual, series, pair, provenance, benchmark
-                )
-            return fixed_daily_pair_plugin_payload(
-                template, unit, (series, pair, provenance), execution, benchmark
+            return enrich_sized_payload(
+                template, actual, series, pair, provenance, benchmark, builtin=False
             )
 
         return replay
-
-
-def enrich_sized_plugin_payload(
-    template: dict[str, Any],
-    actual: dict[str, Any],
-    series: dict[str, Any],
-    pair: dict[str, Any],
-    provenance: dict[str, Any],
-    benchmark: tuple[list[str], dict[str, float]],
-) -> dict[str, Any]:
-    """Merge plugin decisions into the native template: market metadata stays native.
-
-    Only plugin trades, ledger, summary and sizing cross into the payload; the series
-    keeps its native chart/screen columns with `signal_z` cleared.
-    """
-    by_date: dict[str, dict[str, Any]] = {row["date"]: row for row in template["series"]}
-    enriched_rows: list[dict[str, Any]] = [
-        merge_pair_series_row(by_date[row["date"]], row, builtin=False) for row in actual["series"]
-    ]
-    indexed: dict[str, dict[str, Any]] = {row["date"]: row for row in enriched_rows}
-    far_mult = point_value(series["contracts"][pair["far"]])
-    enriched_trades = [
-        _enriched_trade(trade, indexed, far_mult, benchmark) for trade in actual["trades"]
-    ]
-    if abs(actual["summary"]["ledger_reconciliation_rub"]) > 0.02:
-        raise W0Error("Учёт плагина не согласован с журналом сделок.")
-    actual["summary"]["fx_point_value_drift_rub"] = None
-    template.update(
-        selection=actual["selection"],
-        series=enriched_rows,
-        trades=enriched_trades,
-        ledger=actual["ledger"],
-        summary=actual["summary"],
-        sizing=actual["sizing"],
-        skipped_entries=actual["skipped_entries"],
-    )
-    template["provenance"].update({**provenance, **actual["provenance"]})
-    apply_pair_notes(template, enriched_trades)
-    attach_entry_levels(template)
-    template["run_id"] = run_id(
-        {
-            "selection": template["selection"],
-            "series": template["series"],
-            "trades": template["trades"],
-            "ledger": template["ledger"],
-            "sizing": template["sizing"],
-            "provenance": template["provenance"],
-        }
-    )
-    return template
-
-
-def _enriched_trade(
-    trade: dict[str, Any],
-    indexed: dict[str, dict[str, Any]],
-    far_mult: float,
-    benchmark: tuple[list[str], dict[str, float]],
-) -> dict[str, Any]:
-    """Trade row with real fill blocks rebuilt against the enriched series."""
-    blocks: dict[str, dict[str, Any]] = {}
-    for event in ("entry", "exit"):
-        raw = trade[event]
-        blocks[event] = fill_block(
-            raw["date"],
-            raw["spread_fill"],
-            raw["near_price"],
-            raw["far_price"],
-            indexed,
-            raw["costs"],
-            far_value=raw["far_price"] * far_mult,
-        )
-        blocks[event]["margin_rub"] = raw.get("margin_rub")
-    full = trade_block(
-        TradeSpec(
-            number=trade["number"],
-            side=trade["side"],
-            quantity=trade["quantity"],
-            signal=trade["signal"],
-            entry=blocks["entry"],
-            exit=blocks["exit"],
-            exit_reason=trade["exit_reason"],
-            margin_pair=trade["margin_rub"],
-            gross_rub=trade["gross_rub"],
-            costs_rub=trade["costs_rub"],
-            net_rub=trade["net_rub"],
-            open_at_end=trade["open_at_end"],
-            funding_rub=trade.get("funding_rub"),
-        ),
-        benchmark_dates=benchmark[0],
-        benchmark_prices=benchmark[1],
-    )
-    if "sizing" in trade:
-        full["sizing"] = trade["sizing"]
-    return full

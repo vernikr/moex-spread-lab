@@ -102,26 +102,22 @@ def _hourly_pair_parity(h1):
     assert not h1_plugins["demo_pair"]["timeframe_supported"]
     assert h1_plugins["demo_pair_hourly"]["timeframe_supported"]
     for fill in ("next_open", "next_close", "reference_same_bar"):
-        for auto in (False, True):
-            base = {**request(), "fill": fill}
-            if auto:
-                base.pop("quantity")
-                base["sizing"] = "max_affordable"
-            custom = {**base, "strategy": "demo_pair_hourly"}
-            actual = research_run(h1, custom, optimize=False, include_plateau=False)
-            expected = research_run(h1, base, optimize=False, include_plateau=False)
-            assert_same_fields(actual, expected, "trades", "ledger", "summary")
-            assert actual["evaluation"]["result"] == expected["evaluation"]["result"]
-            assert actual["provenance"]["funding_applicability"] == "intraday_not_included"
-            cutoff = actual["evaluation"]["periods"]["training"][-1]
-            settings = ResearchSettings(timeframe="1h", validation_percent=20)
-            a = h1.prepare(custom, settings=settings)(custom, through=cutoff)
-            e = h1.prepare(base, settings=settings)(base, through=cutoff)
-            assert a["trades"] == e["trades"] and a["ledger"] == e["ledger"]
-            day_cutoff = cutoff[:10]
-            a_day = h1.prepare(custom, settings=settings)(custom, through=day_cutoff)
-            e_day = h1.prepare(base, settings=settings)(base, through=day_cutoff)
-            assert a_day["trades"] == e_day["trades"] and a_day["ledger"] == e_day["ledger"]
+        base = {**request(), "fill": fill}
+        custom = {**base, "strategy": "demo_pair_hourly"}
+        actual = research_run(h1, custom, optimize=False, include_plateau=False)
+        expected = research_run(h1, base, optimize=False, include_plateau=False)
+        assert_same_fields(actual, expected, "trades", "ledger", "summary")
+        assert actual["evaluation"]["result"] == expected["evaluation"]["result"]
+        assert actual["provenance"]["funding_applicability"] == "intraday_not_included"
+        cutoff = actual["evaluation"]["periods"]["training"][-1]
+        settings = ResearchSettings(timeframe="1h", validation_percent=20)
+        a = h1.prepare(custom, settings=settings)(custom, through=cutoff)
+        e = h1.prepare(base, settings=settings)(base, through=cutoff)
+        assert a["trades"] == e["trades"] and a["ledger"] == e["ledger"]
+        day_cutoff = cutoff[:10]
+        a_day = h1.prepare(custom, settings=settings)(custom, through=day_cutoff)
+        e_day = h1.prepare(base, settings=settings)(base, through=day_cutoff)
+        assert a_day["trades"] == e_day["trades"] and a_day["ledger"] == e_day["ledger"]
     h1_search = research_run(h1, {**custom, "optimize_strategy": True}, optimize=True)
     h1_row = next(
         row
@@ -136,8 +132,7 @@ def _hourly_pair_parity(h1):
 
 def _automatic_pair_fills(service):
     for fill in ("next_open", "next_close", "reference_same_bar"):
-        base = {**request(), "sizing": "max_affordable", "fill": fill}
-        base.pop("quantity")
+        base = {**request(), "fill": fill}
         candidate = {**base, "strategy": "demo_pair"}
         actual = research_run(service, candidate, optimize=False, include_plateau=False)
         expected = research_run(service, base, optimize=False, include_plateau=False)
@@ -145,20 +140,10 @@ def _automatic_pair_fills(service):
         assert_same_fields(actual, expected, "trades", "ledger")
         assert actual["summary"]["ledger_reconciliation_rub"] == 0
         assert actual["evaluation"]["result"] == expected["evaluation"]["result"]
-
-
-def _fixed_pair_fills(service):
-    for fill in ("next_open", "next_close", "reference_same_bar"):
-        base = {**request(), "fill": fill}
-        fixed = {**base, "strategy": "demo_pair"}
-        actual = research_run(service, fixed, optimize=False, include_plateau=False)
-        expected = research_run(service, base, optimize=False, include_plateau=False)
-        assert_same_fields(actual, expected, "trades", "ledger", "summary")
-        assert actual["evaluation"]["result"] == expected["evaluation"]["result"]
         cutoff = actual["evaluation"]["periods"]["training"][-1]
-        actual_prefix = service.prepare(fixed, settings=ResearchSettings(validation_percent=20))(
-            fixed, through=cutoff
-        )
+        actual_prefix = service.prepare(
+            candidate, settings=ResearchSettings(validation_percent=20)
+        )(candidate, through=cutoff)
         expected_prefix = service.prepare(base, settings=ResearchSettings(validation_percent=20))(
             base, through=cutoff
         )
@@ -186,15 +171,16 @@ def _weekend_and_dated_pair_fills(service):
         assert_same_fields(actual, expected, "trades", "ledger", "summary")
 
 
-def _pair_quantity_and_slippage(service):
-    for qty in (1, 3):
-        for slip in (0.0, 2.5):
-            base = {**request(), "fill": "next_open", "quantity": qty, "slippage_ticks": slip}
-            actual = research_run(
-                service, {**base, "strategy": "demo_pair"}, optimize=False, include_plateau=False
-            )
-            expected = research_run(service, base, optimize=False, include_plateau=False)
-            assert_same_fields(actual, expected, "trades", "ledger", "summary")
+def _pair_slippage_parity(service):
+    for slip in (0.0, 2.5):
+        settings = ResearchSettings(slippage_ticks=slip)
+        base = {**request(), "fill": "next_open"}
+        actual = service.prepare({**base, "strategy": "demo_pair"}, settings=settings)(
+            {**base, "strategy": "demo_pair"}
+        )
+        expected = service.prepare(base, settings=settings)(base)
+        assert_same_fields(actual, expected, "trades", "ledger", "summary")
+        assert actual["selection"]["slippage_ticks"] == slip
 
 
 def test_drop_in_pair_plugin_proof_and_search(tmp_path, monkeypatch):
@@ -217,16 +203,13 @@ def test_drop_in_pair_plugin_proof_and_search(tmp_path, monkeypatch):
             for p in plugins
         )
         _automatic_pair_fills(service)
-        _fixed_pair_fills(service)
         _weekend_and_dated_pair_fills(service)
-        _pair_quantity_and_slippage(service)
+        _pair_slippage_parity(service)
         candidate = {
             **request(),
-            "sizing": "max_affordable",
             "fill": "reference_same_bar",
             "strategy": "demo_pair",
         }
-        candidate.pop("quantity")
         _reject_invalid_pair_replays(service, candidate)
         search = research_run(service, {**candidate, "optimize_strategy": True}, optimize=True)
         row = next(

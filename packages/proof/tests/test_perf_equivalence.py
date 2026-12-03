@@ -38,7 +38,6 @@ from perf_equivalence_fixtures import (  # noqa: F401  (re-exported helper names
     _write_h1_candles,
     calendar_spread_request,
     convergence_window_requests,
-    pair_screen_fixed_quantity_request,
     pair_screen_request,
 )
 from proof_fixtures import funding_winner
@@ -115,25 +114,17 @@ class ProofPerfEquivalenceTests(H1WorkspaceCase):
         self.assertEqual(len(res["cal_opt"]["strategy_search"]["alternatives"]), 2)
         self.assertEqual(res["mixed_opt"]["schema_version"], "proof-search.v4")
 
-    def test_1d_pair_funding_and_calendar_and_fixed_quantity_equivalence(self):
+    def test_1d_pair_funding_and_calendar_equivalence(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             funding_winner(root)
             settings = research_settings(timeframe="1d", initial_capital_rub=30000.0)
 
             def run_for(service: ProofService):
-                auto_pair = research_run(
+                pair = research_run(
                     service,
                     pair_screen_request(
                         optimize_strategy=True,
-                        targets=[{"universe": PAIR_UNIVERSE, "pair": "CNYRUBF/CRZ6"}],
-                    ),
-                    optimize=True,
-                )
-                fixed_pair = research_run(
-                    service,
-                    pair_screen_fixed_quantity_request(
-                        optimize_strategy=False,
                         targets=[{"universe": PAIR_UNIVERSE, "pair": "CNYRUBF/CRZ6"}],
                     ),
                     optimize=True,
@@ -148,7 +139,7 @@ class ProofPerfEquivalenceTests(H1WorkspaceCase):
                     ),
                     optimize=True,
                 )
-                return {"auto_pair": auto_pair, "fixed_pair": fixed_pair, "cal_1d": cal_1d}
+                return {"pair": pair, "cal_1d": cal_1d}
 
             self._compare_modes(settings, run_for)
 

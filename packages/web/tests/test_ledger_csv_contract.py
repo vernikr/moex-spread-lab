@@ -105,14 +105,10 @@ def payloads() -> dict[str, dict]:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            sized_mr = {**request("mean_reversion"), "sizing": "max_affordable"}
-            sized_mr.pop("quantity")
+            # Two universes, one sizing policy: the export reads both payload shapes.
             return {
-                "fixed_mr": _post_proof(server.server_port, request("mean_reversion")),
-                "fixed_carry": _post_proof(
-                    server.server_port, {**request("funding_only"), "quantity": 2}
-                ),
-                "sized_mr": _post_proof(server.server_port, sized_mr),
+                "pair_mr": _post_proof(server.server_port, request("mean_reversion")),
+                "carry": _post_proof(server.server_port, request("funding_only")),
             }
         finally:
             server.shutdown()
@@ -123,7 +119,7 @@ def payloads() -> dict[str, dict]:
 
 @pytest.fixture(scope="module")
 def payload(payloads: dict[str, dict]) -> dict:
-    return payloads["fixed_mr"]
+    return payloads["pair_mr"]
 
 
 def test_every_exported_column_is_unique_and_accounted_for(payload: dict) -> None:

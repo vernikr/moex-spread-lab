@@ -29,7 +29,7 @@ SCRIPTS = PROOF_TESTS.parents[2] / "scripts"
 # Every equivalence case that existed before the split, in its new home. Adding a
 # case is fine; dropping or moving one without updating the tier contract fails.
 CANARY_CASES = {
-    "test_1d_pair_funding_and_calendar_and_fixed_quantity_equivalence",
+    "test_1d_pair_funding_and_calendar_equivalence",
     "test_1h_calendar_proxy_and_native_cohort_and_mixed_universe",
     "test_file_caches_invalidate_immediately_on_in_place_same_size_edits",
     "test_default_reference_eval_is_fast_while_direct_through_replay_stays_full",

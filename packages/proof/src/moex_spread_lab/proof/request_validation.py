@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, cast
 
-from moex_spread_lab.accounting.position_sizing import AUTO_SIZING, automatic
-from moex_spread_lab.core.constants import MAX_QUANTITY, MAX_SLIPPAGE_TICKS
+from moex_spread_lab.accounting.position_sizing import AUTO_SIZING
+from moex_spread_lab.core.constants import MAX_SLIPPAGE_TICKS
 from moex_spread_lab.core.universe import CALENDAR_UNIVERSE, PAIR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error
 
@@ -20,16 +20,12 @@ if TYPE_CHECKING:
 _Request = dict[str, Any]
 _Axes = dict[str, Axis]
 
-# Fixed-size API/CLI compatibility only. The workbench uses automatic sizing and
-# one immutable global slippage preference, so neither is an optimization axis.
-EXECUTION_AXES: _Axes = {
-    "quantity": Axis(1, MAX_QUANTITY, 1),
+# Execution knobs accepted from a request only so their values can be range-checked.
+# They are never search axes: slippage is one immutable global settings value and a
+# contract quantity cannot be requested at all.
+EXECUTION_FIELDS: _Axes = {
     "slippage_ticks": Axis(0, MAX_SLIPPAGE_TICKS, 0.5),
 }
-
-
-def execution_axes(request: _Request) -> _Axes:
-    return {} if automatic(request) else EXECUTION_AXES
 
 
 def identity(request: Mapping[str, Any]) -> dict[str, str]:
@@ -78,8 +74,10 @@ def _validate_options(request: _Request) -> None:
         raise W0Error("Неизвестное исполнение.")
     if request.get("sizing") not in (None, AUTO_SIZING):
         raise W0Error("Неизвестный режим расчёта размера позиции.")
-    if automatic(request) and request.get("quantity") is not None:
-        raise W0Error("При автоматическом размере количество не задаётся вручную.")
+    if request.get("quantity") is not None:
+        raise W0Error(
+            "Фиксированное количество контрактов не поддерживается: размер всегда по свободному капиталу."
+        )
 
 
 def _validate_parameters(request: _Request, registry: StrategyRegistry | None) -> None:
@@ -92,14 +90,10 @@ def _validate_parameters(request: _Request, registry: StrategyRegistry | None) -
     if not isinstance(params, dict) or cast(dict[str, Any], params).keys() - axes.keys():
         raise W0Error("Переданы параметры другой стратегии")
     typed_params = cast(dict[str, Any], params)
-    domains = axes | EXECUTION_AXES
+    domains = axes | EXECUTION_FIELDS
     values: dict[str, Any] = {
         **typed_params,
-        **{
-            k: request[k]
-            for k in EXECUTION_AXES
-            if k in request and (not automatic(request) or k != "quantity")
-        },
+        **{k: request[k] for k in EXECUTION_FIELDS if k in request},
     }
     for name, value in values.items():
         axis = domains[name]

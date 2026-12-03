@@ -42,12 +42,9 @@ MUTATING = Mutating()
 """
 
 
-def _carry_case(service, days, validation, auto, slip):
+def _carry_case(service, days, validation, slip):
     settings = ResearchSettings(validation_percent=validation, random_seed=41, slippage_ticks=slip)
-    native = {**request("funding_only"), "fill": "same_day_settlement", "slippage_ticks": slip}
-    if auto:
-        native.pop("quantity")
-        native["sizing"] = "max_affordable"
+    native = {**request("funding_only"), "fill": "same_day_settlement"}
     plugin = {**native, "strategy": "demo_carry"}
     n = service.prepare(native, settings=settings)
     p = service.prepare(plugin, settings=settings)
@@ -60,22 +57,20 @@ def _carry_case(service, days, validation, auto, slip):
             n(native, through=through, metrics_only=True),
         )
         assert_same_fields(fast_a, fast_b, "trades", "ledger")
-        if auto:
-            from unittest.mock import patch
+        from unittest.mock import patch
 
-            with patch("moex_spread_lab.core._fastcore_loader.load_fastcore", return_value=None):
-                python_a = p(plugin, through=through, metrics_only=True)
-                python_b = n(native, through=through, metrics_only=True)
-            assert python_a["ledger"] == python_b["ledger"]
-            assert python_a["ledger"] == fast_a["ledger"]
+        with patch("moex_spread_lab.core._fastcore_loader.load_fastcore", return_value=None):
+            python_a = p(plugin, through=through, metrics_only=True)
+            python_b = n(native, through=through, metrics_only=True)
+        assert python_a["ledger"] == python_b["ledger"]
+        assert python_a["ledger"] == fast_a["ledger"]
     invalid_requests = [{**plugin, "pair": "GLZ6/GLH7"}, {**plugin, "universe": "calendar_native"}]
-    if auto:
-        invalid_requests += [{**plugin, "quantity": 2}, {**plugin, "sizing": None}]
-    else:
-        invalid_requests += [{**plugin, "sizing": "max_affordable"}]
     for invalid in invalid_requests:
         with pytest.raises(W0Error):
             p(invalid)
+    # A requested contract quantity is the one option that must fail closed.
+    with pytest.raises(W0Error, match="Фиксированное количество"):
+        service.prepare({**plugin, "quantity": 2}, settings=settings)
 
 
 def _carry_fail_closed_and_mutation(service):
@@ -87,8 +82,7 @@ def _carry_fail_closed_and_mutation(service):
     low = ResearchSettings(
         initial_capital_rub=1000,
     )
-    small_native = {**request("funding_only"), "sizing": "max_affordable"}
-    small_native.pop("quantity")
+    small_native = {**request("funding_only")}
     small_plugin = {**small_native, "strategy": "demo_carry"}
     sa = service.prepare(small_plugin, settings=low)(small_plugin)
     sb = service.prepare(small_native, settings=low)(small_native)
@@ -172,18 +166,16 @@ def test_drop_in_carry_plugin_proof_and_search(tmp_path, monkeypatch):
             p for p in service.catalog()["pair_screen"]["proof_plugins"] if p["id"] == "demo_carry"
         )
         assert meta["adapter"] == "carry_settlement_intents.v1" and meta["timeframe_supported"]
-        for validation, auto, slip in product((0, 20), (False, True), (0.0, 2.0)):
-            _carry_case(service, days, validation, auto, slip)
+        for validation, slip in product((0, 20), (0.0, 2.0)):
+            _carry_case(service, days, validation, slip)
         _carry_fail_closed_and_mutation(service)
         _estimated_funding_prefix(root, service_factory)
         save_settings(root, {"random_seed": 41, "validation_percent": 20})
         req = {
             **request("funding_only"),
             "strategy": "demo_carry",
-            "sizing": "max_affordable",
             "fill": "same_day_settlement",
         }
-        req.pop("quantity")
         search = research_run(service, {**req, "optimize_strategy": True}, optimize=True)
         row = next(
             x for x in search["strategy_search"]["alternatives"] if x["strategy"] == "demo_carry"

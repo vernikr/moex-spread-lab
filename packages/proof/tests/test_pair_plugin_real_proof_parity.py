@@ -81,9 +81,7 @@ def test_loaded_pair_plugin_matches_native_accounting(tmp_path, fill, validation
     selection = {**request(), "sizing": "max_affordable", "fill": fill}
     # The built-in now runs on its own adapter route; the native engine stays reachable as the
     # accounting reference for this parity check. Automatic sizing derives the quantity itself.
-    native = service._prepare_native(
-        {key: value for key, value in selection.items() if key != "quantity"}, settings=settings
-    )
+    native = service._prepare_native(selection, settings=settings)
     pair = _pair(PAIR)
     series, _, funding_window, _ = service._price_inputs(
         service.screener_inputs, pair, ProofFunding(service.screener_inputs), validation, "1d"
@@ -132,14 +130,9 @@ def test_builtin_mean_reversion_adapter_payload_matches_native_engine(tmp_path, 
     service = ProofService(tmp_path)
     settings = _proof_settings(service)
 
-    fixed = {**request(), "fill": fill}
-    native_fixed = service._prepare_native(
-        {key: value for key, value in fixed.items() if key != "quantity"}, settings=settings
-    )
-    assert service.proof(fixed) == native_fixed(fixed)
-
-    auto = {**request(), "fill": fill, "sizing": "max_affordable"}
-    auto.pop("quantity")
-    auto["parameters"] = {"lookback": 7, "entry_z": 1.2, "exit_z": 0.6}
-    native_auto = service._prepare_native(auto, settings=settings)
-    assert service.proof(auto) == native_auto(auto)
+    for parameters in ({}, {"lookback": 7, "entry_z": 1.2, "exit_z": 0.6}):
+        candidate = {**request(), "fill": fill}
+        if parameters:
+            candidate["parameters"] = parameters
+        native = service._prepare_native(candidate, settings=settings)
+        assert service.proof(candidate) == native(candidate)

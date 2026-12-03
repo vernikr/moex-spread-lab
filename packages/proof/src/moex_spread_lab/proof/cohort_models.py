@@ -31,7 +31,6 @@ class _MemberCase(Protocol):
 
 class _LocalMemberCase(_MemberCase, Protocol):
     strategy_axes: Mapping[str, Any]
-    execution_axes: Mapping[str, Any]
     axes: Mapping[str, Any]
     fit: Landscape
     split: EvaluationSplit
@@ -121,7 +120,6 @@ class Cohort:
             local = _translate_parameters(point, member.request["strategy"])
             selection: dict[str, Any] = {
                 **member.full["selection"],
-                **{k: local[k] for k in member.execution_axes},
                 "parameters": {k: local[k] for k in member.strategy_axes},
             }
             if not best and any(not a.contains(local[k]) for k, a in member.axes.items()):

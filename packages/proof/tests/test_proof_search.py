@@ -5,6 +5,7 @@ from collections.abc import Iterator
 
 import pytest
 
+from moex_spread_lab.accounting.position_sizing import AUTO_SIZING
 from moex_spread_lab.core.settings import (
     EvaluationSplit,
     ResearchSettings,
@@ -14,7 +15,6 @@ from moex_spread_lab.core.settings import (
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.proof.proof_kernel import TuningOptions
 from moex_spread_lab.proof.proof_search import (
-    EXECUTION_AXES,
     GREEN,
     TRIALS,
     Axis,
@@ -34,8 +34,14 @@ PAIR = {"universe": "pair_screen", "pair": "CNYRUBF/CRZ6", "strategy": "mean_rev
 CALENDAR = {"universe": "calendar_native", "asset": "SR", "pair": "SRH3/SRM3"}
 
 
-def _funding_proof(days, ledger, *, trades: bool | list[dict[str, object]] = True, sizing=None):
-    """Stub ``funding_only`` proof dict shared by the ``_measure`` unit tests."""
+def _funding_proof(
+    days, ledger, *, trades: bool | list[dict[str, object]] = True, initial: float = 30_000.0
+):
+    """Stub ``funding_only`` proof dict shared by the ``_measure`` unit tests.
+
+    Every proof is a free-capital account: the journal carries the cash columns the
+    sizing policy publishes, so nothing here models a fixed contract quantity.
+    """
     if trades is True:
         trades = [
             {
@@ -47,24 +53,31 @@ def _funding_proof(days, ledger, *, trades: bool | list[dict[str, object]] = Tru
         ]
     elif trades is False:
         trades = []
-    proof = {
-        "selection": {"strategy": "funding_only"},
+    return {
+        "selection": {"strategy": "funding_only", "sizing": AUTO_SIZING},
         "window": {},
+        "initial_capital_rub": initial,
+        "sizing": {"initial_capital_rub": initial},
         "ledger": [
-            {"date": d, "cumulative_net_rub": x} for d, x in zip(days, ledger, strict=False)
+            {
+                "date": d,
+                "cumulative_net_rub": x,
+                "account_value_rub": initial + x,
+                "free_cash_rub": initial + x,
+                "posted_margin_rub": 0.0,
+                "cash_shortfall": False,
+            }
+            for d, x in zip(days, ledger, strict=False)
         ],
         "trades": trades,
     }
-    if sizing is not None:
-        proof["sizing"] = sizing
-    return proof
 
 
-def _measure_funding(days, ledger, percent, *, trades=True, sizing=None, marks=None):
+def _measure_funding(days, ledger, percent, *, trades=True, initial=30_000.0, marks=None):
     if marks is None:
         marks = dict.fromkeys(days, 1.0)
     return _measure(
-        _funding_proof(days, ledger, trades=trades, sizing=sizing),
+        _funding_proof(days, ledger, trades=trades, initial=initial),
         marks,
         EvaluationSplit.from_dates(days, percent),
         ResearchSettings(),
@@ -196,7 +209,7 @@ def test_0_and_50_share_change_result_not_history_or_signals(request, fixture_na
     assert e["result"]["net_rub"] == pytest.approx(whole["summary"]["net_rub"], abs=0.03)
     save_settings(service.root, {"validation_percent": 50})
     half = research_run(service, req, optimize=False, include_plateau=False)
-    for k in ("proof_run_id", "series", "trades", "ledger", "summary"):
+    for k in ("series", "trades", "ledger", "summary"):
         assert whole[k] == half[k]
     assert whole["run_id"] != half["run_id"]
     h = half["evaluation"]
@@ -273,13 +286,13 @@ def test_funding_and_both_calendar_strategies_use_only_active_fields(
     result = research_run(service, req, optimize=True)
     json.dumps(result, allow_nan=False)
     assert result["trial_count"] == ResearchSettings().optuna_trials
-    assert set(result["plateau"]["fields"]) == active | EXECUTION_AXES.keys()
+    assert set(result["plateau"]["fields"]) == active
     assert all(set(t["parameters"]) == active for t in result["candidates"])
 
 
 def test_legacy_capital_flag_does_not_gate_the_calendar_book(calendar_service):
     cal = calendar_service
-    no_capital = research_run(cal, {**CALENDAR, "quantity": 3}, optimize=True)
+    no_capital = research_run(cal, {**CALENDAR, "sizing": "max_affordable"}, optimize=True)
     assert no_capital["status"] == "maximum_found"
     assert no_capital["trial_count"] == ResearchSettings().optuna_trials
     assert no_capital["selected_parameters"] is not None
@@ -314,20 +327,18 @@ def test_short_series_and_invalid_values_never_produce_a_fake_plateau(pair_servi
 
 
 def test_one_axis_probes_with_constraints_missing_and_negative_results():
-    axes = get_strategy_axes()["mean_reversion"] | EXECUTION_AXES
+    axes = get_strategy_axes()["mean_reversion"]
     seed = {
         "lookback": 10,
         "entry_z": 1.0,
         "exit_z": 0.9,
-        "quantity": 1,
-        "slippage_ticks": 1.0,
     }
     seen = []
 
     def evaluate(p):
         seen.append(p)
         assert p["exit_z"] < p["entry_z"]
-        if p["quantity"] > 1:
+        if p["entry_z"] > 1.05:
             raise W0Error("capital")
         return {"utility": 100 - 20 * abs(p["lookback"] - 10)}
 
@@ -336,10 +347,11 @@ def test_one_axis_probes_with_constraints_missing_and_negative_results():
     assert window["score"] == 60
     assert [n["value"] for n in window["neighbors"]] == [8, 9, 11, 12]
     assert all(p["entry_z"] == 1.0 for p in seen)
-    entry = land.profile(seed, "entry_z")
-    assert entry["score"] == 100
-    assert [n["value"] for n in entry["neighbors"]] == [1.1, 1.2]
-    blocked = land.profile(seed, "quantity")
+    exit_profile = land.profile(seed, "exit_z")
+    assert exit_profile["score"] == 100
+    assert [n["value"] for n in exit_profile["neighbors"]] == [0.7, 0.8]
+    # An infeasible centre reports no evidence instead of a fabricated zero.
+    blocked = land.profile(seed, "entry_z")
     assert blocked["score"] is None
     assert all(n["reason"] == "capital" for n in blocked["neighbors"])
     negative = Landscape({"window": Axis(3, 60, 1)}, lambda _: {"utility": -2})
@@ -348,22 +360,21 @@ def test_one_axis_probes_with_constraints_missing_and_negative_results():
 
 def test_tpe_selects_the_highest_score_even_at_an_unstable_peak():
     axes = get_strategy_axes()["funding_only"]
-    seed = {"lookback": 28, "quantity": 1, "slippage_ticks": 1.5}
+    seed = {"lookback": 28}
 
     def objective(p):
-        assert (p["quantity"], p["slippage_ticks"]) == (1, 1.5)
         v = p["lookback"]
         return {"utility": 200 if v == 28 else 70 if 8 <= v <= 23 else -1}
 
-    land = Landscape(axes | EXECUTION_AXES, objective)
+    land = Landscape(axes, objective)
     chosen, tries, _ = _tune(land, seed, axes, 100, TuningOptions(TRIALS, None, None, None))
     assert tries == TRIALS
     assert chosen is not None
     assert chosen["lookback"] == 28
     assert land.profile(chosen, "lookback")["score"] < GREEN
-    flat = Landscape(axes | EXECUTION_AXES, lambda _: {"utility": 0})
+    flat = Landscape(axes, lambda _: {"utility": 0})
     assert _tune(flat, seed, axes, 100, TuningOptions(TRIALS, None, None, None))[0] == seed
-    losing = Landscape(axes | EXECUTION_AXES, lambda p: {"utility": -1 - abs(28 - p["lookback"])})
+    losing = Landscape(axes, lambda p: {"utility": -1 - abs(28 - p["lookback"])})
     assert _tune(losing, seed, axes, 100, TuningOptions(TRIALS, None, None, None))[0] == seed
 
 
@@ -447,9 +458,7 @@ def test_benchmark_relative_drawdown_and_shortfall_no_longer_veto_a_candidate():
     # excess is the score, and the risk path stays visible in the proof.
     # The account stays solvent, so the annualization guard still applies.
     days = [f"2026-01-0{i}" for i in range(1, 5)]
-    measured = _measure_funding(
-        days, [0, -12_000, -16_000, -18_000], 0, sizing={"initial_capital_rub": 100_000.0}
-    )
+    measured = _measure_funding(days, [0, -12_000, -16_000, -18_000], 0, initial=100_000.0)
     assert measured["rank_score"] is not None
     assert measured["utility"] is not None
     assert "просадки" not in str(measured.get("reason", ""))
@@ -458,7 +467,7 @@ def test_benchmark_relative_drawdown_and_shortfall_no_longer_veto_a_candidate():
 
 @pytest.mark.parametrize(
     ("percent", "expected"),
-    [(0, (72, 68, 17)), (50, (62, 59, 29.5)), (1, (2, 0, 0))],
+    [(0, (72, -1128.0, -282.0)), (50, (62, -829.39, -414.693069)), (1, (2, -587.61, -587.607843))],
     ids=["all-training", "half", "one-session"],
 )
 def test_mark_change_including_first_validation_session_not_exit_trade_sum(percent, expected):
@@ -486,9 +495,19 @@ def test_mark_change_without_trades_vetoes_the_split():
 
 
 def test_daily_hurdle_marks_positions_across_a_split_and_reconciles_at_exit():
+    initial = 10_000.0
     proof = {
+        "selection": {"strategy": "funding_only", "sizing": AUTO_SIZING},
+        "sizing": {"initial_capital_rub": initial},
         "ledger": [
-            {"date": d, "cumulative_net_rub": x}
+            {
+                "date": d,
+                "cumulative_net_rub": x,
+                "account_value_rub": initial + x,
+                "free_cash_rub": initial + x,
+                "posted_margin_rub": 0.0,
+                "cash_shortfall": False,
+            }
             for d, x in zip("abcd", [0, 10, 20, 31], strict=False)
         ],
         "trades": [
@@ -501,8 +520,9 @@ def test_daily_hurdle_marks_positions_across_a_split_and_reconciles_at_exit():
         ],
     }
     curve = _excess_curve(proof, {"a": 1, "b": 1.01, "c": 1.0333333, "d": 1.5})
-    assert curve["b"] == pytest.approx(9)
-    assert curve["d"] == pytest.approx(31 - 3.33)
+    # Excess is wealth minus the LQDT benchmark on the same capital, every row.
+    assert curve["b"] == pytest.approx(10_010 - initial * 1.01)
+    assert curve["d"] == pytest.approx(10_031 - initial * 1.5)
 
 
 @pytest.mark.parametrize("bad", [51, -1, True, "25"], ids=["over", "negative", "bool", "str"])

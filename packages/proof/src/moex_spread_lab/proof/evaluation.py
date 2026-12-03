@@ -6,13 +6,22 @@ import math
 from datetime import date, datetime, time
 from typing import Any
 
-from moex_spread_lab.accounting.costs import SHORTFALL_TOLERANCE, lqdt_overlay_values
-from moex_spread_lab.accounting.position_sizing import automatic
+from moex_spread_lab.accounting.costs import SHORTFALL_TOLERANCE
+from moex_spread_lab.accounting.position_sizing import AUTO_SIZING
 from moex_spread_lab.core.constants import ALLOCATION_EPSILON, DATE_ISO_LEN
 from moex_spread_lab.core.settings import DEFAULT_INITIAL_CAPITAL_RUB, EvaluationSplit
 from moex_spread_lab.core.w0 import W0Error
 
 METHOD = "annual-excess.v2"
+
+
+def require_sized(proof: dict[str, Any]) -> None:
+    """Only free-capital proofs are evaluated; fixed-quantity archives are unsupported."""
+    if proof.get("selection", {}).get("sizing") != AUTO_SIZING:
+        raise W0Error(
+            "Расчёт метрик поддерживает только размер по свободному капиталу: "
+            "фиксированное количество контрактов удалено."
+        )
 
 
 def _initial_capital(proof: dict[str, Any]) -> float:
@@ -22,26 +31,6 @@ def _initial_capital(proof: dict[str, Any]) -> float:
             proof.get("initial_capital_rub", DEFAULT_INITIAL_CAPITAL_RUB),
         )
     )
-
-
-def _held_margins(
-    rows: list[dict[str, Any]], idx: dict[str, int], trades: list[dict[str, Any]]
-) -> list[float]:
-    changes = [0.0] * len(rows)
-    for t in trades:
-        # Entry margin is posted after entry and released at exit; account wealth
-        # itself never resets at the boundary. Include zero-volume days while held.
-        a, b = t["entry"]["date"], t["exit"]["date"]
-        if a in idx:
-            changes[idx[a]] += t["margin_rub"]
-        if b in idx:
-            changes[idx[b]] -= t["margin_rub"]
-    margin = 0.0
-    margins: list[float] = []
-    for delta in changes:
-        margin += delta
-        margins.append(margin)
-    return margins
 
 
 def _entry_margins(
@@ -55,23 +44,12 @@ def _entry_margins(
     return opened
 
 
-def _row_free_and_posted(row: dict[str, Any], fallback_posted: float = 0.0) -> tuple[float, float]:
-    wealth = float(row["account_value_rub"])
-    raw_posted = row.get("posted_margin_rub")
-    raw_free = row.get("free_cash_rub")
-    if raw_free is not None:
-        free = float(raw_free)
-        posted = float(raw_posted) if raw_posted is not None else max(0.0, wealth - free)
-        return free, posted
-    posted = float(raw_posted) if raw_posted is not None else fallback_posted
-    return wealth - posted, posted
+def _row_free_and_posted(row: dict[str, Any]) -> tuple[float, float]:
+    return float(row["free_cash_rub"]), float(row["posted_margin_rub"])
 
 
 def _topup_hurdle_series(
-    rows: list[dict[str, Any]],
-    marks: dict[str, float],
-    initial: float,
-    fallback_margins: list[float],
+    rows: list[dict[str, Any]], marks: dict[str, float], initial: float
 ) -> list[float]:
     prev_free = initial
     hurdle = 0.0
@@ -82,7 +60,7 @@ def _topup_hurdle_series(
         if hurdle or prev_def:
             hurdle = hurdle * growth + prev_def * (growth - 1.0)
         series.append(hurdle)
-        prev_free, _ = _row_free_and_posted(row, fallback_margins[i])
+        prev_free, _ = _row_free_and_posted(row)
     return series
 
 
@@ -110,38 +88,15 @@ def excess_curve(proof: dict[str, Any], marks: dict[str, float]) -> dict[str, fl
     Allocate the *published* hurdle exactly at exit, including rounding. Unlike using
     realized trades alone this marks positions crossing a split and intra-trade losses.
     """
+    require_sized(proof)
     ledger: list[dict[str, Any]] = proof["ledger"]
-    index = {row["date"]: i for i, row in enumerate(ledger)}
-    trades: list[dict[str, Any]] = proof.get("trades") or []
-    if automatic(proof.get("selection", {})):
-        initial: float = proof["sizing"]["initial_capital_rub"]
-        start: float = marks[ledger[0]["date"]]
-        held = _held_margins(ledger, index, trades)
-        topups = _topup_hurdle_series(ledger, marks, initial, held)
-        return {
-            r["date"]: (
-                r["account_value_rub"] - initial * marks[r["date"]] / start - (h if h else 0.0)
-            )
-            for r, h in zip(ledger, topups, strict=True)
-        }
-    hurdle_changes = [0.0] * len(ledger)
-    for trade in trades:
-        entry, exit_ = trade["entry"]["date"], trade["exit"]["date"]
-        previous = 0.0
-        for i in range(index[entry] + 1, index[exit_] + 1):
-            accrued = (
-                trade["lqdt_on_margin_rub"]
-                if i == index[exit_]
-                else trade["margin_rub"] * (marks[ledger[i]["date"]] / marks[entry] - 1)
-            )
-            hurdle_changes[i] += accrued - previous
-            previous = accrued
-    hurdle = 0.0
-    curve: dict[str, float] = {}
-    for row, delta in zip(ledger, hurdle_changes, strict=True):
-        hurdle += delta
-        curve[row["date"]] = row["cumulative_net_rub"] - hurdle
-    return curve
+    initial: float = proof["sizing"]["initial_capital_rub"]
+    start: float = marks[ledger[0]["date"]]
+    topups = _topup_hurdle_series(ledger, marks, initial)
+    return {
+        r["date"]: r["account_value_rub"] - initial * marks[r["date"]] / start - (h if h else 0.0)
+        for r, h in zip(ledger, topups, strict=True)
+    }
 
 
 def _underwater_episode_stats(rows: list[dict[str, Any]]) -> tuple[int, int, int]:
@@ -169,7 +124,6 @@ def account_checks(proof: dict[str, Any]) -> dict[str, Any]:
     rows: list[dict[str, Any]] = proof["ledger"]
     idx = {row["date"]: i for i, row in enumerate(rows)}
     trades: list[dict[str, Any]] = proof.get("trades") or []
-    held = _held_margins(rows, idx, trades)
     opened = _entry_margins(rows, idx, trades)
     failed = [r for r in rows if r["cash_shortfall"]]
     episodes, max_bars, max_sessions = _underwater_episode_stats(rows)
@@ -179,7 +133,7 @@ def account_checks(proof: dict[str, Any]) -> dict[str, Any]:
     min_free = math.inf
     for i, row in enumerate(rows):
         wealth = float(row["account_value_rub"])
-        free, posted = _row_free_and_posted(row, held[i])
+        free, posted = _row_free_and_posted(row)
         min_free = min(min_free, free)
         m_active = max(prev_posted, posted, opened[i])
         d_peak = _step_peak_deficit(prev_wealth, wealth, prev_free, free, m_active)
@@ -259,24 +213,14 @@ def annualize_twr(
 
 
 def _account_series(
-    proof: dict[str, Any],
-    rows: list[dict[str, Any]],
-    idx: dict[str, int],
-    initial: float,
-    prices: list[float],
+    proof: dict[str, Any], rows: list[dict[str, Any]], idx: dict[str, int]
 ) -> tuple[list[float], list[float], list[float], list[float], bool]:
-    trades: list[dict[str, Any]] = proof.get("trades") or []
-    held = _held_margins(rows, idx, trades)
-    opened = _entry_margins(rows, idx, trades)
-    if automatic(proof.get("selection", {})):
-        values = [float(r["account_value_rub"]) for r in rows]
-        pairs = [_row_free_and_posted(r, held[i]) for i, r in enumerate(rows)]
-        frees = [p[0] for p in pairs]
-        posteds = [p[1] for p in pairs]
-        return values, frees, posteds, opened, any(r["cash_shortfall"] for r in rows)
-    cumulative_net = [float(r["cumulative_net_rub"]) for r in rows]
-    overlay = lqdt_overlay_values(initial, cumulative_net, held, prices)
-    return overlay.values, list(overlay.free_values), held, opened, bool(overlay.shortfall_rows)
+    opened = _entry_margins(rows, idx, proof.get("trades") or [])
+    values = [float(r["account_value_rub"]) for r in rows]
+    pairs = [_row_free_and_posted(r) for r in rows]
+    frees = [p[0] for p in pairs]
+    posteds = [p[1] for p in pairs]
+    return values, frees, posteds, opened, any(r["cash_shortfall"] for r in rows)
 
 
 def _step_twr_factor(
@@ -336,7 +280,7 @@ def annualized_returns(
     proof: dict[str, Any], marks: dict[str, float], split: EvaluationSplit
 ) -> dict[str, Any]:
     """Two independently annualized wealth returns on the same dates, in percentage points."""
-    initial = _initial_capital(proof)
+    require_sized(proof)
     start, train_end = split.training[0], split.training[-1]
     end = split.validation[-1] if split.validation else train_end
     ledger: list[dict[str, Any]] = proof["ledger"]
@@ -345,7 +289,7 @@ def annualized_returns(
     prices = [marks[r["date"]] for r in rows]
     if not all(math.isfinite(v) and v > 0 for v in prices):
         raise W0Error("Непригодная отметка LQDT в расчётном периоде.")
-    values, frees, posteds, opened, shortfalls = _account_series(proof, rows, idx, initial, prices)
+    values, frees, posteds, opened, shortfalls = _account_series(proof, rows, idx)
     anchor = train_end if split.validation else start
     a_i, b_i = idx[anchor], len(rows) - 1
     mant, exp_sum, any_deficit = _twr_period_factor(values, frees, posteds, opened, a_i, b_i)
@@ -446,16 +390,12 @@ def matched_period_excess(
 
 
 def _auto_train_open_wealth(
-    proof: dict[str, Any],
-    ledger: list[dict[str, Any]],
-    s_i: int,
-    marks: dict[str, float],
-    held: list[float],
+    proof: dict[str, Any], ledger: list[dict[str, Any]], s_i: int, marks: dict[str, float]
 ) -> float:
     if s_i == 0:
         return _initial_capital(proof)
     prev_row = ledger[s_i - 1]
-    free_prev, posted_prev = _row_free_and_posted(prev_row, held[s_i - 1])
+    free_prev, posted_prev = _row_free_and_posted(prev_row)
     grown = _grow_cash(free_prev, marks.get(prev_row["date"]), marks.get(ledger[s_i]["date"]))
     return grown + posted_prev
 
@@ -466,7 +406,6 @@ def period_evaluation(
     """Return ``(net_change, hurdle, train_x, result_x)`` for the evaluated split."""
     ledger: list[dict[str, Any]] = proof["ledger"]
     index = {row["date"]: i for i, row in enumerate(ledger)}
-    trades: list[dict[str, Any]] = proof.get("trades") or []
     train_start, train_end = split.training[0], split.training[-1]
     s_i, e_i = index[train_start], index[train_end]
     prev_day = ledger[s_i - 1]["date"] if s_i > 0 else None
@@ -476,36 +415,28 @@ def period_evaluation(
     h_train = margin_hurdle_at(proof, index, marks, train_end)
     train_net = net_train - net_prev
     train_hurdle = h_train - h_prev
-    is_auto = automatic(proof.get("selection", {}))
-    held = _held_margins(ledger, index, trades) if is_auto else []
-    topups = _topup_hurdle_series(ledger, marks, _initial_capital(proof), held) if is_auto else []
-    if is_auto:
-        train_open = _auto_train_open_wealth(proof, ledger, s_i, marks, held)
-        train_x = matched_period_excess(
-            float(ledger[e_i]["account_value_rub"]),
-            train_open,
-            topups[e_i],
-            topups[s_i],
-            marks.get(train_start),
-            marks.get(train_end),
-        )
-    else:
-        train_x = train_net - train_hurdle
+    require_sized(proof)
+    topups = _topup_hurdle_series(ledger, marks, _initial_capital(proof))
+    train_x = matched_period_excess(
+        float(ledger[e_i]["account_value_rub"]),
+        _auto_train_open_wealth(proof, ledger, s_i, marks),
+        topups[e_i],
+        topups[s_i],
+        marks.get(train_start),
+        marks.get(train_end),
+    )
     if not split.validation:
         return train_net, train_hurdle, train_x, train_x
     val_end = split.validation[-1]
     v_i = index[val_end]
     net_change = float(ledger[v_i]["cumulative_net_rub"]) - net_train
     hurdle = margin_hurdle_at(proof, index, marks, val_end) - h_train
-    if is_auto:
-        result_x = matched_period_excess(
-            float(ledger[v_i]["account_value_rub"]),
-            float(ledger[e_i]["account_value_rub"]),
-            topups[v_i],
-            topups[e_i],
-            marks.get(train_end),
-            marks.get(val_end),
-        )
-    else:
-        result_x = net_change - hurdle
+    result_x = matched_period_excess(
+        float(ledger[v_i]["account_value_rub"]),
+        float(ledger[e_i]["account_value_rub"]),
+        topups[v_i],
+        topups[e_i],
+        marks.get(train_end),
+        marks.get(val_end),
+    )
     return net_change, hurdle, train_x, result_x

@@ -9,7 +9,7 @@ export function windowPlan(leaf) {
     const req = structuredClone(saved.req);
     // A completed selection may carry resolved execution metadata. It is evidence
     // for its old run, not an override of newly chosen global research settings.
-    for (const key of ['initial_capital_rub', 'slippage_ticks', 'quantity', 'execution_reference']) delete req[key];
+    for (const key of ['initial_capital_rub', 'slippage_ticks', 'execution_reference']) delete req[key];
     if ('timeframe' in req) req.timeframe = state.preferences.timeframe;
     req.fill = strategyFill(req.strategy);
     return { req, common: saved.common };

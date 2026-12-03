@@ -202,7 +202,7 @@ def test_replay_matches_native_cash_flows_on_real_study(tmp_path, quantity, pref
         assert all(got[k] == v for k, v in expected.items()), (got, expected)
 
 
-def test_reference_cost_components_keep_scaling_and_rounding(monkeypatch):
+def test_reference_cost_components_are_unit_sized_and_rounded(monkeypatch):
     from types import SimpleNamespace
     from typing import cast
 
@@ -217,7 +217,7 @@ def test_reference_cost_components_keep_scaling_and_rounding(monkeypatch):
             spec=SimpleNamespace(
                 pair={"near": "near", "far": "far"},
                 inputs=SimpleNamespace(contracts="source"),
-                execution={"quantity": 3, "slippage_ticks": 1.5},
+                execution={"slippage_ticks": 1.5},
             ),
             ref_near=100.0,
             ref_far=105.0,
@@ -233,7 +233,9 @@ def test_reference_cost_components_keep_scaling_and_rounding(monkeypatch):
 
     monkeypatch.setattr(carry_route, "side_cost", side_cost)
     assert carry_route.reference_costs(state) == {"exchange": 0.004, "slippage": 0.005}
-    assert _entry_costs(state) == {"exchange": 0.01, "slippage": 0.01}
+    # The proof journal is unit-sized: only the funded sizing pass multiplies a cost by the
+    # contract count, so here the reference cost is rounded to kopecks and never scaled.
+    assert _entry_costs(state) == {"exchange": 0.0, "slippage": 0.01}
     assert (
         calls
         == [(1.5, [(contracts["near"], 100.0), (contracts["far"], 105.0)], 1, "2026-11-02")] * 2

@@ -17,6 +17,7 @@ from typing import cast as _cast  # Narrow partially unknown pyarrow-stub callab
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from moex_spread_lab.core.constants import PARQUET_ZSTD_LEVEL
 from moex_spread_lab.core.w0 import sha256_file
 
 from .bar_types import DataLakeError
@@ -60,7 +61,14 @@ def atomic_write_parquet(path: Path, table: pa.Table) -> None:
             prefix=f".{path.name}.", suffix=".tmp", dir=path.parent, delete=False
         ) as handle:
             temporary = Path(handle.name)
-        _cast(Any, pq.write_table)(table, temporary, compression="zstd", version="2.6")
+        _cast(Any, pq.write_table)(
+            table,
+            temporary,
+            compression="zstd",
+            compression_level=PARQUET_ZSTD_LEVEL,
+            use_dictionary=False,
+            version="2.6",
+        )
         os.replace(temporary, path)
         temporary = None
     finally:

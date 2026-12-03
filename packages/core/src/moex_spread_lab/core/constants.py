@@ -127,6 +127,7 @@ REFRESH_DOWNLOAD_PCT_START = 10  # why: downloading starts at 10% (some of the b
 REFRESH_DOWNLOAD_PCT_SPAN = 75  # why: downloading owns 10..85 of the bar; the remaining 15% belongs to contracts, validation and apply.
 
 ZSTD_LEVEL = 19  # why: zstd compression level for cold archives; high enough for meaningful size reduction without the long compress time of levels 20+.
+PARQUET_ZSTD_LEVEL = 3  # why: measured on a 100,000-row bar fixture with PyArrow 26.0.1; preserves compact files while improving write time and peak memory versus default settings.
 
 # ---------------------------------------------------------------------------
 # Data — lake retention & stores

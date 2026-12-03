@@ -14,7 +14,7 @@ dependencies = [
     "msl-web",
     "openpyxl>=3.1,<4",
     "optuna>=5.1.0",
-    "pyarrow>=18,<20",
+    "pyarrow>=26.0.1",
     "zstandard>=0.23,<1",
 ]
 
@@ -94,7 +94,7 @@ dev = [
     "deptry>=0.25.1",
     "jscpd>=5.4.3",
     "lizard>=1.17,<2",
-    "pyarrow-stubs==19.4",
+    "pyarrow-stubs==20.0.0.20260819",
     "pytest>=8.3,<10",
     "pytest-subtests>=0.14,<1",
     "pytest-testmon>=2.3,<3",

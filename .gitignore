@@ -27,6 +27,7 @@ coverage/
 .coverage
 .coverage.*
 coverage-*.xml
+.hypothesis/
 *.log
 *.sqlite*
 

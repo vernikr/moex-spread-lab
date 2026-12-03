@@ -10,7 +10,9 @@ import pytest
 from candle_evidence_fixtures import with_inventory
 from mart_test_fixtures import add_mart_support
 from moex_spread_lab.data import universe as _universe
+from moex_spread_lab.data.lake import refresh_orchestrator
 from moex_spread_lab.data.lake.inputs_manifest import read_inputs_manifest
+from moex_spread_lab.data.lake.iss_refresh import IssRefreshFetcher
 from moex_spread_lab.data.lake.refresh_orchestrator import (
     RefreshOptions,
     SegmentFetchResult,
@@ -260,3 +262,98 @@ def test_validation_is_deferred_and_unique_files_are_parsed_once(tmp_path, monke
     assert "verify_active" in report["phase_timings_seconds"]
     percents = [p["percent"] for p in progress if "percent" in p]
     assert percents == sorted(percents)
+
+
+def test_failed_candle_segment_skips_contract_and_history_pulls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("MOEX_OFFLINE_ONLY", raising=False)
+    p0, p1 = _universe.PAIRS[:2]
+    calls: list[str] = []
+
+    class Fetcher:
+        def __call__(self, seg: dict[str, object]) -> SegmentFetchResult:
+            if seg["pair_id"] == p0["pair_id"]:
+                return SegmentFetchResult(obtained=False, reason_code="source_refused")
+            return SegmentFetchResult(obtained=True, payload_files={})
+
+        def prepare_contracts(self, _staging: Path, _segments: object) -> tuple[dict, list]:
+            calls.append("contracts")
+            return {}, []
+
+        def prepare_history(self, _staging: Path, _segments: object, _progress: object) -> tuple:
+            calls.append("history")
+            return {}, []
+
+    options = RefreshOptions(registry=(p0, p1), timeframes=("1d",), sleep_fn=lambda _: None)
+    report = run_refresh(tmp_path, Fetcher(), options=options)
+    assert report["status"] == "failed"
+    assert calls == []
+
+
+def test_staging_directories_of_other_days_are_pruned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("MOEX_OFFLINE_ONLY", raising=False)
+    p0, _p1 = _universe.PAIRS[:2]
+    stale = tmp_path / "data/analytics/refresh-staging/previous-day-scope"
+    stale.mkdir(parents=True)
+    (stale / "completed.json").write_text("{}", encoding="utf-8")
+
+    def fetcher(_seg: dict[str, object]) -> SegmentFetchResult:
+        return SegmentFetchResult(obtained=False, reason_code="source_refused")
+
+    options = RefreshOptions(registry=(p0,), timeframes=("1d",), sleep_fn=lambda _: None)
+    run_refresh(tmp_path, fetcher, options=options)
+    assert not stale.exists()
+    assert len(list((tmp_path / "data/analytics/refresh-staging").iterdir())) == 1
+
+
+def test_refresh_report_is_written_once_with_timings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("MOEX_OFFLINE_ONLY", raising=False)
+    p0, _p1 = _universe.PAIRS[:2]
+    written: list[Path] = []
+    real = refresh_orchestrator.atomic_write_json
+
+    def counting(path: Path, payload: object) -> None:
+        written.append(path)
+        real(path, payload)
+
+    monkeypatch.setattr(refresh_orchestrator, "atomic_write_json", counting)
+
+    def fetcher(_seg: dict[str, object]) -> SegmentFetchResult:
+        return SegmentFetchResult(obtained=False, reason_code="source_refused")
+
+    options = RefreshOptions(registry=(p0,), timeframes=("1d",), sleep_fn=lambda _: None)
+    run_refresh(tmp_path, fetcher, options=options)
+    assert written == [refresh_orchestrator.report_path(tmp_path)]
+
+
+def test_failed_leg_is_not_retried_for_later_segments_sharing_it(monkeypatch) -> None:
+    attempts: list[tuple[str, str]] = []
+
+    def fake_leg(_self, secid, tf, _start, _end):
+        attempts.append((secid, tf))
+        return "retryable"
+
+    monkeypatch.setattr(IssRefreshFetcher, "_fetch_leg", fake_leg)
+    fetcher = IssRefreshFetcher.__new__(IssRefreshFetcher)
+    fetcher.bounds = {}
+    fetcher.completed = {}
+    fetcher.failed = {}
+    fetcher.availability = {}
+    fetcher.failure_detail = None
+    fetcher.check_cancelled = lambda: None
+    shared = {
+        "near": "CNYRUBF",
+        "timeframe": "1d",
+        "window_from": "2026-01-01",
+        "window_till": "2026-06-01",
+    }
+    first = fetcher({**shared, "far": "CRZ6"})
+    second = fetcher({**shared, "far": "CRH7"})
+    assert (first.obtained, second.obtained) == (False, False)
+    assert second.reason_code == "retryable"
+    assert attempts == [("CNYRUBF", "1d")]

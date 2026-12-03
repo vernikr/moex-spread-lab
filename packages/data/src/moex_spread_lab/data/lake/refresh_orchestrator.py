@@ -191,6 +191,7 @@ def _prepare_staging(root: Path, plan: dict[str, Any]) -> tuple[Path, dict[str, 
     )
     staging = root / STAGING_RELATIVE_PATH / scope
     staging.mkdir(parents=True, exist_ok=True)
+    _prune_staging(root / STAGING_RELATIVE_PATH, staging)
     try:
         cache = json.loads((staging / "completed.json").read_text())
     except (OSError, ValueError):
@@ -198,7 +199,18 @@ def _prepare_staging(root: Path, plan: dict[str, Any]) -> tuple[Path, dict[str, 
     return staging, cast(dict[str, Any], cache) if isinstance(cache, dict) else {}
 
 
-def _save_report(root: Path, report: dict[str, Any]) -> dict[str, Any]:
+def _prune_staging(staging_root: Path, keep: Path) -> None:
+    """A scope hash embeds the day, so staging directories of other days can never be resumed."""
+    try:
+        entries = list(staging_root.iterdir())
+    except OSError:
+        return
+    for entry in entries:
+        if entry.name != keep.name and entry.is_dir():
+            shutil.rmtree(entry, ignore_errors=True)
+
+
+def _finalize_report(root: Path, report: dict[str, Any]) -> dict[str, Any]:
     previous = read_last_refresh_report(root) or {}
     report["checked_at"] = datetime.now(UTC).isoformat(timespec="seconds")
     report["last_successful_check"] = (
@@ -206,8 +218,55 @@ def _save_report(root: Path, report: dict[str, Any]) -> dict[str, Any]:
         if report["status"] in {"applied", "unchanged"}
         else previous.get("last_successful_check")
     )
-    atomic_write_json(report_path(root), report)
     return report
+
+
+def _save_report(root: Path, report: dict[str, Any]) -> dict[str, Any]:
+    final = _finalize_report(root, report)
+    atomic_write_json(report_path(root), final)
+    return final
+
+
+def _collect_auxiliary(
+    fetcher: SegmentFetcher,
+    plan: dict[str, Any],
+    staging: Path,
+    candle_failed: bool,
+    progress: ProgressCallback | None,
+) -> tuple[dict[str, bytes], list[dict[str, Any]]]:
+    """Contract specifications and funding history are unusable once a required candle window failed."""
+    files: dict[str, bytes] = {}
+    reports: list[dict[str, Any]] = []
+    if candle_failed:
+        return files, reports
+    prepare_contracts = getattr(fetcher, "prepare_contracts", None)
+    if prepare_contracts is not None:
+        if progress:
+            progress(
+                {
+                    "stage": "contracts",
+                    "percent": REFRESH_PCT_CONTRACTS,
+                    "label": "Загрузка недостающих спецификаций контрактов…",
+                }
+            )
+        try:
+            contract_files, reports = cast(
+                tuple[dict[str, bytes], list[dict[str, Any]]],
+                prepare_contracts(staging, plan["required"]),
+            )
+        except (OSError, ValueError, KeyError, TypeError):
+            contract_files = {}
+            reports = [{"id": "contract:all", "obtained": False, "reason_code": "invalid_data"}]
+        files.update(contract_files)
+    prepare_history = getattr(fetcher, "prepare_history", None)
+    if prepare_history is not None:
+        history_files, history_reports = cast(
+            tuple[dict[str, bytes], list[dict[str, Any]]],
+            prepare_history(staging, plan["required"], progress),
+        )
+        files.update(history_files)
+        reports.extend(history_reports)
+    return files, reports
 
 
 def _collect(
@@ -241,31 +300,11 @@ def _collect(
         reports.append(_fetch_segment(seg, fetcher, options, inputs))
     if cancelled:
         cancelled()
-    contract_files: dict[str, bytes] = {}
-    contract_reports: list[dict[str, Any]] = []
-    prepare_contracts = getattr(fetcher, "prepare_contracts", None)
-    if prepare_contracts is not None:
-        if progress:
-            progress(
-                {
-                    "stage": "contracts",
-                    "percent": REFRESH_PCT_CONTRACTS,
-                    "label": "Загрузка недостающих спецификаций контрактов…",
-                }
-            )
-        try:
-            contract_files, contract_reports = prepare_contracts(staging, plan["required"])
-        except (OSError, ValueError, KeyError, TypeError):
-            contract_reports = [
-                {"id": "contract:all", "obtained": False, "reason_code": "invalid_data"}
-            ]
-    prepare_history = getattr(fetcher, "prepare_history", None)
-    history_files: dict[str, bytes] = {}
-    if prepare_history is not None:
-        history_files, history_reports = prepare_history(staging, plan["required"], progress)
-        contract_reports.extend(history_reports)
+    auxiliary_files, auxiliary_reports = _collect_auxiliary(
+        fetcher, plan, staging, any(not item["obtained"] for item in reports), progress
+    )
     staged: dict[str, bytes] = {}
-    if all(item["obtained"] for item in [*reports, *contract_reports]):
+    if all(item["obtained"] for item in [*reports, *auxiliary_reports]):
         if progress:
             progress(
                 {
@@ -281,9 +320,8 @@ def _collect(
             "Проверка собранных свечных окон…",
         ):
             staged = inputs.validate(plan["required"], reports, cancelled, progress)
-    staged.update(contract_files)
-    staged.update(history_files)
-    reports.extend(contract_reports)
+    staged.update(auxiliary_files)
+    reports.extend(auxiliary_reports)
     return staged, reports
 
 
@@ -347,7 +385,7 @@ def _run(
         else 0,
     }
     if failed:
-        return _save_report(
+        return _finalize_report(
             root,
             {
                 **report,
@@ -384,7 +422,7 @@ def _run(
     except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
         raise
     except (OSError, ValueError):
-        return _save_report(
+        return _finalize_report(
             root,
             {
                 **report,
@@ -396,7 +434,7 @@ def _run(
             },
         )
     shutil.rmtree(root / STAGING_RELATIVE_PATH, ignore_errors=True)
-    return _save_report(
+    return _finalize_report(
         root,
         {
             **report,

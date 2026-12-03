@@ -160,6 +160,7 @@ class IssRefreshFetcher:
         self.bounds = _bounds(plan)
         self.contract_catalog: list[dict[str, Any]] | None = None
         self.completed: dict[tuple[str, str], tuple[str, bytes]] = {}
+        self.failed: dict[tuple[str, str], str] = {}
         self.availability: dict[str, dict[str, Any]] = {}
         self.failure_detail: str | None = None
 
@@ -301,10 +302,13 @@ class IssRefreshFetcher:
         for leg in ("near", "far"):
             secid, tf = seg[leg], seg["timeframe"]
             key = (secid, tf)
+            if key in self.failed:
+                return SegmentFetchResult(False, self.failed[key])
             if key not in self.completed:
                 start, end = self.bounds.get(key, (seg["window_from"], seg["window_till"]))
                 result = self._fetch_leg(secid, tf, start, min(end, date.today().isoformat()))
                 if isinstance(result, str):
+                    self.failed[key] = result
                     return SegmentFetchResult(False, result, detail=self.failure_detail)
                 self.completed[key] = result
             rel, raw = self.completed[key]

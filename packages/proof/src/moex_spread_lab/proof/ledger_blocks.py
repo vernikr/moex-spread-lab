@@ -6,7 +6,6 @@ from collections.abc import Sequence
 from math import fsum
 from typing import Any, cast
 
-from moex_spread_lab.accounting.sizing_fast import unique_entry_intents
 from moex_spread_lab.core.universe import PAIR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error
 
@@ -19,41 +18,41 @@ def funding_ledger(
     trades: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     """Daily journal for settlement-priced (funding/carry) strategies."""
-    by_entry = unique_entry_intents(trades)
-    by_exit: dict[str, dict[str, Any]] = {}
+    by_entry: dict[str, list[dict[str, Any]]] = {}
+    by_exit: dict[str, list[dict[str, Any]]] = {}
     for trade in trades:
-        day = trade["exit"]["date"]
-        if day in by_exit:
-            raise W0Error(
-                f"Два выхода на одну дату ({day}): "
-                "перекрывающиеся позиции не поддерживаются одним счётом окна."
-            )
-        by_exit[day] = trade
+        by_entry.setdefault(trade["entry"]["date"], []).append(trade)
+        by_exit.setdefault(trade["exit"]["date"], []).append(trade)
     labels = events(trades)
     cumulative = 0.0
-    held_quantity = 0
+    held: set[int] = set()
+    quantities: dict[int, int] = {int(t["number"]): int(t.get("quantity", 1)) for t in trades}
     ledger: list[dict[str, Any]] = []
     for row in daily_rows:
         day = row["date"]
         step_mark = float(row["gross_pnl_increment"])
         step_cost = 0.0
-        exiting = by_exit.get(day)
-        entering = by_entry.get(day)
-        if exiting is not None and not exiting["open_at_end"]:
-            step_cost += sum(cast(dict[str, float], exiting["exit"]["costs"] or {}).values())
-            held_quantity = 0
-        if entering is not None:
+        for exiting in by_exit.get(day, []):
+            if not exiting["open_at_end"]:
+                step_cost += sum(cast(dict[str, float], exiting["exit"]["costs"] or {}).values())
+                held.discard(int(exiting["number"]))
+        for entering in by_entry.get(day, []):
             step_cost += sum(cast(dict[str, float], entering["entry"]["costs"] or {}).values())
-            held_quantity = int(entering.get("quantity", 1))
-            if exiting is entering and not entering["open_at_end"]:
-                held_quantity = 0
+            num = int(entering["number"])
+            if not entering["open_at_end"] and entering["exit"]["date"] == day:
+                step_cost += sum(
+                    cast(dict[str, float], entering["exit"]["costs"] or {}).values()
+                )
+            else:
+                held.add(num)
         cumulative += step_mark - step_cost
         is_open = bool(row["position"])
+        held_quantity = sum(quantities[num] for num in held) if is_open else 0
         ledger.append(
             {
                 "date": day,
                 "position": -1 if is_open else 0,
-                "quantity": held_quantity if is_open else 0,
+                "quantity": held_quantity,
                 "mark_pnl_rub": round(step_mark, 2),
                 "funding_rub": round(row["daily_funding_included_rub"], 2),
                 "costs_rub": round(step_cost, 2),
@@ -177,6 +176,9 @@ def sizing_unit(
             "far": row["far_close"],
             "spread": row["spread_value"],
             "volume_eligible": positive_pair_volume(row),
+            "near_volume": row.get("near_volume"),
+            "far_volume": row.get("far_volume"),
+            "spread_volume": None,
             "funding_rub": journal.get(row["date"], {}).get("funding_rub"),
             "funding_contracts": journal.get(row["date"], {}).get("funding_contracts", 0),
         }

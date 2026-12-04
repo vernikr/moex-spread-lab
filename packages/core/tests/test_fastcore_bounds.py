@@ -32,6 +32,8 @@ def _metrics(specs, rows=ROWS):
         array("B", [1] * 6),
         array("B", [1] * 6),
         array("B", [1] * 6),
+        array("d", [1000.0] * 6),
+        array("i", [100000] * 6),
         rows,
         specs,
         30000.0,
@@ -75,11 +77,12 @@ def test_spec_exit_index_out_of_range_raises() -> None:
         _metrics([_spec(0, 99)])
 
 
-def test_spec_unsorted_or_duplicate_entries_raise() -> None:
+def test_spec_unsorted_entries_raise() -> None:
     with pytest.raises(ValueError, match="sorted by entry_idx"):
         _metrics([_spec(2, 4, 0), _spec(1, 3, 1)])
-    with pytest.raises(ValueError, match="sorted by entry_idx"):
-        _metrics([_spec(1, 3, 0), _spec(1, 4, 1)])
+    # Same entry_idx (concurrent entries on one bar) is now allowed: the portfolio
+    # replay sizes each spec against the wealth remaining after the others.
+    _metrics([_spec(1, 3, 0), _spec(1, 4, 1)])
 
 
 def test_spec_orig_index_out_of_range_raises() -> None:

@@ -1,4 +1,4 @@
-"""Reversible negative free-cash gating and C99 fill-wealth parity (max-affordable.v5)."""
+"""Reversible negative free-cash gating and C99 fill-wealth parity (volume-capped.v1)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ from moex_spread_lab.accounting.position_sizing import SIZING_POLICY, maximum_qu
 from moex_spread_lab.accounting.sizing_fast import Terms, size_proof_fast_c
 from moex_spread_lab.core import _fastcore_loader as loader
 from moex_spread_lab.core.settings import ResearchSettings
-from moex_spread_lab.core.w0 import W0Error
 
 
 def _make_unit(
@@ -36,6 +35,9 @@ def _make_unit(
             "near_open": px,
             "far_open": 50000.0,
             "volume_eligible": True,
+            "spread_volume": 1_000_000,
+            "near_volume": 1_000_000,
+            "far_volume": 1_000_000,
             "funding_rub": None,
             "funding_contracts": 0,
         }
@@ -104,7 +106,7 @@ def _assert_three_way_parity(
     with patch("moex_spread_lab.accounting.position_sizing.load_fastcore", return_value=None):
         py_metrics = size_proof(deepcopy(unit), marks, settings, contracts, metrics_only=True)
 
-    assert full["sizing"]["policy"] == SIZING_POLICY == "max-affordable.v5"
+    assert full["sizing"]["policy"] == SIZING_POLICY == "max-affordable-volume-capped.v1"
     assert full["summary"]["ledger_reconciliation_rub"] == 0.0
     assert [t["quantity"] for t in full["trades"]] == [t["quantity"] for t in c_metrics["trades"]]
     assert [t["quantity"] for t in full["trades"]] == [t["quantity"] for t in py_metrics["trades"]]
@@ -220,6 +222,8 @@ def test_c99_unconditional_fill_wealth_update_when_exit_has_no_costs() -> None:
         array("B", [1, 1, 1, 1]),
         array("B", [1, 1, 1, 1]),
         array("B", [1, 1, 1, 1]),
+        array("d", [1_000_000.0] * 4),
+        array("i", [1_000_000] * 4),
         rows,
         specs,
         35000.0,
@@ -246,6 +250,8 @@ def test_c99_unconditional_fill_wealth_update_when_exit_has_no_costs() -> None:
         array("B", [1, 1, 1, 1]),
         array("B", [1, 1, 1, 1]),
         array("B", [1, 1, 1, 1]),
+        array("d", [1_000_000.0] * 4),
+        array("i", [1_000_000] * 4),
         rows,
         specs_loss_then_gain,
         35000.0,
@@ -265,23 +271,32 @@ def test_lqdt_overlay_exposes_per_step_free_values() -> None:
     assert list(overlay.values) == pytest.approx([100.0, -40.0, 20.0])
 
 
-def test_duplicate_entry_dates_fail_closed_in_every_engine() -> None:
-    """Two signals on one date cannot share a finite account: no silent overwrite."""
+def test_concurrent_entry_dates_are_sized_against_one_shared_budget() -> None:
+    """Two signals on one date now coexist: each entry sizes against the wealth
+    remaining after the trades already opened on that bar (volume-capped spread
+    entry, sub-issue #508). No silent overwrite; no single-position rejection."""
     unit, marks, contracts = _make_unit(
         (100.0, 101.0, 102.0, 103.0, 104.0, 105.0, 106.0),
         ((0, 2), (0, 3)),
     )
+    # A tiny reference volume makes the entry volume cap bind at 1 spread, so the
+    # first same-day trade does not consume the whole account and the second can
+    # still open against the wealth left over.
+    for row in unit["series"]:
+        row.update(spread_volume=20.0, near_volume=20.0, far_volume=20.0)
     settings = ResearchSettings()
-    message = "Два входа сигнала на одну дату"
-    with pytest.raises(W0Error, match=message):
-        size_proof(deepcopy(unit), marks, settings, contracts, metrics_only=False)
-    with pytest.raises(W0Error, match=message):
-        size_proof(deepcopy(unit), marks, settings, contracts, metrics_only=True)
-    with (
-        patch("moex_spread_lab.accounting.position_sizing.load_fastcore", return_value=None),
-        pytest.raises(W0Error, match=message),
-    ):
-        size_proof(deepcopy(unit), marks, settings, contracts, metrics_only=True)
+    # The two same-day entries must both be accepted (not fail-closed).
+    full = size_proof(deepcopy(unit), marks, settings, contracts, metrics_only=False)
+    assert len(full["trades"]) == 2
+    # The second same-day trade sizes against the wealth left after the first.
+    assert full["trades"][1]["sizing"]["available_capital_rub"] <= (
+        full["trades"][0]["sizing"]["available_capital_rub"]
+    )
+    # Metrics-only and the Python fallback agree with the full replay.
+    c_metrics = size_proof(deepcopy(unit), marks, settings, contracts, metrics_only=True)
+    with patch("moex_spread_lab.accounting.position_sizing.load_fastcore", return_value=None):
+        py_metrics = size_proof(deepcopy(unit), marks, settings, contracts, metrics_only=True)
+    assert len(c_metrics["trades"]) == len(py_metrics["trades"]) == 2
 
 
 def test_summary_excess_over_lqdt_rub_is_the_trade_sum_estimate() -> None:

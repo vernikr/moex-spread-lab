@@ -149,6 +149,7 @@ class GlobalPeriodTests(unittest.TestCase):
                     "optuna_startup_trials": 10,
                     "search_parameter_bounds": {},
                     "search_start_parameters": {},
+                    "entry_volume_cap_percent": 5.0,
                 },
             )
             self.assertFalse(settings_path(root).exists())
@@ -203,7 +204,7 @@ class ResearchSettingsBoundaryTests(unittest.TestCase):
 
     def test_metadata_carries_schema_marker_and_survives_roundtrip(self):
         settings = ResearchSettings()
-        self.assertEqual(settings.metadata()["schema"], "research-settings.v2")
+        self.assertEqual(settings.metadata()["schema"], "research-settings.v3")
         for key in ResearchSettings.__dataclass_fields__:
             if key not in {
                 "optuna_trials",
@@ -277,7 +278,7 @@ def test_retired_screen_preferences_migrate_without_losing_active_settings(
     snapshot = ResearchSettings.load(tmp_path)
     assert path.read_text() == raw
     metadata = snapshot.metadata()
-    assert metadata["schema"] == "research-settings.v2"
+    assert metadata["schema"] == "research-settings.v3"
     assert not {"allow_failed_volume", "allow_failed_capital"}.intersection(metadata)
     for key, value in legacy.items():
         if key not in {"schema", "allow_failed_volume", "allow_failed_capital"}:

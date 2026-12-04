@@ -207,10 +207,6 @@ def _pluginreport_for(
         far_expiry=leg_contracts[far].get("expiry"),
         account=account,
     )
-    if metrics_only:
-        for row in report["daily"]:
-            row.pop("near_volume", None)
-            row.pop("far_volume", None)
     return report
 
 
@@ -278,6 +274,10 @@ def sizing_intent_payload(
             "spread": round(
                 row["near_settle"] * state.near_mult - row["far_settle"] * state.far_mult, 8
             ),
+            "volume_eligible": True,
+            "near_volume": row.get("near_volume"),
+            "far_volume": row.get("far_volume"),
+            "spread_volume": None,
             "funding_rub": round(row["daily_funding_included_rub"], 8),
             "funding_contracts": UNIT_QUANTITY if row["position"] else 0,
         }

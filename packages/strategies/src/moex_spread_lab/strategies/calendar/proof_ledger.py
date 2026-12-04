@@ -5,12 +5,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from moex_spread_lab.accounting.sizing_fast import unique_entry_intents
-
 from ..base import elapsed_calendar_days
 from ..calendar_ruonia.engine import QUARTER_DAYS
 
-_COMPACT_KEYS = "date session_date benchmark_mark_date near far near_open far_open spread volume_eligible entry_eligible exit_eligible point_value_rub"
+_COMPACT_KEYS = "date session_date benchmark_mark_date near far near_open far_open spread volume_eligible entry_eligible exit_eligible spread_volume near_volume far_volume point_value_rub"
 _EVENT_KEYS = "date spread_fill spread_fill_rel near_price far_price spread_volume near_volume far_volume costs"
 _FULL_KEYS = "date timestamp session_date benchmark_mark_date timeframe near far near_open far_open spread spread_open spread_rel spread_open_rel spread_last_trade_rel spread_last_trade spread_volume volume_eligible signal_eligible entry_eligible exit_eligible spread_trades near_volume far_volume days_to_near_expiry dev_pp ruonia_rate_pct ruonia_rate_date rate_price_per_pp margin_rub point_value_rub"
 _LEG_KEYS = "date spread_fill near_price far_price"
@@ -39,11 +37,11 @@ def elapsed_days(start: str, end: str) -> float:
 @dataclass
 class _LedgerSim:
     quantity: int
-    by_entry: dict[str, dict[str, Any]]
+    by_entry: dict[str, list[dict[str, Any]]]
     by_num: dict[int, dict[str, Any]]
     marked: dict[int, float]
     disp_marked: dict[int, float] = field(default_factory=dict)
-    position: dict[str, Any] | None = None
+    open_trades: list[dict[str, Any]] = field(default_factory=list)
     cumulative: float = 0.0
     ledger: list[dict[str, Any]] = field(default_factory=list)
 
@@ -56,6 +54,22 @@ def _record_mark(sim: _LedgerSim, num: int, raw_delta: float) -> float:
     return step
 
 
+def _position_sign(sim: _LedgerSim) -> int:
+    """Direction indicator (0/±1) for the ledger's `position` column.
+
+    `position` is an exposure flag for consumers (ledger_blocks, carry_*);
+    the held magnitude lives in the `quantity` column.
+    """
+    if not sim.open_trades:
+        return 0
+    net = sum(p["sign"] for p in sim.open_trades)
+    if net > 0:
+        return 1
+    if net < 0:
+        return -1
+    return sim.open_trades[0]["sign"]
+
+
 def _step_open_position(
     sim: _LedgerSim,
     row: dict[str, Any],
@@ -64,51 +78,59 @@ def _step_open_position(
     vol_ok: bool,
     ext_ok: bool,
 ) -> tuple[float, float]:
-    if sim.position is None:
-        return 0.0, 0.0
     close_pt, open_pt, open_fill = pts
-    num = int(sim.position["number"])
-    trade = sim.by_num[num]
-    forced = trade["reason"] == "end_of_window"
-    if trade["exit"]["date"] == day and (ext_ok or forced):
-        end = float(trade["exit"]["spread_fill"])
-        pt = open_pt if (open_fill and not forced) else close_pt
-        b = _record_mark(sim, num, sim.position["sign"] * (end - sim.position["mark"]) * pt)
-        e = sum(trade["exit"]["costs"].values())
-        sim.position = None
-        return b, e
-    if vol_ok:
-        c = float(row["spread_price"])
-        b = _record_mark(sim, num, sim.position["sign"] * (c - sim.position["mark"]) * close_pt)
-        sim.position["mark"] = c
-        return b, 0.0
-    return 0.0, 0.0
+    daily = cost = 0.0
+    for pos in list(sim.open_trades):
+        num = int(pos["number"])
+        trade = sim.by_num[num]
+        forced = trade["reason"] == "end_of_window"
+        if trade["exit"]["date"] == day and (ext_ok or forced):
+            end = float(trade["exit"]["spread_fill"])
+            pt = open_pt if (open_fill and not forced) else close_pt
+            b = _record_mark(sim, num, pos["sign"] * (end - pos["mark"]) * pt)
+            e = sum(trade["exit"]["costs"].values())
+            sim.open_trades.remove(pos)
+            daily += b
+            cost += e
+            continue
+        if vol_ok:
+            c = float(row["spread_price"])
+            b = _record_mark(sim, num, pos["sign"] * (c - pos["mark"]) * close_pt)
+            pos["mark"] = c
+            daily += b
+    return daily, cost
 
 
 def _step_entry_position(
     sim: _LedgerSim, row: dict[str, Any], day: str, point: float, vol_ok: bool, ent_ok: bool
 ) -> tuple[float, float]:
-    a = sim.by_entry.get(day) if ent_ok else None
-    if not a:
+    candidates = sim.by_entry.get(day) if ent_ok else None
+    if not candidates:
         return 0.0, 0.0
-    num = int(a["number"])
-    c = 1 if a["side"] == "long_spread" else -1
-    g = sum(a["entry"]["costs"].values())
-    d = float(a["entry"]["spread_fill"])
-    if a["exit"]["date"] == day and (
-        bool(row.get("exit_eligible", vol_ok)) or a["reason"] == "end_of_window"
-    ):
-        end = float(a["exit"]["spread_fill"])
-        b = _record_mark(sim, num, c * (end - d) * point)
-        return b, g + sum(a["exit"]["costs"].values())
-    if vol_ok:
-        e = float(row["spread_price"])
-        b = _record_mark(sim, num, c * (e - d) * point)
-        f = e
-    else:
-        b, f = 0.0, d
-    sim.position = {"sign": c, "mark": f, "number": num}
-    return b, g
+    daily = cost = 0.0
+    for a in candidates:
+        num = int(a["number"])
+        c = 1 if a["side"] == "long_spread" else -1
+        g = sum(a["entry"]["costs"].values())
+        d = float(a["entry"]["spread_fill"])
+        if a["exit"]["date"] == day and (
+            bool(row.get("exit_eligible", vol_ok)) or a["reason"] == "end_of_window"
+        ):
+            end = float(a["exit"]["spread_fill"])
+            b = _record_mark(sim, num, c * (end - d) * point)
+            daily += b
+            cost += g + sum(a["exit"]["costs"].values())
+            continue
+        if vol_ok:
+            e = float(row["spread_price"])
+            b = _record_mark(sim, num, c * (e - d) * point)
+            f = e
+        else:
+            b, f = 0.0, d
+        sim.open_trades.append({"sign": c, "mark": f, "number": num})
+        daily += b
+        cost += g
+    return daily, cost
 
 
 def simulate_marked_ledger(
@@ -120,9 +142,12 @@ def simulate_marked_ledger(
     open_fill: bool = False,
     reference_point: float | None = None,
 ) -> tuple[list[dict[str, Any]], dict[int, float], float]:
+    by_entry: dict[str, list[dict[str, Any]]] = {}
+    for trade in trades:
+        by_entry.setdefault(trade["entry"]["date"], []).append(trade)
     sim = _LedgerSim(
         quantity=quantity,
-        by_entry=unique_entry_intents(trades),
+        by_entry=by_entry,
         by_num={int(a["number"]): a for a in trades},
         marked={int(a["number"]): 0.0 for a in trades},
     )
@@ -151,8 +176,8 @@ def simulate_marked_ledger(
                 "date position quantity mark_pnl_rub costs_rub cumulative_net_rub",
                 (
                     day,
-                    sim.position["sign"] if sim.position else 0,
-                    sim.quantity if sim.position else 0,
+                    _position_sign(sim),
+                    sim.quantity * len(sim.open_trades),
                     round(a, 2),
                     round(b, 2),
                     round(sim.cumulative, 2),
@@ -182,6 +207,9 @@ def compact_series(
                 r.get("volume_eligible", r["min_volume"] > 0),
                 r.get("entry_eligible", r.get("volume_eligible", r["min_volume"] > 0)),
                 r.get("exit_eligible", r.get("volume_eligible", r["min_volume"] > 0)),
+                r.get("spread_volume", r["min_volume"]),
+                r["near_volume"],
+                r["far_volume"],
                 r["mult"],
             ),
         )

@@ -23,6 +23,9 @@ def setup(margin=5000, terminal=True):
             "near_open": 50000,
             "far_open": 50000,
             "volume_eligible": True,
+            "spread_volume": 1_000_000,
+            "near_volume": 1_000_000,
+            "far_volume": 1_000_000,
         }
         for d in DAYS
     ]

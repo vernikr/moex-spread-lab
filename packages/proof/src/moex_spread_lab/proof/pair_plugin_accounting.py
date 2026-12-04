@@ -141,6 +141,9 @@ def _priced_rows(
                     "far_open": far_open,
                     "spread": round(spread, 8),
                     "volume_eligible": _eligible(raw),
+                    "spread_volume": raw.get("spread_volume"),
+                    "near_volume": raw.get("near_volume"),
+                    "far_volume": raw.get("far_volume"),
                 }
             )
     except (TypeError, KeyError, ValueError, OverflowError, ZeroDivisionError):

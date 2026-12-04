@@ -223,6 +223,8 @@ def test_sizing_propagates_funding_key_comparison_errors(field: str) -> None:
             [True],
             [True],
             [True],
+            [1000.0],
+            [100000],
             [row],
             [],
             100.0,

@@ -49,10 +49,12 @@ def test_proof_summary_reconciles_with_the_sized_journal(tmp_path):
     )
 
 
-def test_funding_ledger_rejects_overlapping_trade_dates():
-    import pytest
+def test_funding_ledger_accepts_overlapping_trade_dates():
+    """Overlapping entry/exit dates now coexist in the portfolio journal (#508).
 
-    from moex_spread_lab.core.w0 import W0Error
+    The funding ledger groups same-day entries/exits and tracks held quantity
+    across all open trades; it no longer rejects a second same-date entry.
+    """
     from moex_spread_lab.proof.ledger_blocks import funding_ledger
 
     def trade(entry, exit_):
@@ -63,7 +65,9 @@ def test_funding_ledger_rejects_overlapping_trade_dates():
             "open_at_end": False,
         }
 
-    with pytest.raises(W0Error, match="Два входа сигнала на одну дату"):
-        funding_ledger([], [trade("2026-01-05", "2026-01-07"), trade("2026-01-05", "2026-01-09")])
-    with pytest.raises(W0Error, match="Два выхода на одну дату"):
-        funding_ledger([], [trade("2026-01-05", "2026-01-09"), trade("2026-01-06", "2026-01-09")])
+    row = {"date": "2026-01-05", "gross_pnl_increment": 0.0, "daily_funding_included_rub": 0.0, "position": True}
+    # No exception: both same-date trades are replayed as an open portfolio.
+    ledger = funding_ledger([row], [trade("2026-01-05", "2026-01-07"), trade("2026-01-05", "2026-01-09")])
+    assert ledger
+    ledger2 = funding_ledger([row], [trade("2026-01-05", "2026-01-09"), trade("2026-01-06", "2026-01-09")])
+    assert ledger2

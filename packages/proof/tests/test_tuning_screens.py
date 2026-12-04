@@ -73,6 +73,7 @@ def test_migration_partial_writes_and_last_snapshot(tmp_path: Path):
         "optuna_startup_trials": 10,
         "search_parameter_bounds": {},
         "search_start_parameters": {},
+        "entry_volume_cap_percent": 5.0,
     }
     assert path.read_text() == legacy
     save_settings(root, {"slippage_ticks": 2.0})
@@ -90,6 +91,7 @@ def test_migration_partial_writes_and_last_snapshot(tmp_path: Path):
         "optuna_startup_trials": 10,
         "search_parameter_bounds": {},
         "search_start_parameters": {},
+        "entry_volume_cap_percent": 5.0,
     }
 
 

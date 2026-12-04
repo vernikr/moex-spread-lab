@@ -69,14 +69,25 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def test_marked_ledger_rejects_duplicate_entry_dates() -> None:
-    import pytest
+def test_marked_ledger_accepts_concurrent_entry_dates() -> None:
+    """Two trades entering on the same date now coexist (volume-capped entry, #508).
 
+    The marked ledger groups all same-bar intents and replays them as an open
+    portfolio; it must no longer reject the second same-date entry.
+    """
     from moex_spread_lab.strategies.calendar.proof_ledger import simulate_marked_ledger
 
     trades = [
-        {"number": n, "entry": {"date": "2026-06-01"}, "exit": {"date": "2026-06-03"}}
+        {
+            "number": n,
+            "side": "long_spread",
+            "entry": {"date": "2026-06-01", "spread_fill": 0.0, "costs": {}},
+            "exit": {"date": "2026-06-03", "spread_fill": 0.0, "costs": {}},
+            "reason": "signal",
+        }
         for n in (1, 2)
     ]
-    with pytest.raises(W0Error, match="Два входа сигнала на одну дату"):
-        simulate_marked_ledger([], trades, 1, compact=True)
+    rows = [{"date": "2026-06-01", "mult": 1.0, "spread_price": 0.0, "volume_eligible": True}]
+    # No exception: both same-date trades are accepted into the portfolio.
+    ledger, _marked, _cum = simulate_marked_ledger(rows, trades, 1, compact=True)
+    assert ledger  # the ledger ran and produced rows

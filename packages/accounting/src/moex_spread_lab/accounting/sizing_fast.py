@@ -8,14 +8,17 @@ from typing import Any, cast
 
 from moex_spread_lab.core.constants import (
     ALLOCATION_EPSILON,
+    MAX_OPEN_TRADES,
     SIZING_QUANTITY_CEILING,
 )
 from moex_spread_lab.core.margin import contracts_margin, pair_margin
 from moex_spread_lab.core.w0 import W0Error
 
 from .costs import TAKER_RATE_PERCENT, side_cost, tariff_profile
+from .volume_cap import reference_volume, volume_cap_quantity
 
 _COST_KEYS = ("exchange_clearing", "broker", "slippage")
+
 
 type AcceptedTrade = tuple[int, int, float, float, float, float, float, float, float, float, int]
 
@@ -27,6 +30,8 @@ type ScanColumns = tuple[
     array[float],
     array[int],
     array[int],
+    array[int],
+    array[float],
     array[int],
     dict[str, int],
 ]
@@ -80,25 +85,6 @@ def maximum_quantity(
         else:
             cap = mid - 1
     return low
-
-
-def unique_entry_intents(trades: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Map entry_date -> signal intent; duplicate entry dates fail closed.
-
-    One account window replays one position at a time, so two intents sharing
-    an entry date cannot both be executed: silently keeping the last one would
-    change the replay without any error in either engine.
-    """
-    intents: dict[str, dict[str, Any]] = {}
-    for trade in trades:
-        day = trade["entry"]["date"]
-        if day in intents:
-            raise W0Error(
-                f"Два входа сигнала на одну дату ({day}): "
-                "перекрывающиеся сигналы не поддерживаются одним счётом окна."
-            )
-        intents[day] = trade
-    return intents
 
 
 def hydrate_trade(
@@ -243,6 +229,11 @@ def _get_or_build_scan_columns(
         array("B", (bool(r.get(key, r.get("volume_eligible", True))) for r in rows))
         for key in ("volume_eligible", "entry_eligible", "exit_eligible")
     )
+    cap_percent = float(terms.settings.entry_volume_cap_percent)
+    ref_volumes = array("d", (reference_volume(r) or 0.0 for r in rows))
+    volume_caps = array(
+        "i", (volume_cap_quantity(r, cap_percent) for r in rows)
+    )
     date_to_idx = {d: i for i, d in enumerate(dates)}
     cols: ScanColumns = (
         dates,
@@ -253,6 +244,8 @@ def _get_or_build_scan_columns(
         elig,
         entry_elig,
         exit_elig,
+        ref_volumes,
+        volume_caps,
         date_to_idx,
     )
     if scan_cache is not None:
@@ -308,10 +301,16 @@ def _build_single_trade_spec(
 def _pack_trade_specs(
     trades: list[dict[str, Any]], date_to_idx: dict[str, int], terms: Terms
 ) -> tuple[list[dict[str, Any]], list[tuple[Any, ...]]] | None:
-    intents = unique_entry_intents(trades)
+    """Pack every intent into a trade spec; multiple intents may share an entry bar.
+
+    Concurrent entries (including same date and same side) are allowed: the
+    portfolio replay sizes each one against the wealth remaining after the trades
+    already opened on that bar and the bar's volume cap (sub-issue #508).
+    """
     intent_list: list[dict[str, Any]] = []
     trade_specs: list[tuple[Any, ...]] = []
-    for entry_day, trade in intents.items():
+    for trade in trades:
+        entry_day = trade["entry"]["date"]
         entry_idx = date_to_idx.get(entry_day)
         if entry_idx is None:
             continue
@@ -409,8 +408,6 @@ def size_proof_fast_c(
         start_idx,
         end_idx,
     )
-    if ledger_or_summary == "overlap":
-        raise W0Error("Перекрывающиеся сигналы не поддерживаются одним счётом окна.")
     if use_scalar:
         (
             p0,

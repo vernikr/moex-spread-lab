@@ -61,7 +61,10 @@ from proof_fixtures import fixture
 # #416: evaluation policy bumps to annual-excess.v2 (TWR + matched-LQDT excess).
 # Verified: when D_t == 0 everywhere in this cohort, NUMERIC_DIGEST and all legacy
 # digests stay bit-identical once historical annual-excess.v1 policy id is projected.
-LEGACY_NUMERIC_DIGEST = "c0afe49f4d03c54ae230b01751eac692beea698844afa579ba7127fb29392e03"
+# Re-recorded for #508: entry_volume_cap_percent (5% default) caps every entry quantity
+# to 5% of the fill bar's reference volume. Trade sizes, cash paths and aggregates moved
+# wholesale in both the legacy (annual-excess.v1 projection) and current modes.
+LEGACY_NUMERIC_DIGEST = "290a1b8442048d0bea59b5dd0b8c5fa2cf52c14eedfbf53cace280b37526cfde"
 # Platform-independent: floats rounded to 9 decimals, generated ids replaced.
 # Re-recorded for #499: every proof now sizes from free capital, so this cohort's
 # quantities, cash paths and aggregates moved wholesale; the fixed-quantity mode and
@@ -69,7 +72,10 @@ LEGACY_NUMERIC_DIGEST = "c0afe49f4d03c54ae230b01751eac692beea698844afa579ba7127f
 # Re-recorded for #478 (with LEGACY_NUMERIC_DIGEST): exit_z is drawn from a static range
 # and projected below entry_z, so proposals moved (selected lookback 12/1.0/0.4 ->
 # 11/1.1/0.4, best rank score 8775 -> 9632); accounting is unchanged.
-NUMERIC_DIGEST = "483d3fd20e9cb262aee3f46fac59b4f9d624e782167ade94bbd83d6d810cfbfe"
+# Re-recorded for #508 (with LEGACY_NUMERIC_DIGEST): entry_volume_cap_percent caps every
+# entry quantity to 5% of the fill bar's reference volume, so quantities, cash paths and
+# aggregates moved wholesale in both modes.
+NUMERIC_DIGEST = "a418c20c22c58f8a42d838454aafd7ccd8b6666722c9bde1fc13b9bb0e071fae"
 ROUND_DIGITS = 9
 
 

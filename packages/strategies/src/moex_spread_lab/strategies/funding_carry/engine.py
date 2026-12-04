@@ -354,6 +354,8 @@ def _push_daily(
         "gross_pnl_increment": _round(inc),
         "near_settle": row.get("near_settle"),
         "far_settle": row.get("far_settle"),
+        "near_volume": row.get("near_volume"),
+        "far_volume": row.get("far_volume"),
         "daily_funding_included_rub": _round(fund),
     }
     if s.cfg.metrics_only:

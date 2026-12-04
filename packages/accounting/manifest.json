@@ -12,7 +12,7 @@
     "iss-intake.v1"
   ],
   "outputs": [
-    "cost-profile.v2"
+    "cost-profile.v3"
   ],
   "dependencies": [
     "moex-spread-lab.core"

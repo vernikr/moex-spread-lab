@@ -62,8 +62,11 @@ MAX_SLIPPAGE_TICKS = 10  # why: upper sanity bound on per-leg slippage input; be
 # Accounting — costs & sizing (broker terms; unverified until evidenced)
 # ---------------------------------------------------------------------------
 # VTB taker commission as a fraction of notional per side, by asset group, per the
-# MOEX A-09 tariff (TARIFF_SOURCE). These are placeholder broker terms: once
-# `broker_fee_effective_to` passes they are unevidenced, so pricing fails closed.
+# MOEX A-09 tariff (TARIFF_SOURCE). The VTB derivatives broker fee follows the dated
+# schedule below (#472); a trade date outside every evidenced segment fails closed.
+VTB_DERIVATIVES_ZERO_FEE_TILL = "2026-12-31"  # why: VTB Appendix 9 (2026-07-31) item 3.2: 0 RUB per contract through this date inclusive.
+VTB_DERIVATIVES_FEE_FROM = "2027-01-01"  # why: VTB Appendix 9 (2026-07-31) item 3.2: the per-contract fee starts on this date.
+VTB_DERIVATIVES_FEE_RUB = 1.0  # why: VTB Appendix 9 (2026-07-31) item 3.2: RUB 1 per contract per trade for individual clients from 2027-01-01.
 TAKER_RATE_CURRENCY = 0.00462  # why: taker commission, currency futures (% of notional per side).
 TAKER_RATE_INTEREST = 0.01650  # why: taker commission, interest-rate futures.
 TAKER_RATE_STOCK = 0.01980  # why: taker commission, stock futures.

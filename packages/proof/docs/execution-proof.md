@@ -93,7 +93,7 @@ The pair selector is asset-first, then maturity-pair (`GLDRUBF` → `GLDRUBF/GLZ
 - `Σ ledger.costs == Σ trade entry+exit costs` (±0.02 ₽ rounding).
 - `Σ ledger.mark_pnl == Σ trade gross` (telescoping; pair-book prices are RUB-normalized `near*mv − far*mv`).
 - `last(ledger.cumulative_net) == Σ trade net` (±0.02 ₽); `ledger_reconciliation_rub == 0.0`.
-- `cost_totals` equals the sum of per-side component dictionaries; the broker component is always 0.0 (VTB zero fee to 2026-12-31). Same inputs → identical `run_id`.
+- `cost_totals` equals the sum of per-side component dictionaries; the broker component follows the dated VTB schedule (A-09): 0.0 through 2026-12-31, RUB 1 per contract per leg side from 2027-01-01. Same inputs → identical `run_id`.
 
 ## Global candle timeframe (2026-11-19)
 

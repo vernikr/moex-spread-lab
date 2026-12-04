@@ -29,6 +29,12 @@
       "handling": "verbatim user-supplied evidence"
     },
     {
+      "path": "vtb_appendix9_2026-07-31.pdf",
+      "sha256": "40cdbde9ef1af2a349766f632775b4c446771baabef68f764259870f6d645289",
+      "received_on": "2026-12-04",
+      "handling": "verbatim public document downloaded from vtb.ru"
+    },
+    {
       "path": "server-spec.redacted.md",
       "sha256": "4752adfe397d4c4dcff56bd0d5a4232e19fba19cf352e8007c625f8ea5eb85d6",
       "handling": "redacted copy; not the original byte stream"

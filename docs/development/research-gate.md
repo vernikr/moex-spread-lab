@@ -36,7 +36,7 @@ The W4/W5 ledger recorded 22 entry/exit attempts but could not treat any as a hi
 The promotion gate remains closed because:
 
 1. the project deliberately has no historical order-book or actual-fill data; the candle-close proxy is accepted for offline medium-term research but cannot support a claim about real fills;
-2. account-applicable exchange, clearing, slippage, funding and exit costs are not evidenced for the historical window; the user's VTB broker commission is now evidenced as zero through 2026-12-31;
+2. account-applicable exchange, clearing, slippage, funding and exit costs are not evidenced for the historical window; the user's VTB broker commission is now evidenced as zero through 2026-12-31 and RUB 1 per contract from 2027-01-01 (A-09);
 3. current contract parameters are a fallback, not dated historical specifications;
 4. the ledger is a candle-close proxy projection, not an account valuation based on actual orders;
 5. account collateral, individual coefficients, margin-offset and LQDT attribution reconciliation remain unresolved; EBS and КПУР are now user-confirmed and documented in the [VTB account risk profile](../../packages/accounting/docs/vtb-account-risk-profile.md).
@@ -57,7 +57,7 @@ Offline work may continue without broker access, funding, deployment or order su
 - use the [point-in-time evidence audit](point-in-time-evidence-audit.md) to segment CNYRUBF funding regimes and keep perpetual assignment handling explicit;
 - audit dated contract history and expiry/roll specifications separately before any pre-2020 claim;
 - preserve the no-order-book boundary under A-08 and model manual reaction delay plus cost sensitivity;
-- use the user-provided VTB tariff as the current broker-cost input through 2026-12-31, while keeping exchange fees and unverified account controls separate;
+- use the user-provided VTB tariff and VTB Appendix 9 as the broker-cost input (dated schedule, A-09), while keeping exchange fees and unverified account controls separate;
 - rerun the same frozen report after new evidence, without resetting `X`, `H`, `D` or funding history.
 
 Parameter optimization of this baseline, M1 promotion of this high-turnover rule, scale-in design and live connectivity are deferred until the evidence blockers are closed. A future strategy hypothesis may be evaluated separately, with its own frozen specification, turnover, cost sensitivity and validation record. It must beat the matched LQDT path after verified costs and delayed execution while passing the finite-capital and risk gates; failure of one hypothesis must not be reported as rejection of the pair itself.

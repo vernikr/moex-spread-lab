@@ -39,7 +39,11 @@ FAR = {
 
 def test_costs_tariff_native_spread_and_totals() -> None:
     profile = tariff_profile(2.0)
-    assert profile["broker_fee"] == 0.0
+    assert profile["broker_fee_schedule"][0] == {
+        "from": None,
+        "till": "2026-12-31",
+        "rub_per_contract_per_side": 0.0,
+    }
     cost = side_cost(profile, [(NEAR, 300.0)], 3, as_of="2026-11-02")
     assert cost == {"exchange_clearing": pytest.approx(27.0), "broker": 0.0, "slippage": 6.0}
 
@@ -86,10 +90,37 @@ def test_costs_honour_the_profile_rates_and_broker_fee() -> None:
     assert two_leg["broker"] == pytest.approx(30.0)
 
 
-def test_costs_fail_closed_outside_the_broker_fee_window() -> None:
+def test_default_vtb_schedule_switches_to_one_rouble_on_2027_01_01() -> None:
+    # VTB Appendix 9 (2026-07-31), item 3.2 (#472): 0 RUB through 2026-12-31, then RUB 1.
     profile = tariff_profile(1.0)
+    legs = [(NEAR, 300.0), (FAR, 305.0)]
+    assert side_cost(profile, legs, 3, as_of="2026-12-31")["broker"] == 0.0
+    assert side_cost(profile, legs, 3, as_of="2027-01-01")["broker"] == pytest.approx(6.0)
+    assert side_cost(profile, legs, 3, as_of="2031-05-20")["broker"] == pytest.approx(6.0)
+
+
+def test_broker_fee_schedule_rejects_gaps_overlaps_and_bad_segments() -> None:
+    base = tariff_profile(1.0)
+    gap = [
+        {"from": None, "till": "2026-12-31", "rub_per_contract_per_side": 0.0},
+        {"from": "2027-02-01", "till": None, "rub_per_contract_per_side": 1.0},
+    ]
+    gapped = {**base, "broker_fee_schedule": gap}
+    assert side_cost(gapped, [(NEAR, 1.0)], 1, as_of="2027-02-01")["broker"] == 1.0
+    with pytest.raises(W0Error, match=r"…–2026-12-31, 2027-02-01–….*2027-01-15"):
+        side_cost(gapped, [(NEAR, 1.0)], 1, as_of="2027-01-15")
+    overlap = [gap[0], {**gap[1], "from": "2026-12-31"}]
+    unordered = [gap[1], gap[0]]
+    reversed_window = [{"from": "2027-02-01", "till": "2027-01-01", "rub_per_contract_per_side": 0}]
+    for bad in (overlap, unordered, reversed_window, [], None, ["x"]):
+        with pytest.raises(W0Error):
+            side_cost({**base, "broker_fee_schedule": bad}, [(NEAR, 1.0)], 1, as_of="2026-11-02")
+
+
+def test_costs_fail_closed_outside_the_broker_fee_window() -> None:
+    profile = tariff_profile(1.0, broker_fee=0.0, broker_fee_effective_to="2026-12-31")
     assert side_cost(profile, [(NEAR, 300.0)], 1, as_of="2026-12-31")["broker"] == 0.0
-    with pytest.raises(W0Error, match=r"подтверждена только по 2026-12-31.*2027-01-01"):
+    with pytest.raises(W0Error, match=r"только для периодов …–2026-12-31.*2027-01-01"):
         side_cost(profile, [(NEAR, 300.0)], 1, as_of="2027-01-01")
     with pytest.raises(W0Error, match="ISO trade date"):
         side_cost(profile, [(NEAR, 300.0)], 1, as_of="not-a-date")
@@ -341,7 +372,7 @@ def test_accounting_manifest_exposes_only_live_contracts() -> None:
         "causal_position_sizing",
     }
     assert manifest["inputs"] == ["iss-intake.v1"]
-    assert manifest["outputs"] == ["cost-profile.v2"]
+    assert manifest["outputs"] == ["cost-profile.v3"]
     assert manifest["contract_version"] == "msl-accounting.v2"
 
 

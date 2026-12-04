@@ -1,8 +1,10 @@
-"""Published MOEX derivatives taker tariff, zero VTB broker fee, slippage, and LQDT overlay.
+"""Published MOEX derivatives taker tariff, dated VTB broker fee, slippage, and LQDT overlay.
 
-Broker fee unit: RUB per contract per side, as published by the VTB tariff in force
-until `broker_fee_effective_to` (A-09). Beyond that date the zero-fee promotion is
-unevidenced, so pricing fails closed instead of charging zero.
+Broker fee unit: RUB per contract per side. `broker_fee_schedule` lists evidenced,
+non-overlapping date segments (A-09, #472): VTB Appendix 9 (2026-07-31), item 3.2,
+charges 0 RUB through 2026-12-31 and RUB 1 per contract from 2027-01-01. A trade
+date outside every segment is unevidenced, so pricing fails closed instead of
+charging zero.
 """
 
 from __future__ import annotations
@@ -10,6 +12,7 @@ from __future__ import annotations
 import math
 import re
 from datetime import date
+from itertools import pairwise
 from typing import Any, NamedTuple, cast
 
 from moex_spread_lab.core.constants import (
@@ -23,15 +26,21 @@ from moex_spread_lab.core.constants import (
     TAKER_RATE_PERCENT_DENOMINATOR,
     TAKER_RATE_PERPETUAL_STOCK,
     TAKER_RATE_STOCK,
+    VTB_DERIVATIVES_FEE_FROM,
+    VTB_DERIVATIVES_FEE_RUB,
+    VTB_DERIVATIVES_ZERO_FEE_TILL,
 )
 from moex_spread_lab.core.universe import CONTRACT_GROUP
 from moex_spread_lab.core.w0 import W0Error
 
-COST_SCHEMA = "cost-profile.v2"
+COST_SCHEMA = "cost-profile.v3"
 COST_COMPONENTS = ("exchange_clearing", "broker", "slippage")
 # RUB: cash below this is float noise from the daily walk, not an unfunded account.
 SHORTFALL_TOLERANCE = 1e-7
-TARIFF_SOURCE = "https://www.moex.com/s93 (fetched 2026-11-08); docs/inputs/professionalny.pdf"
+TARIFF_SOURCE = (
+    "https://www.moex.com/s93 (fetched 2026-11-08); docs/inputs/professionalny.pdf; "
+    "docs/inputs/vtb_appendix9_2026-07-31.pdf (item 3.2)"
+)
 TAKER_RATE_PERCENT = {
     "currency": TAKER_RATE_CURRENCY,
     "interest": TAKER_RATE_INTEREST,
@@ -54,40 +63,90 @@ def tariff_group(secid: str) -> str | None:
     return CONTRACT_GROUP.get(base)
 
 
+def default_broker_fee_schedule() -> list[dict[str, Any]]:
+    """Evidenced VTB derivatives broker fee for individual clients (A-09, #472)."""
+    return [
+        {"from": None, "till": VTB_DERIVATIVES_ZERO_FEE_TILL, "rub_per_contract_per_side": 0.0},
+        {
+            "from": VTB_DERIVATIVES_FEE_FROM,
+            "till": None,
+            "rub_per_contract_per_side": VTB_DERIVATIVES_FEE_RUB,
+        },
+    ]
+
+
+def _iso_or_none(value: object) -> date | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise W0Error("broker fee window must be an ISO date")
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise W0Error("broker fee window must be an ISO date") from exc
+
+
+def _fee_amount(value: object) -> float:
+    if (
+        not isinstance(value, (int, float))
+        or isinstance(value, bool)
+        or not 0 <= value < float("inf")
+    ):
+        raise W0Error("broker fee must be a finite non-negative RUB amount per contract")
+    return float(value)
+
+
+def _fee_segments(raw: object) -> list[tuple[date | None, date | None, float]]:
+    """Validated `(from, till, fee)` segments in date order; they must not overlap."""
+    if not isinstance(raw, list) or not raw:
+        raise W0Error("cost profile is missing the broker fee schedule")
+    segments: list[tuple[date | None, date | None, float]] = []
+    for item in cast(list[object], raw):
+        if not isinstance(item, dict):
+            raise W0Error("broker fee schedule entries must be mappings")
+        entry = cast(dict[str, Any], item)
+        start, till = _iso_or_none(entry.get("from")), _iso_or_none(entry.get("till"))
+        if start is not None and till is not None and start > till:
+            raise W0Error("broker fee window must not end before it starts")
+        segments.append((start, till, _fee_amount(entry.get("rub_per_contract_per_side"))))
+    for (_, prev_till, _), (start, _, _) in pairwise(segments):
+        if prev_till is None or start is None or start <= prev_till:
+            raise W0Error("broker fee schedule segments must be ordered and must not overlap")
+    return segments
+
+
 def tariff_profile(
     slippage_ticks: object = DEFAULT_SLIPPAGE_TICKS,
     *,
-    broker_fee: object = 0.0,
-    broker_fee_effective_to: object = "2026-12-31",
+    broker_fee: object = None,
+    broker_fee_effective_to: object = None,
 ) -> dict[str, Any]:
+    """Default: the evidenced VTB schedule. An explicit fee/window gives one closed segment."""
     if (
         not isinstance(slippage_ticks, (int, float))
         or isinstance(slippage_ticks, bool)
         or not 0 <= slippage_ticks <= MAX_SLIPPAGE_TICKS
     ):
         raise W0Error("slippage must be 0–10 ticks per leg and side")
-    if (
-        not isinstance(broker_fee, (int, float))
-        or isinstance(broker_fee, bool)
-        or not 0 <= broker_fee < float("inf")
-    ):
-        raise W0Error("broker fee must be a finite non-negative RUB amount per contract")
-    if not isinstance(broker_fee_effective_to, str):
-        raise W0Error("broker fee window must be an ISO date")
-    try:
-        date.fromisoformat(broker_fee_effective_to)
-    except ValueError as exc:
-        raise W0Error("broker fee window must be an ISO date") from exc
+    schedule = default_broker_fee_schedule()
+    if broker_fee is not None or broker_fee_effective_to is not None:
+        till = (
+            VTB_DERIVATIVES_ZERO_FEE_TILL
+            if broker_fee_effective_to is None
+            else broker_fee_effective_to
+        )
+        fee = 0.0 if broker_fee is None else broker_fee
+        schedule = [{"from": None, "till": till, "rub_per_contract_per_side": fee}]
+    _fee_segments(schedule)
     # Copy the rate table: a profile handed to a caller must not alias the
     # module constant, or one mutated profile would retariff every later one.
     return {
         "schema_version": COST_SCHEMA,
-        "scenario": "moex_taker_tariff_zero_broker",
+        "scenario": "moex_taker_tariff_vtb_broker_schedule",
         "status": "published_tariff_group_assignment_partly_assumed",
         "slippage_ticks": float(slippage_ticks),
-        "broker_fee": float(broker_fee),
         "broker_fee_unit": "rub_per_contract_per_side",
-        "broker_fee_effective_to": broker_fee_effective_to,
+        "broker_fee_schedule": schedule,
         "taker_rate_percent": dict(TAKER_RATE_PERCENT),
         "source": TARIFF_SOURCE,
     }
@@ -110,21 +169,17 @@ def _taker_rates(profile: dict[str, Any]) -> dict[str, float]:
 
 
 def _broker_fee(profile: dict[str, Any], as_of: date) -> float:
-    fee = profile.get("broker_fee")
-    window_end = profile.get("broker_fee_effective_to")
-    if not isinstance(fee, (int, float)) or isinstance(fee, bool) or not 0 <= fee < float("inf"):
-        raise W0Error("broker fee must be a finite non-negative RUB amount per contract")
-    if not isinstance(window_end, str):
-        raise W0Error("cost profile is missing the broker fee window")
-    if as_of > date.fromisoformat(window_end):
-        # User-facing (#472): shown verbatim as the window/proof reason in UI and CLI.
-        raise W0Error(
-            f"Комиссия брокера ВТБ на срочном рынке подтверждена только по {window_end} "
-            f"включительно (A-09), а сделка датирована {as_of.isoformat()}. Расчёт не "
-            "подставляет нулевую комиссию: нужен подтверждённый тариф на этот период "
-            "(broker_fee и broker_fee_effective_to)."
-        )
-    return float(fee)
+    segments = _fee_segments(profile.get("broker_fee_schedule"))
+    for start, till, fee in segments:
+        if (start is None or start <= as_of) and (till is None or as_of <= till):
+            return fee
+    covered = ", ".join(f"{start or '…'}–{till or '…'}" for start, till, _ in segments)
+    # User-facing (#472): shown verbatim as the window/proof reason in UI and CLI.
+    raise W0Error(
+        f"Комиссия брокера ВТБ на срочном рынке подтверждена только для периодов {covered} "
+        f"(A-09), а сделка датирована {as_of.isoformat()}. Расчёт не подставляет нулевую "
+        "комиссию: нужен подтверждённый тариф на эту дату (broker_fee_schedule)."
+    )
 
 
 def _leg_values(contract: object, price: object) -> tuple[str, float, float, float]:

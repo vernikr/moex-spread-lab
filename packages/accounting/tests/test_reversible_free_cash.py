@@ -434,3 +434,40 @@ def close_metrics_trades(
             deepcopy(unit), marks, _ZERO_COST_SETTINGS, contracts, metrics_only=True
         )["trades"]
     ]
+
+
+@pytest.mark.parametrize(
+    "near",
+    [
+        (50000.0, 50200.0, 50500.0, 50500.0, 50600.0),  # never underwater
+        (50000.0, 47000.0, 50500.0, 50500.0, 50600.0),  # underwater mid-trade
+    ],
+)
+def test_trade_sum_and_account_excess_coincide_without_lqdt_growth(near) -> None:
+    """With a flat LQDT mark both excess cards measure the same ruble result.
+
+    The trade-sum card (entry-margin hurdle) and the account card (matched LQDT on
+    the whole curve) only diverge through LQDT growth on free cash and top-ups.
+    """
+    unit, marks, contracts = _make_unit(near=near, entries=((0, 2), (3, 4)))
+    full = _assert_three_way_parity(unit, marks, contracts)
+    summary = full["summary"]
+    account_excess = (
+        full["ledger"][-1]["account_value_rub"] - ResearchSettings().initial_capital_rub
+    )
+    assert summary["lqdt_on_margin_rub"] == 0
+    assert summary["excess_over_lqdt_rub"] == summary["net_rub"] == pytest.approx(account_excess)
+    assert (summary["cash_shortfall_rows"] > 0) == (near[1] < near[0])
+
+
+def test_trade_sum_excess_subtracts_the_virtual_topup_hurdle_when_underwater() -> None:
+    unit, marks, contracts = _make_unit(
+        near=(50000.0, 47000.0, 50500.0, 50500.0, 50600.0),
+        entries=((0, 2), (3, 4)),
+        marks=(1.0, 1.01, 1.02, 1.03, 1.04),
+    )
+    summary = _assert_three_way_parity(unit, marks, contracts)["summary"]
+    assert summary["cash_shortfall_rows"] > 0
+    assert summary["excess_over_lqdt_rub"] < round(
+        summary["net_rub"] - summary["lqdt_on_margin_rub"], 2
+    )

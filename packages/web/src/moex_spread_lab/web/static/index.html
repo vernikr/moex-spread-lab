@@ -60,8 +60,8 @@
         <div class="settings-value"><input id="global-slippage" type="number" min="0" max="10" step="0.5" required aria-describedby="slippage-help"><span>на исполнение</span></div>
         <p id="slippage-help">Общее для всех стратегий и окон. Для биржевого календарного спреда — по одному разу на входе и на выходе, для обычной пары — по каждой ноге. Добавляется к комиссии.</p>
         <label for="global-volume-cap">Лимит объёма входа · %</label>
-        <div class="settings-value"><input id="global-volume-cap" type="number" min="0" max="100" step="0.5" required aria-describedby="volume-cap-help"><span>от объёма свечи</span></div>
-        <p id="volume-cap-help">Сколько процентов объёма свечи входа может consumiть один вход. Объём свечи — максимум из объёма самого спреда (если он есть) и меньшего из объёмов ног. Лимит накладывается поверх расчёта по капиталу: вход берёт минимум из доступного капитала и этого лимита. 0 — без лимита объёма.</p>
+        <div class="settings-value"><input id="global-volume-cap" type="number" min="0" max="100" step="0.01" required aria-describedby="volume-cap-help"><span>от объёма свечи</span></div>
+        <p id="volume-cap-help">Сколько процентов объёма свечи входа может использовать один вход. Объём свечи — максимум из положительного объёма самого спреда и меньшего из положительных объёмов обеих ног. Лимит накладывается поверх расчёта по капиталу: вход берёт минимум из доступного капитала и этого лимита. 0% запрещает вход.</p>
         <label for="global-seed">Сид случайности</label>
         <div class="settings-value"><input id="global-seed" type="number" min="0" max="2147483647" step="1" required aria-describedby="seed-help"><span>0 — новый при каждом запуске</span></div>
         <p id="seed-help">От него считаются все случайные величины проекта: подбор параметров Optuna. Ненулевое значение делает каждый запуск воспроизводимым — при одинаковых данных, настройках, стартовых константах и бюджете результат повторяется. При 0 каждый запуск берёт новый сид, и повторный запуск может дать другой результат.</p>

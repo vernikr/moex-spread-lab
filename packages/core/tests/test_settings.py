@@ -192,15 +192,21 @@ class ResearchSettingsBoundaryTests(unittest.TestCase):
             {"random_seed": -1},
             {"random_seed": 2_147_483_648},
             {"random_seed": 1.5},
+            {"entry_volume_cap_percent": -0.01},
+            {"entry_volume_cap_percent": 100.01},
+            {"entry_volume_cap_percent": 0.001},
         )
         for kwargs in bad:
             with self.subTest(case=kwargs), self.assertRaises(W0Error):
                 ResearchSettings(**cast(dict[str, Any], kwargs))
 
     def test_construction_normalizes_to_loader_semantics(self):
-        settings = ResearchSettings(validation_percent=10.0, slippage_ticks=2)
+        settings = ResearchSettings(
+            validation_percent=10.0, slippage_ticks=2, entry_volume_cap_percent=0.29
+        )
         self.assertEqual(settings.validation_percent, 10)
         self.assertEqual(settings.slippage_ticks, 2.0)
+        self.assertEqual(settings.entry_volume_cap_percent, 0.29)
 
     def test_metadata_carries_schema_marker_and_survives_roundtrip(self):
         settings = ResearchSettings()

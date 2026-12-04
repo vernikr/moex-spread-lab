@@ -16,12 +16,12 @@ from tempfile import NamedTemporaryFile
 from typing import Any, cast
 
 from moex_spread_lab.core.constants import (
+    DEFAULT_ENTRY_VOLUME_CAP_PERCENT,
     DEFAULT_INITIAL_CAPITAL_RUB,
     DEFAULT_OPTUNA_STARTUP_TRIALS,
     DEFAULT_RANDOM_SEED,
     DEFAULT_SLIPPAGE_TICKS,
     DEFAULT_VALIDATION_PERCENT,
-    DEFAULT_ENTRY_VOLUME_CAP_PERCENT,
     MARGIN_RATE,
     MAX_ENTRY_VOLUME_CAP_PERCENT,
     MAX_OPTUNA_TRIALS,
@@ -114,8 +114,12 @@ def entry_volume_cap_percent(value: object) -> float:
     if type(value) not in (int, float) or not math.isfinite(cast(int | float, value)):
         raise W0Error("Лимит объёма входа должен быть числом от 0 до 100%.")
     numeric = float(cast(int | float, value))
-    if not MIN_ENTRY_VOLUME_CAP_PERCENT <= numeric <= MAX_ENTRY_VOLUME_CAP_PERCENT:
-        raise W0Error("Лимит объёма входа должен быть числом от 0 до 100%.")
+    exact = Decimal(str(numeric))
+    if (
+        not MIN_ENTRY_VOLUME_CAP_PERCENT <= numeric <= MAX_ENTRY_VOLUME_CAP_PERCENT
+        or exact.quantize(Decimal("0.01")) != exact
+    ):
+        raise W0Error("Лимит объёма входа должен быть числом от 0 до 100% с точностью 0,01%.")
     return numeric
 
 

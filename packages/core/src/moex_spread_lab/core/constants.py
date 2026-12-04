@@ -87,7 +87,7 @@ SIZING_QUANTITY_CEILING = 1_000_000  # why: hard ceiling for the contract-size s
 # consume. The reference volume is max(native spread volume, min(near/far leg volume)); the
 # cap is a quantity constraint layered on top of the capital-affordability solver.
 DEFAULT_ENTRY_VOLUME_CAP_PERCENT = 5.0  # why: default share of the entry candle's reference volume a single entry may consume; 5% keeps a single fill a small fraction of the bar so it does not move the spread against itself.
-MIN_ENTRY_VOLUME_CAP_PERCENT = 0.0  # why: 0 disables the volume cap (capital-only sizing) as an explicit opt-out, not an error.
+MIN_ENTRY_VOLUME_CAP_PERCENT = 0.0  # why: 0% permits no entry quantity under the fail-closed participation formula; an unlimited mode must be explicit rather than overloading zero.
 MAX_ENTRY_VOLUME_CAP_PERCENT = 100.0  # why: a cap above 100% would permit consuming more than the candle's entire reference volume, which is physically impossible; the bound catches mis-input.
 MAX_OPEN_TRADES = 64  # why: hard ceiling on concurrently open trades per account window; bounds memory and the per-bar exit/mark loop while leaving ample room for stacked entries across strategies.
 

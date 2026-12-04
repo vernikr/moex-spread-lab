@@ -1,4 +1,5 @@
 import {
+  DEFAULT_ENTRY_VOLUME_CAP_PERCENT,
   DEFAULT_INITIAL_CAPITAL_RUB,
 } from './constants.js';
 import { px } from './dom.js';
@@ -35,7 +36,7 @@ export const state = {
   preferences: {
     validation_percent: 0,
     slippage_ticks: 1,
-    entry_volume_cap_percent: 5,
+    entry_volume_cap_percent: DEFAULT_ENTRY_VOLUME_CAP_PERCENT,
     initial_capital_rub: DEFAULT_INITIAL_CAPITAL_RUB,
     timeframe: '1d',
     price_fill: 'reference_same_bar',

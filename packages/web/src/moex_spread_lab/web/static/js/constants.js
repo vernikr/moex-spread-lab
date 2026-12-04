@@ -28,6 +28,7 @@ export const CSV_MIME_TYPE = 'text/csv;charset=utf-8'; // why: comma-separated, 
 // Trading defaults & gates (mirror moex_spread_lab.core.constants)
 // ---------------------------------------------------------------------------
 export const DEFAULT_INITIAL_CAPITAL_RUB = 30000; // why: same paper-capital default as the server (30 000 ₽): small enough to cap first-loss exposure on a single spread pilot, large enough for a meaningful P&L signal.
+export const DEFAULT_ENTRY_VOLUME_CAP_PERCENT = 5; // why: same default participation share as the server; one entry may consume at most five percent of its fill candle's reference volume.
 export const DEFAULT_VALIDATION_PERCENT_MAX = 50; // why: a search may withhold at most half the history for out-of-sample validation; more would leave too little to fit on.
 
 // ---------------------------------------------------------------------------

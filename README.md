@@ -1,6 +1,6 @@
 # MOEX Spread Lab
 
-Private, research-first MOEX futures-spread screener. Select a pair, strategy and parameters, compare the resulting finite-capital wealth/risk path with matched LQDT, and search one common strategy/parameter set for checked independent windows with optional later-period validation. Manual VTB signals and BCS automation are later gated options; no validated profitable strategy or trading service exists yet.
+Research-first MOEX futures-spread screener (public source code; market data and account details are never committed). Select a pair, strategy and parameters, compare the resulting finite-capital wealth/risk path with matched LQDT, and search one common strategy/parameter set for checked independent windows with optional later-period validation. Manual VTB signals and BCS automation are later gated options; no validated profitable strategy or trading service exists yet.
 
 ## Run locally
 

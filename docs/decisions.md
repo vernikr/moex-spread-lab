@@ -181,3 +181,11 @@ Trade-offs:
 - Active-pair funding queries are fetched again for each new horizon, because equivalent-query reuse correctly refuses a narrower older response. This costs about a dozen pairs × two legs × a few pages.
 - Incremental tail segments could remove that cost later, but would add a second query identity per pair. They were not worth that before measuring.
 - Research documents that cite the sealed `2026-10-27` baseline describe that historical run and stay as they are.
+
+## The code repository stays public (#456)
+
+The owner confirmed on 2026-12-04 that `vernikr/moex-spread-lab` stays public. This reverses the earlier "keep the repository private" rule in `AGENTS.md`, `README.md` and the CI and data-locality guidance, which now say the same thing as the repository settings. Public visibility covers source code, documentation, synthetic fixtures and the verbatim public VTB tariff documents in `docs/inputs/`. It never covers:
+- market data (`data/`, `data-lake/`, marts and caches);
+- credentials, account identifiers or private host addresses (`server-spec.redacted.md` keeps `<VPS_HOST>`).
+
+At the time of the decision, `secret-scan --root .` passed, and a scan of all 1033 commits in the history found no GitHub, AWS, Slack or private-key patterns. The credential once embedded in an uploaded agent file was never committed (see `docs/inputs/README.md`). The data-locality options that relied on a private repository still require a *separate* private store; the public code repository is never a data transport.

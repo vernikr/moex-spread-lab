@@ -23,7 +23,7 @@ Pytest's `testpaths` includes only the seven package test directories. Root `tes
 ## Other workflows
 
 - `.github/workflows/code-health-weekly.yml` — scheduled weekly (Monday 04:30 UTC) and on manual dispatch. Runs Tier 1 + unconditional Tier 2 (`clang-tidy` + ASan/UBSan), `npx jscpd@4.0.5 --config .jscpd.json` (`<3.0%` duplication gate), and `repowise` behavioral indexing (`--no-prose --follow-renames`), then renders Top-10 Hotspots, Top Change-Coupled file pairs, Duplicate %, and Top-20 token-heaviest files/functions into `$GITHUB_STEP_SUMMARY` and a 14-day `code-health-digest` artifact with zero working-tree dirtiness.
-- `.github/workflows/ci-macos.yml` — opt-in (manual dispatch, weekly Tuesday). Runs the architecture gate and full package-scoped test suite on `macos-latest` to catch clang/path drift; extra linters stay out of this workflow because macOS minutes bill at a 10x multiplier on private repositories.
+- `.github/workflows/ci-macos.yml` — opt-in (manual dispatch, weekly Tuesday). Runs the architecture gate and full package-scoped test suite on `macos-latest` to catch clang/path drift; extra linters stay out of this workflow to keep it focused on platform drift (the repository is public since #456, so standard GitHub-hosted runner minutes are not billed).
 - `.github/workflows/browser-smoke.yml` — manual dispatch and weekly Wednesday. Runs the architecture gate, installs Playwright Chromium, then runs every synthetic-data script in `packages/web/tests/browser/*_smoke.py`. Browser startup remains out of per-push CI.
 
 ## Local runs

@@ -38,7 +38,7 @@ RUONIA source — needed to build that mart offline. `data-lake/` is derived and
 
 ## 3. How teams usually move private market data to remote compute
 
-Ranked by fit for this repository (private repo, single researcher, no SaaS upload allowed):
+Ranked by fit for this repository (public code repository since #456, single researcher, no SaaS upload allowed). Because the code repository is public, nothing below may place market data in it:
 
 1. **Keep compute on the workstation (default, zero copies).** The workstation handoff and benchmark design/history are archived in [GitHub Epic #30](https://github.com/vernikr/moex-spread-lab/issues/30); the remaining standalone benchmark scope is tracked in [Issue #51](https://github.com/vernikr/moex-spread-lab/issues/51). The loopback server remains the only data holder, and the cloud agent talks to it through the authenticated Arena Bridge so it never spawns its own data-holding process. This is the cheapest option and avoids a data-redistribution question. A cloud agent still cannot unit-test real data paths without the workstation; it tests synthetic fixtures instead.
 2. **A separately authenticated private artifact store, not git.** Standard industry pattern:

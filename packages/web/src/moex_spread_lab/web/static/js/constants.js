@@ -194,6 +194,8 @@ export const SPLIT_RESIZE_COARSE_STEP_PCT = 10; // why: shift+arrow moves the sp
 // ---------------------------------------------------------------------------
 export const LEDGER_BASE_COLUMNS = 10; // why: the ledger table has ten columns before the optional native spread-volume column; spans must match the row width.
 export const LEDGER_RECONCILIATION_TOLERANCE_RUB = 0.5; // why: net versus cumulative is accepted as reconciled within half a ruble — the rounding noise of summed per-trade kopeck amounts.
+export const LEDGER_INITIAL_ROWS = 600; // why: a daily window of about two years renders whole, while a 10k-bar H1 ledger paints its first slice without freezing the main thread.
+export const LEDGER_RENDER_CHUNK_ROWS = 1000; // why: rows appended per animation frame after «Показать все» — large enough to finish 10k rows in about ten frames, small enough to keep each frame responsive.
 export const LEDGER_TOTALS_PREFIX_COLUMNS = 5; // why: the totals row carries the same five label/subtotal cells before the funding, cost and net figures.
 export const FX_POINT_VALUE_DRIFT_ALERT_RUB = 0.005; // why: a half-kopeck drift in the FX point value is flagged — below it the difference cannot move a position's mark.
 

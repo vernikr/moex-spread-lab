@@ -2,11 +2,13 @@ import {
   CSV_MIME_TYPE,
   FX_POINT_VALUE_DRIFT_ALERT_RUB,
   LEDGER_BASE_COLUMNS,
+  LEDGER_INITIAL_ROWS,
   LEDGER_RECONCILIATION_TOLERANCE_RUB,
+  LEDGER_RENDER_CHUNK_ROWS,
   LEDGER_TOTALS_PREFIX_COLUMNS,
   OBJECT_URL_REVOKE_MS,
 } from './constants.js';
-import { ledgerIndex, refreshSelection } from './charts.js';
+import { applySelectionToRows, ledgerIndex, refreshSelection } from './charts.js';
 import { $, FILL_RU, GROUP_RU, cls, displayTime, el, escapeHtml, fmt, humanCost, humanReason, pct, pp, px, rub, signed, status, underwaterDiagnostics } from './dom.js';
 import { isIntraday, proofLabel, rowPeriod, state, strategyLabel, timeframeLabel } from './state.js';
 
@@ -127,6 +129,48 @@ export function renderEvidence() {
   $('ev-recon').replaceChildren(el('span', reconOk ? 'pos' : 'warn', reconOk ? `✓ сверяется (${fmt(recon, 2)} ₽)` : `⚠ расхождение ${fmt(recon, 2)} ₽`));
 }
 
+function ledgerRow(r, L, events, showSpreadVolume) {
+  const l = L[r.date] || {};
+  const ev = events[r.date];
+  const clsRow = [];
+  if (ev) {
+    clsRow.push('fill');
+    if (ev.some(e => e.side === 'entry')) clsRow.push('entry');
+    if (ev.some(e => e.side === 'exit')) clsRow.push('exit');
+    if (ev.some(e => e.t.number === state.selectedTrade)) clsRow.push('sel');
+  }
+  const boundary = r.date === state.payload.evaluation.periods.validation?.[0];
+  if (boundary) clsRow.push('validation-start');
+  const tr = el('tr', clsRow.join(' '));
+  tr.dataset.period = rowPeriod(r);
+  tr.dataset.dateKey = r.date;
+  if (ev) tr.addEventListener('click', () => toggleCard(tr, ev));
+  td(tr, `${displayTime(r.date)}${boundary ? '<small class="validation-tag">Начало проверки</small>' : ''}<small>${r.days_to_near_expiry != null ? r.days_to_near_expiry + 'д до экспирации ближней' : ''}</small>`);
+  td(tr, signalCell(r), true);
+  td(tr, legCell(r.near, r.near_volume), true);
+  td(tr, legCell(r.far, r.far_volume), true);
+  if (showSpreadVolume) td(tr, r.spread_volume != null ? fmt(r.spread_volume) : '—', true);
+  td(tr, spreadCell(r), true);
+  td(
+    tr,
+    ev
+      ? ev.map(e => `<span class="badge ${e.side}${e.side === 'exit' && e.t.open_at_end ? ' open' : ''}" data-trade="${e.t.number}" title="клик — подсветка сделки на графике">${e.side === 'entry' ? 'ВХОД' : 'ВЫХОД'} #${e.t.number} · ${e.t.quantity} контр.</span>`).join(' ')
+      : (state.payload.skipped_entries || []).filter(x => x.date === r.date).map(x => `<span class="warn">Пропуск: ${escapeHtml(x.reason)}</span>`).join(' '),
+  );
+  tr.querySelectorAll('.badge[data-trade]').forEach(b =>
+    b.addEventListener('click', e => {
+      e.stopPropagation();
+      state.selectedTrade = Number(b.dataset.trade);
+      refreshSelection();
+    }),
+  );
+  td(tr, rub(l.mark_pnl_rub, 2), true, cls(l.mark_pnl_rub));
+  td(tr, fundingCell(r, l), true, cls(l.funding_rub));
+  td(tr, l.costs_rub ? `−${fmt(l.costs_rub, 2)}` : '', true);
+  td(tr, rub(l.cumulative_net_rub, 2), true, cls(l.cumulative_net_rub));
+  return tr;
+}
+
 export function renderTable() {
   const root = $('ledger-table');
   const notes = $('notes');
@@ -147,47 +191,15 @@ export function renderTable() {
   const table = el('table');
   table.append(th(headers));
   const tbody = el('tbody');
-  for (const r of state.payload.series) {
-    const l = L[r.date] || {};
-    const ev = events[r.date];
-    const clsRow = [];
-    if (ev) {
-      clsRow.push('fill');
-      if (ev.some(e => e.side === 'entry')) clsRow.push('entry');
-      if (ev.some(e => e.side === 'exit')) clsRow.push('exit');
-      if (ev.some(e => e.t.number === state.selectedTrade)) clsRow.push('sel');
-    }
-    const boundary = r.date === state.payload.evaluation.periods.validation?.[0];
-    if (boundary) clsRow.push('validation-start');
-    const tr = el('tr', clsRow.join(' '));
-    tr.dataset.period = rowPeriod(r);
-    tr.dataset.dateKey = r.date;
-    if (ev) tr.addEventListener('click', () => toggleCard(tr, ev));
-    td(tr, `${displayTime(r.date)}${boundary ? '<small class="validation-tag">Начало проверки</small>' : ''}<small>${r.days_to_near_expiry != null ? r.days_to_near_expiry + 'д до экспирации ближней' : ''}</small>`);
-    td(tr, signalCell(r), true);
-    td(tr, legCell(r.near, r.near_volume), true);
-    td(tr, legCell(r.far, r.far_volume), true);
-    if (showSpreadVolume) td(tr, r.spread_volume != null ? fmt(r.spread_volume) : '—', true);
-    td(tr, spreadCell(r), true);
-    td(
-      tr,
-      ev
-        ? ev.map(e => `<span class="badge ${e.side}${e.side === 'exit' && e.t.open_at_end ? ' open' : ''}" data-trade="${e.t.number}" title="клик — подсветка сделки на графике">${e.side === 'entry' ? 'ВХОД' : 'ВЫХОД'} #${e.t.number} · ${e.t.quantity} контр.</span>`).join(' ')
-        : (state.payload.skipped_entries || []).filter(x => x.date === r.date).map(x => `<span class="warn">Пропуск: ${escapeHtml(x.reason)}</span>`).join(' '),
-    );
-    tr.querySelectorAll('.badge[data-trade]').forEach(b =>
-      b.addEventListener('click', e => {
-        e.stopPropagation();
-        state.selectedTrade = Number(b.dataset.trade);
-        refreshSelection();
-      }),
-    );
-    td(tr, rub(l.mark_pnl_rub, 2), true, cls(l.mark_pnl_rub));
-    td(tr, fundingCell(r, l), true, cls(l.funding_rub));
-    td(tr, l.costs_rub ? `−${fmt(l.costs_rub, 2)}` : '', true);
-    td(tr, rub(l.cumulative_net_rub, 2), true, cls(l.cumulative_net_rub));
-    tbody.append(tr);
-  }
+  // Long H1 windows have 10k+ bars: render a first slice synchronously and the rest
+  // on demand, in animation-frame chunks, so the main thread never freezes (#485).
+  const rows = state.payload.series;
+  const appendRows = (from, to, before = null) => {
+    const frag = document.createDocumentFragment();
+    for (let i = from; i < to; i++) frag.append(ledgerRow(rows[i], L, events, showSpreadVolume));
+    tbody.insertBefore(frag, before);
+  };
+  appendRows(0, Math.min(rows.length, LEDGER_INITIAL_ROWS));
   const s = state.payload.summary;
   const tot = el('tr', 'totals');
   td(tot, 'Итого · вся история');
@@ -217,6 +229,35 @@ export function renderTable() {
     ntd.textContent = 'Есть принудительная отметка в конце данных — это не исполняемая сделка и не реализованный результат.';
     nt.append(ntd);
     tbody.append(nt);
+  }
+  if (rows.length > LEDGER_INITIAL_ROWS) {
+    const more = el('tr', 'note ledger-more');
+    const cell = el('td', '');
+    cell.colSpan = LEDGER_BASE_COLUMNS + extra;
+    const button = el('button', '', `Показать все строки (${rows.length}; показано ${LEDGER_INITIAL_ROWS})`);
+    button.type = 'button';
+    button.id = 'ledger-show-all';
+    button.addEventListener('click', () => {
+      button.disabled = true;
+      const payload = state.payload;
+      let next = LEDGER_INITIAL_ROWS;
+      const step = () => {
+        if (state.payload !== payload || !more.isConnected) return;
+        const to = Math.min(rows.length, next + LEDGER_RENDER_CHUNK_ROWS);
+        appendRows(next, to, more);
+        next = to;
+        button.textContent = `Показано ${next} из ${rows.length}`;
+        if (next < rows.length) requestAnimationFrame(step);
+        else {
+          more.remove();
+          applySelectionToRows();
+        }
+      };
+      requestAnimationFrame(step);
+    });
+    cell.append(button);
+    more.append(cell);
+    tbody.insertBefore(more, tbody.querySelector('tr.totals'));
   }
   table.append(tbody);
   root.append(table, notes);

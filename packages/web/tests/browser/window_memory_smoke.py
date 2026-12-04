@@ -37,6 +37,7 @@ def scenario(browser):
             && windowMonths('2022-12-05','2022-12-15')==='0'
             && windowMonths('2024-01-31','2024-02-29')==='1';
         }""")
+        _check_ledger_chunking(page)
         page.evaluate("""async () => {
           const {state} = await import('/static/js/state.js');
           const {stopWindowReadings, paintWindowReadings} = await import('/static/js/window-table.js');
@@ -142,53 +143,94 @@ def scenario(browser):
         )
         expect(page.locator("#tune-state")).to_contain_text("158 испытаний")
 
-        # A catalog rebuild prunes memory of vanished windows and of strategies the
-        # active timeframe cannot run (#482).
-        pruned = page.evaluate("""async () => {
-          const {state}=await import('/static/js/state.js');
-          const {buildPicker}=await import('/static/js/picker.js');
-          const live=[...state.leaves.values()].find(l=>l.enabled);
-          const gone='pair_screen||GONE/GONE';
-          const req={universe:'pair_screen',pair:'GONE/GONE',strategy:'mean_reversion',parameters:{}};
-          state.checked.add(gone);
-          state.windowSnapshots.set(gone,{req,common:false,cacheKey:'x'});
-          state.windowPlans.set(gone,{req,common:false});
-          state.formStates.set(gone+'|mean_reversion',req);
-          state.windowReadings.set(JSON.stringify([gone,'mean_reversion']),{status:'measured'});
-          state.windowReadings.set('not-json',{status:'measured'});
-          const carry={...live.target,strategy:'funding_only',parameters:{}};
-          state.windowPlans.set(live.key,{req:carry,common:false});
-          const oldTimeframe=state.preferences.timeframe;
-          state.preferences.timeframe='1h';
-          buildPicker();
-          state.preferences.timeframe=oldTimeframe;
-          return {
-            checked: state.checked.has(gone),
-            snapshot: state.windowSnapshots.has(gone),
-            plan: state.windowPlans.has(gone),
-            form: state.formStates.has(gone+'|mean_reversion'),
-            readings: [...state.windowReadings.keys()].some(k=>k.includes('GONE')||k==='not-json'),
-            carryOn1h: state.windowPlans.has(live.key),
-            liveLeafKept: state.leaves.has(live.key),
-          };
-        }""")
-        assert pruned == {
-            "checked": False,
-            "snapshot": False,
-            "plan": False,
-            "form": False,
-            "readings": False,
-            "carryOn1h": False,
-            "liveLeafKept": True,
-        }, pruned
-        # A cancelled settings edit cannot leak the margin method into a later save.
-        page.locator("#open-settings").click()
-        page.evaluate("""() => {
-          const s=document.getElementById('global-margin-method');
-          s.append(Object.assign(document.createElement('option'),{value:'leaked',textContent:'x'}));
-          s.value='leaked';
-        }""")
-        page.locator("#cancel-settings").click()
-        page.locator("#open-settings").click()
-        expect(page.locator("#global-margin-method")).to_have_value("constant_10pct_larger_leg")
-        page.locator("#cancel-settings").click()
+        _check_memory_pruning(page)
+
+
+def _check_ledger_chunking(page):
+    """A 10k-bar ledger paints a first slice; «show all» appends the rest (#485)."""
+    # A 10k-bar ledger paints a first slice; «show all» appends the rest in chunks (#485).
+    rows = page.evaluate("""async () => {
+      const {state}=await import('/static/js/state.js');
+      const {renderTable}=await import('/static/js/ledger.js');
+      const {LEDGER_INITIAL_ROWS}=await import('/static/js/constants.js');
+      const saved=state.payload;
+      const base=saved.series[0];
+      const series=Array.from({length:10000},(_,i)=>({...base,date:`2030-01-01T${String(i).padStart(5,'0')}`}));
+      state.payload={...saved,series};
+      renderTable();
+      const initial=document.querySelectorAll('#ledger-table tbody tr[data-date-key]').length;
+      window.ledgerSaved=saved;
+      return {initial, cap: LEDGER_INITIAL_ROWS};
+    }""")
+    assert rows["initial"] == rows["cap"], rows
+    # The ledger pane may be collapsed in this layout; the control still works.
+    page.locator("#ledger-show-all").dispatch_event("click")
+    page.wait_for_function(
+        "() => document.querySelectorAll('#ledger-table tbody tr[data-date-key]').length===10000"
+    )
+    expect(page.locator("#ledger-show-all")).to_have_count(0)
+    expect(page.locator("#ledger-table tbody tr.totals")).to_have_count(1)
+    assert page.evaluate("""() => {
+      const rows=[...document.querySelectorAll('#ledger-table tbody tr')];
+      return rows.findIndex(r=>r.classList.contains('totals'))===10000;
+    }""")
+    page.evaluate("""async () => {
+      const {state}=await import('/static/js/state.js');
+      const {renderTable}=await import('/static/js/ledger.js');
+      state.payload=window.ledgerSaved;
+      renderTable();
+    }""")
+
+
+def _check_memory_pruning(page):
+    """Catalog rebuilds prune stale window memory; cancelled settings do not leak (#482)."""
+    # A catalog rebuild prunes memory of vanished windows and of strategies the
+    # active timeframe cannot run (#482).
+    pruned = page.evaluate("""async () => {
+      const {state}=await import('/static/js/state.js');
+      const {buildPicker}=await import('/static/js/picker.js');
+      const live=[...state.leaves.values()].find(l=>l.enabled);
+      const gone='pair_screen||GONE/GONE';
+      const req={universe:'pair_screen',pair:'GONE/GONE',strategy:'mean_reversion',parameters:{}};
+      state.checked.add(gone);
+      state.windowSnapshots.set(gone,{req,common:false,cacheKey:'x'});
+      state.windowPlans.set(gone,{req,common:false});
+      state.formStates.set(gone+'|mean_reversion',req);
+      state.windowReadings.set(JSON.stringify([gone,'mean_reversion']),{status:'measured'});
+      state.windowReadings.set('not-json',{status:'measured'});
+      const carry={...live.target,strategy:'funding_only',parameters:{}};
+      state.windowPlans.set(live.key,{req:carry,common:false});
+      const oldTimeframe=state.preferences.timeframe;
+      state.preferences.timeframe='1h';
+      buildPicker();
+      state.preferences.timeframe=oldTimeframe;
+      return {
+        checked: state.checked.has(gone),
+        snapshot: state.windowSnapshots.has(gone),
+        plan: state.windowPlans.has(gone),
+        form: state.formStates.has(gone+'|mean_reversion'),
+        readings: [...state.windowReadings.keys()].some(k=>k.includes('GONE')||k==='not-json'),
+        carryOn1h: state.windowPlans.has(live.key),
+        liveLeafKept: state.leaves.has(live.key),
+      };
+    }""")
+    assert pruned == {
+        "checked": False,
+        "snapshot": False,
+        "plan": False,
+        "form": False,
+        "readings": False,
+        "carryOn1h": False,
+        "liveLeafKept": True,
+    }, pruned
+    # A cancelled settings edit cannot leak the margin method into a later save.
+    page.locator("#open-settings").click()
+    page.evaluate("""() => {
+      const s=document.getElementById('global-margin-method');
+      s.append(Object.assign(document.createElement('option'),{value:'leaked',textContent:'x'}));
+      s.value='leaked';
+    }""")
+    page.locator("#cancel-settings").click()
+    page.locator("#open-settings").click()
+    expect(page.locator("#global-margin-method")).to_have_value("constant_10pct_larger_leg")
+    page.locator("#cancel-settings").click()

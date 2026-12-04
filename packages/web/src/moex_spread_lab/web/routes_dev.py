@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from moex_spread_lab.core import _fastcore_loader
+from moex_spread_lab.core.constants import HEALTH_GIT_TTL_S
 from moex_spread_lab.core.derived_cache import collect_cache_metrics
 from moex_spread_lab.core.settings import settings_with_override
 from moex_spread_lab.core.w0 import W0Error
@@ -193,8 +194,12 @@ def sample_worker_rss(store: Any, enabled: bool) -> Generator[WorkerRSSSampler |
             sampler._sample()
 
 
-def health(store: Any, port: int) -> dict[str, Any]:
-    root = store.inputs.root
+_GIT_STATE: dict[Path, tuple[float, str | None, str | None]] = {}
+_GIT_STATE_LOCK = threading.Lock()
+
+
+def _git_state(root: Path) -> tuple[str | None, str | None]:
+    """``(HEAD, porcelain status)`` for ``root``, reused for ``HEALTH_GIT_TTL_S`` (#485)."""
 
     def git(*args: str) -> str | None:
         try:
@@ -204,7 +209,21 @@ def health(store: Any, port: int) -> dict[str, Any]:
         except (OSError, subprocess.SubprocessError):
             return None
 
+    now = time.monotonic()
+    with _GIT_STATE_LOCK:
+        cached = _GIT_STATE.get(root)
+        if cached is not None and now - cached[0] < HEALTH_GIT_TTL_S:
+            return cached[1], cached[2]
+    head = git("rev-parse", "HEAD")
     dirty = git("status", "--porcelain", "--untracked-files=no")
+    with _GIT_STATE_LOCK:
+        _GIT_STATE[root] = (now, head, dirty)
+    return head, dirty
+
+
+def health(store: Any, port: int) -> dict[str, Any]:
+    root = store.inputs.root
+    head, dirty = _git_state(root)
     compiled, fastcore_path = fastcore_binary(root)
 
     return {
@@ -216,7 +235,7 @@ def health(store: Any, port: int) -> dict[str, Any]:
         "pool": pool_snapshot(store),
         "fastcore_compiled": compiled,
         "fastcore_path": fastcore_path,
-        "git_head": git("rev-parse", "HEAD"),
+        "git_head": head,
         "git_dirty": None if dirty is None else bool(dirty),
         "python_version": sys.version.split()[0],
         "locks": {

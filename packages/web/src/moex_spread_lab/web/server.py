@@ -98,6 +98,7 @@ class ScreenerStore:
         # `ThreadingHTTPServer` serves first requests concurrently; an unsynchronized lazy
         # `ProofService` would be built twice and the orphaned worker pool never closed.
         self._proof_lock = threading.Lock()
+        self._run_id_index: dict[Path, tuple[tuple[int, int, int] | None, set[str]]] = {}
 
     @property
     def proof(self) -> ProofService:
@@ -145,10 +146,28 @@ class ScreenerStore:
                 ids.add(record["run_id"])
         return ids
 
+    @staticmethod
+    def _file_identity(path: Path) -> tuple[int, int, int] | None:
+        try:
+            st = path.stat()
+        except FileNotFoundError:
+            return None
+        return st.st_size, st.st_mtime_ns, st.st_ino
+
+    def _known_run_ids(self, path: Path) -> set[str]:
+        """Recorded ids, re-parsed only when the file changed outside this store (#485)."""
+        identity = self._file_identity(path)
+        cached = self._run_id_index.get(path)
+        if cached is None or cached[0] != identity:
+            cached = (identity, self._run_ids(path))
+            self._run_id_index[path] = cached
+        return cached[1]
+
     def _save(self, path: Path, result: dict[str, Any]) -> None:
         with self.lock:
             path.parent.mkdir(parents=True, exist_ok=True)
-            if result["run_id"] in self._run_ids(path):
+            known = self._known_run_ids(path)
+            if result["run_id"] in known:
                 return
             record = clean_obj({**result, "recorded_at": datetime.now(UTC).isoformat()})
             line = json.dumps(record, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
@@ -160,6 +179,8 @@ class ScreenerStore:
                         prefix = b"\n"
             with path.open("ab") as handle:
                 handle.write(prefix + line.encode("utf-8") + b"\n")
+            known.add(result["run_id"])
+            self._run_id_index[path] = (self._file_identity(path), known)
 
     def save_proof_search(self, result: dict[str, Any]) -> None:
         self._save(self.inputs.root / "data/analytics/proof-searches.jsonl", result)

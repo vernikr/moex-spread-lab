@@ -88,9 +88,29 @@ def _run_and_send(
     return True, None
 
 
+_REGISTRY_PAYLOADS: dict[str, tuple[object, dict[str, Any]]] = {}
+_REGISTRY_PAYLOADS_LOCK = threading.Lock()
+
+
 def strategy_registry_payload(*, timeframe: str = DEFAULT_TIMEFRAME) -> dict[str, Any]:
-    """Serialize discovered ``StrategyPlugin`` schemas, fills, universes, and context specs."""
+    """Serialized registry for ``timeframe``, built once per registry object (#485).
+
+    The registry object changes whenever discovery is refreshed, so a cached payload
+    can never outlive its plugins. Callers serialize the payload and must not mutate it.
+    """
     registry = get_strategy_registry()
+    with _REGISTRY_PAYLOADS_LOCK:
+        cached = _REGISTRY_PAYLOADS.get(timeframe)
+    if cached is not None and cached[0] is registry:
+        return cached[1]
+    payload = _build_registry_payload(registry, timeframe)
+    with _REGISTRY_PAYLOADS_LOCK:
+        _REGISTRY_PAYLOADS[timeframe] = (registry, payload)
+    return payload
+
+
+def _build_registry_payload(registry: Any, timeframe: str) -> dict[str, Any]:
+    """Serialize discovered ``StrategyPlugin`` schemas, fills, universes, and context specs."""
     adapted_ids = get_proof_adapter_ids(registry)
     items: list[dict[str, Any]] = []
     for plugin in registry:

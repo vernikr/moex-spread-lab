@@ -13,6 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, cast
 
+from moex_spread_lab.core._fastcore_loader import load_fastcore
 from moex_spread_lab.core.code_digest import math_code_digest
 from moex_spread_lab.core.contracts import plugin_is_builtin
 from moex_spread_lab.core.settings import ResearchSettings
@@ -39,6 +40,9 @@ def runtime_signature() -> dict[str, Any]:
     return {
         "python": sys.version,
         "platform": platform.platform(),
+        # A missing or failed C build silently falls back to Python; equal results
+        # are a tested contract, not something a stored entry may assume.
+        "fastcore": load_fastcore() is not None,
         "dependencies": {
             name: importlib.metadata.version(name)
             for name in ("numpy", "pyarrow", "optuna", "sqlalchemy")
@@ -85,13 +89,9 @@ def _execute_cached(
     settings = ResearchSettings.load(root)
     key = {
         "selection": selection,
-        "settings": {
-            **settings.metadata(),
-            "optuna_trials": settings.optuna_trials,
-            "optuna_startup_trials": settings.optuna_startup_trials,
-            "search_parameter_bounds": settings.search_parameter_bounds,
-            "search_start_parameters": settings.search_start_parameters,
-        },
+        # Cached routes are deterministic proofs, plateaus and window readings: the
+        # search-only preferences never reach them, so they must not split the key.
+        "settings": settings.metadata(),
         "runtime": runtime_signature(),
         "environment": {name: os.environ.get(name) for name in _ENV_KEYS},
     }

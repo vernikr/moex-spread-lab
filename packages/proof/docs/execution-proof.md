@@ -128,9 +128,11 @@ The active strategy still provides the existing family tie preference.
 
 `optuna_trials` is a positive integer (default 80, maximum 10000), **per prepared
 strategy**; the enqueued starting point consumes one trial. It applies to both
-single-window and cohort optimization. Settings and search metadata/cache keys
-carry the budget and configured constants. Manual financial identities exclude
-these search-only controls. Offline UI-smoke bounds may reduce the test budget
+single-window and cohort optimization. Search metadata carries the budget and
+configured constants. Manual financial identities and the persistent cache keys
+of the deterministic run/plateau/window routes exclude these search-only
+controls, so editing them keeps those cached results; the cache key does record
+whether the compiled `_fastcore` kernel was active. Offline UI-smoke bounds may reduce the test budget
 only; production settings are never overridden by that test hook.
 
 Fixed nonzero seed, data, registry, settings, family selection and budget replay

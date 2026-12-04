@@ -9,7 +9,7 @@ import os
 import threading
 from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from decimal import Decimal
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -204,10 +204,13 @@ class ResearchSettings:
             object.__setattr__(self, key, validator(getattr(self, key)))
 
     def metadata(self) -> dict[str, float | bool | str]:
-        payload = {"schema": RESEARCH_SETTINGS_SCHEMA, **asdict(self), **margin_metadata()}
         # Search-only configuration is recorded by search reports, not manual proofs.
-        for key in SEARCH_SETTING_KEYS:
-            payload.pop(key)
+        financial = {
+            item.name: getattr(self, item.name)
+            for item in fields(self)
+            if item.name not in SEARCH_SETTING_KEYS
+        }
+        payload = {"schema": RESEARCH_SETTINGS_SCHEMA, **financial, **margin_metadata()}
         return cast(dict[str, float | bool | str], payload)
 
     @classmethod

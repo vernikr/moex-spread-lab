@@ -123,3 +123,43 @@ def test_environment_change_during_calculation_is_not_cached(
     assert execution.execute_cached(
         tmp_path, "run", {}, lambda _: {"run_id": "fresh"}, lambda: None
     ) == {"run_id": "fresh"}
+
+
+def test_search_only_settings_keep_deterministic_cache_hits(
+    tmp_path: Path, snapshots: dict[str, Any]
+) -> None:
+    calls: list[ResearchSettings] = []
+
+    def run(settings: ResearchSettings) -> dict[str, Any]:
+        calls.append(settings)
+        return {"run_id": str(len(calls))}
+
+    def get(endpoint: str) -> dict[str, Any]:
+        return execution.execute_cached(tmp_path, endpoint, {}, run, lambda: None)
+
+    endpoints = ("/api/proof/run", "/api/proof/plateau", "/api/proof/windows")
+    first = {endpoint: get(endpoint) for endpoint in endpoints}
+    for patch in (
+        {"optuna_trials": 7},
+        {"optuna_startup_trials": 0},
+        {"search_parameter_bounds": {"mean_reversion": {"lookback": {"low": 10, "high": 25}}}},
+        {"search_start_parameters": {"mean_reversion": {"lookback": 15}}},
+    ):
+        save_settings(tmp_path, patch)
+        assert {endpoint: get(endpoint) for endpoint in endpoints} == first
+    assert len(calls) == len(endpoints)
+    save_settings(tmp_path, {"random_seed": 5})
+    get("/api/proof/run")
+    assert len(calls) == len(endpoints) + 1
+
+
+def test_runtime_signature_records_compiled_fastcore_availability(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    execution.runtime_signature.cache_clear()
+    monkeypatch.setattr(execution, "load_fastcore", lambda: None)
+    assert execution.runtime_signature()["fastcore"] is False
+    execution.runtime_signature.cache_clear()
+    monkeypatch.setattr(execution, "load_fastcore", lambda: object())
+    assert execution.runtime_signature()["fastcore"] is True
+    execution.runtime_signature.cache_clear()

@@ -1,4 +1,5 @@
 import {
+  FX_SWAP_SUPPORTED_FROM,
   ISO_MONTH_LEN,
   WINDOW_RATE_SIGNIFICANT_DIGITS,
   CALENDAR_MONTHS_PER_YEAR,
@@ -52,7 +53,7 @@ function windowRow(l, onOpen, onCheck) {
   }
   const unsupported = diagnosticCode(l.meta) === 'historical_fx_swap_unsupported';
   if (unsupported) {
-    button.title += ' · Расчёт до 05.12.2022 не поддерживается: нет подтверждённых данных фондирования';
+    button.title += ` · Расчёт до ${FX_SWAP_SUPPORTED_FROM.split('-').reverse().join('.')} не поддерживается: нет подтверждённых данных фондирования`;
     row.title = button.title;
   }
   button.addEventListener('click', () => onOpen(l.key));

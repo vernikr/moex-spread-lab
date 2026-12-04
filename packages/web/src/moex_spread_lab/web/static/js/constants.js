@@ -62,7 +62,6 @@ export const PRICE_TICKS_LARGE_ABS = 10000; // why: above 10 000 ₽ a quote is 
 export const PRICE_DECIMALS_PRECISE = 4; // why: four decimals resolve a tick on sub-100 ₽ legs (FX futures quote in fractions of a kopeck).
 export const PRICE_DECIMALS_STANDARD = 2; // why: two decimals is the ruble/kopeck convention for mid-priced legs and ruble P&L.
 export const PRICE_DECIMALS_COARSE = 0; // why: whole rubles for large nominals and for the axis of the cumulative P&L panes.
-export const MONEY_DECIMALS = 2; // why: ruble amounts are reported to the kopeck, the settlement precision of the ledger.
 
 // ---------------------------------------------------------------------------
 // Chart layering & markers
@@ -117,7 +116,6 @@ export const TIP_CURSOR_OFFSET_Y_PX = 8; // why: vertical gap below the crosshai
 export const TIP_EDGE_MARGIN_PX = 8; // why: minimum gap from the pane edge, so a tooltip at the boundary keeps a readable frame.
 export const TIP_EDGE_MARGIN_Y_PX = 4; // why: tighter vertical margin than horizontal — vertical space is scarcer across stacked panes.
 export const LEGEND_MIN_SERIES_FOR_TOGGLE = 1; // why: a pane legend becomes interactive as soon as it lists more than the single primary series, i.e. there is something to toggle.
-export const CHART_SCALE_WIDTH_NONE = 0; // why: a pane without a price scale contributes zero width to the tooltip anchor.
 
 // ---------------------------------------------------------------------------
 // Refetch debounce & schedule delays
@@ -202,9 +200,6 @@ export const FX_POINT_VALUE_DRIFT_ALERT_RUB = 0.005; // why: a half-kopeck drift
 // ---------------------------------------------------------------------------
 // Panel content truncation (dev/diagnostics panes)
 // ---------------------------------------------------------------------------
-export const TEXT_SNIPPET_CHARS = 100; // why: one line of a diagnostic message is enough to identify it; longer payloads are cut to keep the panel scannable.
-export const TEXT_FIELD_LABEL_CHARS = 40; // why: a field name longer than 40 characters is a generated identifier and adds nothing to a diagnostic listing.
-export const TEXT_STAGE_LABEL_CHARS = 40; // why: stage names are short identifiers; the cap stops a pathological label from breaking the column layout.
 
 // ---------------------------------------------------------------------------
 // Input, persistence & axis rounding
@@ -213,8 +208,8 @@ export const PARAM_INPUT_DECIMALS = 1; // why: strategy parameters are edited to
 export const AXIS_DECIMALS_INTEGRAL = 0; // why: an axis whose ticks are whole numbers (contract counts, whole rubles) shows no decimals.
 export const AXIS_DECIMALS_FRACTIONAL = 1; // why: an axis with fractional ticks shows one decimal — enough to separate adjacent steps, short enough for the narrow pane label.
 export const SPLIT_PERSIST_PRECISION = 10; // why: the remembered row split is stored to a tenth of a percent; finer would store noise from pointer jitter.
+export const FX_SWAP_SUPPORTED_FROM = '2022-12-05'; // why: FX perpetual funding is supported only from the first confirmed historical swap-point date (server history_support policy); every UI message cites this one date.
 export const ISO_MONTH_LEN = 7; // why: an ISO date's month token is seven characters ("2026-03"); used to label a window by its month.
-export const DEFAULT_SLIPPAGE_TICKS = 1; // why: same default execution slippage as the server (one tick) for a liquid front contract until a measured value exists.
 export const PROGRESS_SEARCH_START_PCT = 2; // why: the tuning button's first percentage matches the search bar's floor, so button and bar agree from the first frame.
 
 export const WINDOW_RATE_SIGNIFICANT_DIGITS = 3; // why: compact window rates use the user-requested three significant digits.

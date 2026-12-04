@@ -37,21 +37,15 @@ def run(args: Any) -> int:
 
         return install(args.root, apply=args.apply)
     if args.command == "screener":
-        import signal
-
         from moex_spread_lab.strategies.pair_screener import ScreenerInputs
 
-        from .server import serve
+        from .server import serve, sigterm_interrupt
 
-        def terminate(_signum, _frame):
-            raise KeyboardInterrupt
-
-        previous = signal.signal(signal.SIGTERM, terminate)
+        # The guard also covers store start-up, before `serve` installs its own.
         try:
-            serve(ScreenerInputs(args.root.resolve()), args.port)
+            with sigterm_interrupt():
+                serve(ScreenerInputs(args.root.resolve()), args.port)
         except KeyboardInterrupt:
             return 0
-        finally:
-            signal.signal(signal.SIGTERM, previous)
         return 0
     return 2

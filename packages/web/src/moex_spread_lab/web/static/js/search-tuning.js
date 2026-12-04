@@ -184,7 +184,7 @@ async function startTuning(runShow) {
     let result;
     while (fresh()) {
       const targets = [...state.checked].map(k => state.leaves.get(k).target);
-      tuneState(`Optuna: подготовка окон (${explicit ? targets.length : 1}) · 2%`);
+      tuneState(`Optuna: подготовка окон (${explicit ? targets.length : 1}) · ${PROGRESS_SEARCH_PREPARE_FLOOR_PCT}%`);
       result = await apiStream('/api/proof/optimize', { ...request, ...(explicit ? { targets } : {}), dataset_epoch: state.datasetEpoch }, controller.signal, ev => {
         if (!fresh()) return;
         const pctVal = Math.max(

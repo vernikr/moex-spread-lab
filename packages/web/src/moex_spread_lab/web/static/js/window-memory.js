@@ -1,15 +1,17 @@
 import { state, strategyFill, targetKey } from './state.js';
 import { formKey, leafPlan, proofPlanKey } from './strategy-plans.js';
 
+// A completed selection may carry resolved execution metadata. It is evidence
+// for its old run, not an override of newly chosen global research settings.
+const RESOLVED_EXECUTION_KEYS = ['initial_capital_rub', 'slippage_ticks', 'execution_reference'];
+
 // Row history is independent of the editor draft and of which result is cached.
 export function windowPlan(leaf) {
   if (leaf.key === state.leafId) return leafPlan(leaf);
   const saved = state.windowSnapshots.get(leaf.key) || state.windowPlans.get(leaf.key);
   if (saved) {
     const req = structuredClone(saved.req);
-    // A completed selection may carry resolved execution metadata. It is evidence
-    // for its old run, not an override of newly chosen global research settings.
-    for (const key of ['initial_capital_rub', 'slippage_ticks', 'execution_reference']) delete req[key];
+    for (const key of RESOLVED_EXECUTION_KEYS) delete req[key];
     if ('timeframe' in req) req.timeframe = state.preferences.timeframe;
     req.fill = strategyFill(req.strategy);
     return { req, common: saved.common };

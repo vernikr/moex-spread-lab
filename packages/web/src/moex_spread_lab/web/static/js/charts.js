@@ -70,15 +70,8 @@ export function buildCharts() {
   const LWC = window.LightweightCharts;
   const root = $('charts');
   const tip = $('tip');
-  for (const chart of state.charts) {
-    try {
-      chart.remove();
-    } catch (_) {}
-  }
+  destroyCharts();
   root.replaceChildren();
-  state.charts.length = 0;
-  state.markersApis.length = 0;
-  state.primarySpreadChart = null;
   const S = state.payload.series;
   const L = ledgerIndex();
   const nearName = state.payload.instrument?.near ?? state.payload.window?.near ?? '';

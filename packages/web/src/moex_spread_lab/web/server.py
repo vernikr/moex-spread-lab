@@ -66,7 +66,8 @@ def _is_lockless_get(path: str) -> bool:
 
 
 @contextmanager
-def _sigterm_interrupt() -> Iterator[None]:
+def sigterm_interrupt() -> Iterator[None]:
+    """Turn SIGTERM into ``KeyboardInterrupt`` on the main thread, restoring the old handler."""
     if threading.current_thread() is not threading.main_thread():
         yield
         return
@@ -215,7 +216,7 @@ def serve(
     )
     server = server_cls((host, port), make_handler(store))
     try:
-        with _sigterm_interrupt():
+        with sigterm_interrupt():
             shown = "127.0.0.1" if host == "0.0.0.0" else host
             scope = " (listening on all interfaces)" if host == "0.0.0.0" else ""
             print(

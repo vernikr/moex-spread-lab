@@ -158,7 +158,6 @@ READINESS_INTERVAL_S = 0.25  # why: poll interval while waiting for workstation 
 # Strategies — perpetual-futures execution payments (documented MOEX terms)
 # ---------------------------------------------------------------------------
 PERPETUAL_EXECUTION_PAYMENT_RATE = 0.03  # why: MOEX charges 3% for executing a perpetual-futures position inside the assignment window (notice n89495, quoted in docs/development/point-in-time-evidence-audit.md); a documented exchange term, not a tunable, and the model adds it only when the window is observable.
-PERPETUAL_EXECUTION_WINDOW_DAYS = 10  # why: the same notice gives a 10-trading-day instruction window for that execution; the carry model must not treat a window longer than this as observable.
 
 # ---------------------------------------------------------------------------
 # Proof — search, replay, landscape (stability/seed judgment)

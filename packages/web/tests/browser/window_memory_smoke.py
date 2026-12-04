@@ -141,3 +141,54 @@ def scenario(browser):
             "Свободные средства недостаточны для маржи."
         )
         expect(page.locator("#tune-state")).to_contain_text("158 испытаний")
+
+        # A catalog rebuild prunes memory of vanished windows and of strategies the
+        # active timeframe cannot run (#482).
+        pruned = page.evaluate("""async () => {
+          const {state}=await import('/static/js/state.js');
+          const {buildPicker}=await import('/static/js/picker.js');
+          const live=[...state.leaves.values()].find(l=>l.enabled);
+          const gone='pair_screen||GONE/GONE';
+          const req={universe:'pair_screen',pair:'GONE/GONE',strategy:'mean_reversion',parameters:{}};
+          state.checked.add(gone);
+          state.windowSnapshots.set(gone,{req,common:false,cacheKey:'x'});
+          state.windowPlans.set(gone,{req,common:false});
+          state.formStates.set(gone+'|mean_reversion',req);
+          state.windowReadings.set(JSON.stringify([gone,'mean_reversion']),{status:'measured'});
+          state.windowReadings.set('not-json',{status:'measured'});
+          const carry={...live.target,strategy:'funding_only',parameters:{}};
+          state.windowPlans.set(live.key,{req:carry,common:false});
+          const oldTimeframe=state.preferences.timeframe;
+          state.preferences.timeframe='1h';
+          buildPicker();
+          state.preferences.timeframe=oldTimeframe;
+          return {
+            checked: state.checked.has(gone),
+            snapshot: state.windowSnapshots.has(gone),
+            plan: state.windowPlans.has(gone),
+            form: state.formStates.has(gone+'|mean_reversion'),
+            readings: [...state.windowReadings.keys()].some(k=>k.includes('GONE')||k==='not-json'),
+            carryOn1h: state.windowPlans.has(live.key),
+            liveLeafKept: state.leaves.has(live.key),
+          };
+        }""")
+        assert pruned == {
+            "checked": False,
+            "snapshot": False,
+            "plan": False,
+            "form": False,
+            "readings": False,
+            "carryOn1h": False,
+            "liveLeafKept": True,
+        }, pruned
+        # A cancelled settings edit cannot leak the margin method into a later save.
+        page.locator("#open-settings").click()
+        page.evaluate("""() => {
+          const s=document.getElementById('global-margin-method');
+          s.append(Object.assign(document.createElement('option'),{value:'leaked',textContent:'x'}));
+          s.value='leaked';
+        }""")
+        page.locator("#cancel-settings").click()
+        page.locator("#open-settings").click()
+        expect(page.locator("#global-margin-method")).to_have_value("constant_10pct_larger_leg")
+        page.locator("#cancel-settings").click()

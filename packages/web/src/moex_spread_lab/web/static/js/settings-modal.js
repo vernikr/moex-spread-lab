@@ -239,6 +239,9 @@ export function bindSettings(runShow) {
     }
     setSegmentedTimeframe(p.timeframe);
     fill.value = p.price_fill;
+    // A cancelled edit must not leak into a later save.
+    const marginMethod = $('global-margin-method');
+    if (marginMethod) marginMethod.value = p.margin_method;
     $('settings-error').textContent = '';
     previewSplit();
     void syncRefreshButtonStatus();

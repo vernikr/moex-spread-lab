@@ -1,4 +1,4 @@
-import { state, strategyFill, targetKey } from './state.js';
+import { getStrategyMeta, state, strategyFill, targetKey, timeframeSupported } from './state.js';
 import { formKey, leafPlan, proofPlanKey } from './strategy-plans.js';
 
 // A completed selection may carry resolved execution metadata. It is evidence
@@ -39,5 +39,30 @@ export function rememberGroupWindows(result) {
   if (!result.selected_parameters) return;
   for (const member of result.group?.members || []) {
     if (member.window_reading && member.selection) rememberWindow(member.selection, member.window_reading, true);
+  }
+}
+
+// After a catalog rebuild (data refresh or timeframe switch) drop memory for windows
+// that left the catalog, and plans whose strategy the active timeframe cannot run,
+// so later group/search code never dereferences a vanished leaf.
+export function pruneWindowMemory() {
+  const live = key => state.leaves.has(key);
+  const runnable = req => {
+    const meta = getStrategyMeta(req?.strategy);
+    return !!meta && timeframeSupported(meta);
+  };
+  for (const key of [...state.checked]) if (!state.leaves.get(key)?.enabled) state.checked.delete(key);
+  for (const store of [state.windowSnapshots, state.windowPlans]) {
+    for (const [key, saved] of [...store]) if (!live(key) || !runnable(saved.req)) store.delete(key);
+  }
+  for (const [key, req] of [...state.formStates]) {
+    if (!live(key.slice(0, key.lastIndexOf('|'))) || !runnable(req)) state.formStates.delete(key);
+  }
+  for (const key of [...state.windowReadings.keys()]) {
+    let target = '';
+    try {
+      target = JSON.parse(key)[0];
+    } catch (_) {}
+    if (!live(target)) state.windowReadings.delete(key);
   }
 }

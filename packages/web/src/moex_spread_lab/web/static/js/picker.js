@@ -34,6 +34,7 @@ import {
 } from './strategy-form.js';
 import { activeStrategyName, cancelSearch, clearGroup, mappedStrategy, tuneButton, tuneState } from './strategy-plans.js';
 import { recentWindows, renderWindowTable, windowHeading } from './window-table.js';
+import { pruneWindowMemory } from './window-memory.js';
 
 const FAMILY_RU = {
   perpetual_quarterly_same_asset: 'вечный/квартальный',
@@ -195,6 +196,7 @@ export function buildPicker() {
       top.append(row);
     }
   }
+  pruneWindowMemory();
   initAll('all-assets', () => [...state.leaves.values()]);
   initAll('all-windows', () => state.branches.get(state.branchId)?.children || []);
 }

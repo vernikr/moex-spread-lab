@@ -153,29 +153,73 @@ def _skip_string(src: str, start: int) -> int:
     return size
 
 
-def _mask_js(src: str) -> str:
-    """Blank out comments and string/template literals, preserving line breaks.
+def _mask_template(src: str, start: int, out: list[str]) -> int:
+    """Mask the template literal opened at `start`; return the index past its end.
 
-    Numbers inside prose are documentation, not parameters: a hint string such as
-    "20 observations" or an ISO offset inside a regex must not be flagged, and
-    keeping the offsets identical lets violations still report real line numbers.
+    The literal text is prose and is blanked, but every `${...}` interpolation is
+    code: it is masked recursively (its own strings/comments blanked, its numbers
+    kept) so a literal such as `${x * 1.5}` is still scanned.
     """
-    out: list[str] = []
-    index, size = 0, len(src)
+    out.append(" ")
+    index, size = start + 1, len(src)
     while index < size:
+        if src[index] == "\\":
+            out.append(_blank(src[index : index + 2]))
+            index += 2
+        elif src[index] == "`":
+            out.append(" ")
+            return index + 1
+        elif src.startswith("${", index):
+            out.append("  ")
+            index = _mask_code(src, index + 2, out, closing="}")
+        else:
+            out.append(_blank(src[index]))
+            index += 1
+    return size
+
+
+def _mask_code(src: str, index: int, out: list[str], closing: str = "") -> int:
+    """Copy code from `index`, blanking comments and literals, until `closing`.
+
+    With `closing="}"` the scan stops after the brace that balances an opened
+    `${`, so nested object literals and blocks inside an interpolation are kept.
+    """
+    size, depth = len(src), 0
+    while index < size:
+        char = src[index]
+        if closing and char == closing and depth == 0:
+            out.append(" ")
+            return index + 1
         if src.startswith("//", index):
             end = src.find("\n", index)
             end = size if end < 0 else end
         elif src.startswith("/*", index):
             end = _skip_block_comment(src, index)
-        elif src[index] in "\"'`":
+        elif char == "`":
+            index = _mask_template(src, index, out)
+            continue
+        elif char in "\"'":
             end = _skip_string(src, index)
         else:
-            out.append(src[index])
+            depth += (char == "{") - (char == "}")
+            out.append(char)
             index += 1
             continue
         out.append(_blank(src[index:end]))
         index = end
+    return size
+
+
+def _mask_js(src: str) -> str:
+    """Blank out comments and string/template text, preserving line breaks.
+
+    Numbers inside prose are documentation, not parameters: a hint string such as
+    "20 observations" or an ISO offset inside a regex must not be flagged, and
+    keeping the offsets identical lets violations still report real line numbers.
+    Template `${...}` interpolations are code and stay visible to the scan.
+    """
+    out: list[str] = []
+    _mask_code(src, 0, out)
     return "".join(out)
 
 
@@ -226,11 +270,11 @@ def _check_js_token(
     if raw in NON_MAGIC or token in baseline:
         return
     try:
-        val = float(raw)
+        float(raw)
     except ValueError:
         return
-    if isinstance(val, float) or abs(val) >= 10:
-        violations.append(f"{path}:{i}: {token}  :: {line.strip()[:90]}")
+    # Same rule as Python: every numeric literal outside NON_MAGIC is flagged.
+    violations.append(f"{path}:{i}: {token}  :: {line.strip()[:90]}")
 
 
 def scan_js(path: Path, violations: list[str], baseline: set[str]) -> None:
@@ -243,6 +287,11 @@ def scan_js(path: Path, violations: list[str], baseline: set[str]) -> None:
     for i, line in enumerate(code_lines, 1):
         source = original[i - 1] if i <= len(original) else line
         _scan_js_line(path, i, line, violations, baseline, source)
+
+
+def _has_rationale(statement: list[str]) -> bool:
+    """True when some line carries a `why:` followed by actual text (not an empty marker)."""
+    return any(part.split("why:", 1)[1].strip(" \t*/#") for part in statement if "why:" in part)
 
 
 def _rationale_gaps(registry: Path, lines: list[str]) -> list[str]:
@@ -263,7 +312,7 @@ def _rationale_gaps(registry: Path, lines: list[str]) -> list[str]:
             idx += 1
             statement.append(lines[idx])
             depth += lines[idx].count("(") - lines[idx].count(")")
-        if not any("why:" in part for part in statement):
+        if not _has_rationale(statement):
             gaps.append(
                 f"{registry}:{idx + 1 - len(statement) + 1}: constant missing business `why:`"
                 f"  :: {statement[0].strip()[:90]}"
@@ -289,7 +338,7 @@ def _js_rationale_gaps(registry: Path, lines: list[str]) -> list[str]:
         while ";" not in statement[-1] and idx + 1 < len(lines):
             idx += 1
             statement.append(lines[idx])
-        if not any("why:" in part for part in statement):
+        if not _has_rationale(statement):
             gaps.append(
                 f"{registry}:{idx + 1 - len(statement) + 1}: constant missing business `why:`"
                 f"  :: {statement[0].strip()[:90]}"

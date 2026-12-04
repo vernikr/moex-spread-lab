@@ -8,8 +8,8 @@ package (`packages/web/tests/test_ui_constants.py`).
 
 from __future__ import annotations
 
-import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from scripts import check_magic_numbers as gate
@@ -42,6 +42,27 @@ def test_numbers_in_prose_are_masked() -> None:
     assert len(masked) == source.count("\n")
 
 
+def test_template_interpolations_stay_visible() -> None:
+    source = "const a = `w ${n * 1.5} of 60 ${ {k: 7}.k } ${`in ${q + 42} s`}`; // 13\n"
+    masked = gate._mask_js(source)
+    assert len(masked) == len(source), "masking must keep offsets"
+    for code in ("1.5", "{k: 7}.k", "q + 42"):
+        assert code in masked, (code, masked)
+    for prose in ("60", " w ", "in ", "13"):
+        assert prose not in masked, (prose, masked)
+
+
+def test_js_literals_follow_the_python_rule(tmp_path: Path) -> None:
+    """Every literal outside NON_MAGIC is flagged, small integers and decimals alike."""
+    violations: list[str] = []
+    for code in ("const r = 7;", "const f = 0.5;", "const big = 1_000;"):
+        gate._scan_js_line(tmp_path / "x.js", 1, code, violations, set(), code)
+    assert len(violations) == 3, violations
+    violations.clear()
+    gate._scan_js_line(tmp_path / "x.js", 1, "const i = 3;", violations, set(), "const i = 3;")
+    assert violations == [], "ordinals in NON_MAGIC stay exempt"
+
+
 def test_magic_ok_marker_requires_a_reason(tmp_path: Path) -> None:
     path = tmp_path / "x.js"
     violations: list[str] = []
@@ -64,10 +85,14 @@ def test_python_registry_entries_without_a_why_are_reported(tmp_path: Path) -> N
         "WRAPPED = (",
         "    30",
         ")  # why: a wrapped statement keeps its rationale on the closing line.",
+        "EMPTY_REASON = 40  # why:",
+        "BLANK_REASON = 50  # why:   ",
     ]
     gaps = gate._rationale_gaps(tmp_path / "constants.py", lines)
-    assert len(gaps) == 1
+    assert len(gaps) == 3, gaps
     assert "WITHOUT_REASON" in gaps[0]
+    assert "EMPTY_REASON" in gaps[1]
+    assert "BLANK_REASON" in gaps[2]
 
 
 def test_ui_registry_entries_without_a_why_are_reported(tmp_path: Path) -> None:
@@ -76,16 +101,20 @@ def test_ui_registry_entries_without_a_why_are_reported(tmp_path: Path) -> None:
         "export const WITHOUT_REASON = 20;",
         "export const WRAPPED =",
         "  30; // why: a wrapped statement keeps its rationale on the closing line.",
+        "export const EMPTY_REASON = 40; // why:",
+        "export const BLOCK_REASON = 50; /* why: */",
     ]
     gaps = gate._js_rationale_gaps(tmp_path / "constants.js", lines)
-    assert len(gaps) == 1, gaps
+    assert len(gaps) == 3, gaps
     assert "WITHOUT_REASON" in gaps[0]
+    assert "EMPTY_REASON" in gaps[1]
+    assert "BLOCK_REASON" in gaps[2]
 
 
 def test_repository_passes_the_gate() -> None:
     proc = subprocess.run(
         [
-            shutil.which("python3") or "python3",
+            sys.executable,
             str(gate.ROOT / "scripts" / "check_magic_numbers.py"),
         ],
         capture_output=True,

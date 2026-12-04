@@ -112,9 +112,6 @@ static int buf_set(PyObject *item, BufArg *arg, BufKind kind, Py_ssize_t i) { if
     }
     return 0;
 }
-static double delayed_or_nan(const double *values, Py_ssize_t index, Py_ssize_t delay) {
-    return (index >= delay) ? values[index - delay] : NAN;
-}
 static int entry_position(double signal_z) { return (signal_z > 0.0) ? -1 : 1; }
 static Py_ssize_t raw_quantity(double budget, double required, double uc_sum) {
     double raw = floor(budget / (required + 2.0 * uc_sum)); return (raw > 0.0) ? (Py_ssize_t)raw : 0;
@@ -736,7 +733,7 @@ static PyObject *pack_sizing_output(
     }
     Py_DECREF(acc_tuples); return ret_obj;
 }
-// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)tion
+// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
 static PyObject *fast_size_proof_metrics(PyObject *Py_UNUSED(self), PyObject *args) { PyObject *dates_lst;
     PyObject *prices_obj, *spreads_obj, *points_obj, *posted_obj;
     PyObject *elig_obj, *entry_elig_obj, *exit_elig_obj, *rows_lst, *specs_lst; double initial;

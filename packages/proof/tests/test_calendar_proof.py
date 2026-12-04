@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from moex_spread_lab.accounting.position_sizing import SIZING_POLICY
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.proof.proof_search import research_run
 from moex_spread_lab.proof.service import ProofService
@@ -397,7 +398,7 @@ class CalendarProofTests(unittest.TestCase):
             proof["summary"]["closed_trades"],
             sum(not trade["open_at_end"] for trade in proof["trades"]),
         )
-        self.assertEqual(proof["sizing"]["policy"], "max-affordable.v4")
+        self.assertEqual(proof["sizing"]["policy"], SIZING_POLICY)
         self.assertGreater(proof["summary"]["max_quantity"], 0)
         self.assertNotIn("failed_screens", proof["evaluation"])
         self.assertNotIn("passes_capital_screen", proof["window"])

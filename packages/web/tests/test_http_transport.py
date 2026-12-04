@@ -14,8 +14,10 @@ import threading
 import time
 import unittest
 from http.client import HTTPConnection
+from io import BytesIO
 from pathlib import Path
-from typing import ClassVar
+from types import SimpleNamespace
+from typing import Any, ClassVar, cast
 from unittest import mock
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -28,6 +30,29 @@ import moex_spread_lab.web.server as web_server  # noqa: E402
 from moex_spread_lab.data.lake.refresh_publication import dataset_lock  # noqa: E402
 from moex_spread_lab.strategies.pair_screener import ScreenerInputs  # noqa: E402
 from proof_fixtures import two_calendar_windows  # noqa: E402
+
+
+class DrainBodyFramingTests(unittest.TestCase):
+    """An undrained request body must close the connection, not poison keep-alive (#483)."""
+
+    @staticmethod
+    def _drain(size: int, body: bytes) -> tuple[bool, bytes]:
+        handler = SimpleNamespace(rfile=BytesIO(body), close_connection=False)
+        http_handler.LoopbackHandler.drain_body(cast(Any, handler), size)
+        return handler.close_connection, handler.rfile.read()
+
+    def test_fully_drained_body_keeps_the_connection(self) -> None:
+        self.assertEqual(self._drain(7, b"payload"), (False, b""))
+        self.assertEqual(self._drain(0, b""), (False, b""))
+
+    def test_body_past_the_drain_cap_closes_the_connection(self) -> None:
+        closed, rest = self._drain(64 * 1024 * 1024 + 1, b"x" * 10)
+        self.assertTrue(closed)
+        self.assertEqual(rest, b"")
+
+    def test_short_or_negative_body_closes_the_connection(self) -> None:
+        self.assertTrue(self._drain(10, b"abc")[0])
+        self.assertTrue(self._drain(-1, b"abc")[0])
 
 
 class LoopbackServerLifecycleTests(unittest.TestCase):

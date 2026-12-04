@@ -25,6 +25,8 @@ export async function showWindowContext(request, fresh) {
   details.append(el('summary', '', 'Доступные сведения и ограничения окна'));
   details.append(el('pre', '', JSON.stringify(data.metadata, null, 2)));
   charts.append(details);
-  $('ledger-table').prepend(el('p', '', data.notice));
+  // Replace the "loading prices" placeholder instead of stacking the notice above it.
+  const notes = $('notes');
+  $('ledger-table').replaceChildren(el('p', '', data.notice), ...(notes ? [notes] : []));
   $('chart-scope').textContent = 'Просмотр цен · без финансового расчёта';
 }

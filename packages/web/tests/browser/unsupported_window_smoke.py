@@ -30,9 +30,11 @@ def scenario(browser):
         }""")
         row = page.locator("#window-list tbody tr")
         expect(row).to_contain_text("2022.06")
+        # The unsupported note is appended, so the period/coverage details survive (#483).
         expect(row).to_have_attribute(
             "title",
-            "Расчёт до 05.12.2022 не поддерживается: нет подтверждённых данных фондирования",
+            "2022-06-01 — 2022-09-15 · Расчёт до 05.12.2022 не поддерживается: "
+            "нет подтверждённых данных фондирования",
         )
         expect(row.locator('[data-icon="download"]')).to_have_count(0)
         expect(row.locator("button")).to_be_enabled()
@@ -62,6 +64,11 @@ def scenario(browser):
         expect(page.locator("#charts canvas").first).to_be_visible()
         expect(page.locator("#status")).to_contain_text("no tariff group")
         assert page.evaluate("payload===null")
+        # The inspection notice replaces the "loading prices" placeholder (#481).
+        ledger = page.locator("#ledger-table")
+        expect(ledger).to_contain_text("Просмотр локальных цен")
+        expect(ledger).not_to_contain_text("Загружаются доступные цены")
+        expect(page.locator("#ledger-table #notes")).to_have_count(1)
         page.unroute("**/api/proof/run")
         # A real registered pair retains source-price inspection when optimization
         # eligibility is absent. The backend still reads only its local inputs.
@@ -86,3 +93,26 @@ def scenario(browser):
         expect(
             page.locator('#window-list tr[data-leaf="pair_screen||CNYRUBF/CRZ6"] input')
         ).to_have_count(0)
+        # Pair leg prices carry a ruble sign only for ruble-quoted perpetuals (#481).
+        signs = page.evaluate("""async () => {
+          const {state, legPrice} = await import('/static/js/state.js');
+          const saved = [state.universe, state.leafId];
+          const out = {};
+          for (const near of ['CNYRUBF', 'GLDRUBF', 'SBERF', 'IMOEXF', 'RGBIF', 'BTCUSDF']) {
+            const key = 'probe|' + near;
+            state.leaves.set(key, {key, meta: {near}});
+            [state.universe, state.leafId] = ['pair_screen', key];
+            out[near] = legPrice(1).endsWith('₽');
+            state.leaves.delete(key);
+          }
+          [state.universe, state.leafId] = saved;
+          return out;
+        }""")
+        assert signs == {
+            "CNYRUBF": True,
+            "GLDRUBF": True,
+            "SBERF": True,
+            "IMOEXF": False,
+            "RGBIF": False,
+            "BTCUSDF": False,
+        }, signs

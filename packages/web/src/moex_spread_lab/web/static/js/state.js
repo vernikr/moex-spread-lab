@@ -198,8 +198,15 @@ export function pairUnavailable(p, name) {
 export const pairHasLocalData = p =>
   Object.values(p?.proof_strategies || {}).some(Boolean) || Object.values(p?.strategies || {}).some(Boolean);
 
+// why: MOEX perpetual specifications quote share perpetuals and *RUBF FX/metal
+// perpetuals in rubles, while IMOEXF/RGBIF quote index points and BTCUSDF US dollars.
+const RUBLE_SHARE_PERPETUALS = new Set(['SBERF', 'GAZPF']);
+
 export function legQuoteIsRuble() {
-  if (state.universe === 'pair_screen') return true;
+  if (state.universe === 'pair_screen') {
+    const near = String(state.leaves.get(state.leafId)?.meta?.near || '');
+    return near.endsWith('RUBF') || RUBLE_SHARE_PERPETUALS.has(near);
+  }
   const a = currentAsset();
   return a?.group === 'stock' || (a?.group === 'currency' && String(a.name || '').endsWith('/RUB'));
 }

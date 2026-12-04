@@ -237,7 +237,6 @@ async function startTuning(runShow) {
         PROGRESS_SEARCH_PREPARE_FLOOR_PCT,
         PROGRESS_SEARCH_REPEAT_CEIL_PCT,
         PROGRESS_SEARCH_REPEAT_TAU_MS,
-  PROGRESS_SEARCH_START_PCT,
       );
     }
     if (!fresh()) return;

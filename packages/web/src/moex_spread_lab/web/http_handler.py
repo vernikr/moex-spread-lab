@@ -173,13 +173,18 @@ class LoopbackHandler(BaseHTTPRequestHandler):
         """Consume an unread request body so loopback clients see the status, not a reset.
 
         Kernels RST sockets closed with unread received data (most visible on macOS).
+        A body past the drain cap (or a short or negative one) leaves the request stream
+        out of sync, so the connection is closed instead of reused for keep-alive.
         """
-        remaining = max(0, min(size, 64 * 1024 * 1024))
+        cap = 64 * 1024 * 1024
+        remaining = max(0, min(size, cap))
         while remaining > 0:
             chunk = self.rfile.read(min(65536, remaining))
             if not chunk:
                 break
             remaining -= len(chunk)
+        if remaining > 0 or not 0 <= size <= cap:
+            self.close_connection = True
 
     def send_json(self, status: int, value: Any) -> None:
         raw = value.raw if isinstance(value, CachedJSON) else _json_bytes(value)

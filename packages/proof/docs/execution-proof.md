@@ -151,6 +151,14 @@ there is no network acquisition, interpolation, synthetic funding or cross-windo
 result retention. Requests use the normal mart epoch guard and late responses are
 ignored after navigation.
 
+Leg points are raw contract quotes in the same units as the proof leg charts
+(calendar rows use `near_price`/`far_price`, never the lot-scaled ruble
+`*_close` notionals). A pair window ends at the far expiry, the calculation end
+or the price-coverage end; when none is known, every leg stops at the earliest
+last bar of any leg, so an expired dated partner never lets the perpetual leg
+plot post-expiry history. The ruble sign is shown only for ruble-quoted legs:
+IMOEXF/RGBIF quote index points and BTCUSDF quotes US dollars.
+
 Pair catalog `price_coverage` counts the intersection of local raw candle timestamps;
 `calculation_coverage` counts the funding-policy-supported intersection. Neither
 is an exchange lifetime calendar. For CNYRUBF/CRZ2, the observed Mac daily inputs

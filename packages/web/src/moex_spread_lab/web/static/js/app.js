@@ -254,7 +254,9 @@ async function show(fromSearch = false, inspectOnly = false) {
       if (!primaryShown) {
         emptyProof('Финансовый расчёт недоступен. Загружаются доступные цены…');
         try {
-          await showWindowContext(state.leaves.get(state.leafId).target, fresh);
+          const target = state.leaves.get(state.leafId)?.target;
+          if (!target) throw new Error('window left the catalog');
+          await showWindowContext(target, fresh);
         } catch (contextError) {
           if (fresh()) emptyProof('Финансовый расчёт и локальные цены недоступны.');
         }

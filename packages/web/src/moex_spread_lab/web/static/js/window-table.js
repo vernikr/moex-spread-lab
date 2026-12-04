@@ -52,7 +52,8 @@ function windowRow(l, onOpen, onCheck) {
   }
   const unsupported = diagnosticCode(l.meta) === 'historical_fx_swap_unsupported';
   if (unsupported) {
-    row.title = button.title = 'Расчёт до 05.12.2022 не поддерживается: нет подтверждённых данных фондирования';
+    button.title += ' · Расчёт до 05.12.2022 не поддерживается: нет подтверждённых данных фондирования';
+    row.title = button.title;
   }
   button.addEventListener('click', () => onOpen(l.key));
   cell.append(button);
@@ -143,7 +144,7 @@ export function paintWindowReadings() {
       reading?.status === 'measured' && reading.annualized_excess_pp == null ? 'Годовая оценка недоступна.' : '',
       cashNote,
       reading?.execution_reference ? 'Справочный same-bar результат, не исполнимая доходность.' : '',
-      reading?.annualized_excess_pp == null ? reason : `${signed(reading.annualized_excess_pp)} п.п./год сверх LQDT · ${e.result_basis === 'validation' ? 'проверка' : 'обучение'}: ${period.join(' — ')}.`,
+      reading?.annualized_excess_pp == null ? reason : `${signed(reading.annualized_excess_pp)} п.п./год сверх LQDT · ${e?.result_basis === 'validation' ? 'проверка' : 'обучение'}: ${period ? period.join(' — ') : '—'}.`,
       e?.result?.reason || '',
       settings,
     ]

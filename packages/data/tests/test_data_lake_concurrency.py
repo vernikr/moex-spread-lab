@@ -103,7 +103,7 @@ def test_upsert_recovers_unregistered_parquet(tmp_path):
     store = ParquetBarStore(tmp_path)
     store.import_legacy(path)
     store.manifest_path.unlink()
-    store.upsert_legacy(path)
+    store.import_legacy(path, replace=True)
     assert store.verify_legacy(path)["status"] == "verified"
 
 

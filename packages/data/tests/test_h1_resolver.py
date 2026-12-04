@@ -105,7 +105,7 @@ def test_h1_mirror_is_mutable_and_cached_reads_follow_replacement(tmp_path: Path
     assert reader.read(path).rows[0]["close"] == 105.0
     with pytest.raises(DataLakeError, match="SHA-256"):
         mirror.verify_legacy(path)
-    mirror.upsert_legacy(path)
+    mirror.import_legacy(path, replace=True)
     assert reader.read(path).backend == "parquet"
     assert reader.read(path).rows[0]["close"] == 105.0
     assert mirror.compact(force=True)["status"] == "compacted"

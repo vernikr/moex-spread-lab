@@ -1,8 +1,8 @@
 # Local data lifecycle and verified candidate archival
 
 `packages/data` owns the local, git-ignored market-data footprint: the on-disk
-layout, the read contract consumed by offline modules, incremental refresh
-invariants, and read-only storage monitoring with explicit verified archival.
+layout, the read contract consumed by offline modules, the single-writer refresh
+invariant, and read-only storage monitoring with explicit verified archival.
 All market data is local-only under rights assumption `A-05`, must never be
 committed and is never redistributed. Paths below are relative to a run `--root`.
 
@@ -41,37 +41,46 @@ then `candles`, then `candles/1h`. A changed source file, an unimported series
 or a missing lake transparently falls back to JSON; offline readers never
 touch the network.
 
-## Incremental refresh
+## Writers into `data/w1`
 
-`data-refresh` keeps each retained legacy JSON file and its verified Parquet
-mirror in lockstep:
+`data/w1` changes only through the global refresh (`refresh_orchestrator`). It
+stages a candidate generation, holds the exclusive `dataset_lock`, writes
+receipts and the inputs manifest, re-verifies the required history and the
+mart, and publishes atomically. There is no other writer (#462):
 
-- a first dataset (or `--full-refresh`) requires `--from-date`; incremental
-  runs derive the start from the stored watermark minus `--overlap-sessions`
-  (default 5). A daily target or a watermark later than `--till-date` is skipped;
-  a same-date intraday watermark re-fetches the overlap and bypasses the page
-  cache for the final chunk;
-- fetches are bounded (`--chunk-days`, `--workers`, `--retries`); chunks merge
-  on the candle `begin` key, sort deterministically and publish atomically
-  under an exclusive per-dataset writer lock, then re-run the
-  legacy-versus-Parquet verification;
-- ISS candle and history page caches are bypassed for ranges reaching the
-  current Moscow date. Historical pages require a non-future request-start
-  timestamp on a later Moscow date than the requested end date, but do not
-  expire by age. Unknown or invalid vintage causes a refetch. Intake results
-  list each page's `cache` or `network` source. History pagination requires
-  a consistent ISS cursor total and exactly that many returned rows; candles
-  use ISS's short-page termination. Both must complete before use.
-  Offline history readers reject missing or unverified pages without downloading.
-  Reconciliation with ISS is explicit; it does not run automatically. Calendar
-  windows and the proof catalog track changes in page eligibility;
-- fresh ISS bodies are retained under `data-lake/raw/` with
-  request/response/receipt-time SHA-256 identity; unpinned entries expire
-  after a default 30-day TTL, and `--pin-raw` or `data-pin-raw --entry-id …`
-  protects evidence responses;
-- `data-verify` checks every registered dataset and raw body; `data-compact`
-  rewrites datasets as canonical Zstd Parquet files; `data-import-candles`
-  performs a one-off verified import of legacy JSON (`--replace` explicit).
+- the legacy `data-refresh` CLI and its watermark merge (`refresh_merge.py`)
+  are retired, because they rewrote `data/w1/candles` in place, outside the
+  lock and without receipts;
+- runtime readers never fetch or write. A missing H1 series is reported as
+  `no_local_h1_file` (or `no_local_file` for metadata-only reads), not
+  downloaded into `data/w1/candles/1h`;
+- the mart holds one copy of each `{secid}_{timeframe}` series, chosen with the
+  readers' precedence: `candles-screen`, then `candles`, then `candles/1h`.
+
+ISS page-cache rules used by the refresh:
+
+- candle and history page caches are bypassed for ranges that reach the
+  current Moscow date;
+- historical pages need a non-future request-start timestamp on a Moscow date
+  later than the requested end date. They do not expire by age;
+- an unknown or invalid vintage causes a refetch;
+- intake results list whether each page came from `cache` or `network`;
+- history pagination needs a consistent ISS cursor total and exactly that many
+  returned rows. Candles use ISS's short-page termination. Both must complete
+  before use;
+- offline history readers reject missing or unverified pages without
+  downloading;
+- reconciliation with ISS is explicit and never runs automatically;
+- calendar windows and the proof catalog track changes in page eligibility.
+
+Lake maintenance:
+
+- retained raw ISS bodies under `data-lake/raw/` are verified by SHA-256
+  identity. Unpinned entries expire after a default TTL of 30 days;
+- `data-verify` checks every registered dataset and raw body;
+- `data-compact` rewrites datasets as canonical Zstd Parquet files;
+- `data-import-candles` performs a one-off verified import of legacy JSON
+  (`--replace` must be passed explicitly).
 
 ## Storage budget and archival
 

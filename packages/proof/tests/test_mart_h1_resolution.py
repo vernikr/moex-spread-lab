@@ -40,7 +40,7 @@ def test_mart_hourly_read_does_not_reacquire_store_reader(tmp_path, monkeypatch)
     store = MarketDataStore(tmp_path)
     monkeypatch.setattr(store, "resolve_h1", lambda *_: pytest.fail("duplicate reader acquisition"))
     cache = {}
-    result, reason = h1_candles.read_h1_candles(tmp_path, store, "SRH3", cache, set(), offline=True)
+    result, reason = h1_candles.read_h1_candles(tmp_path, store, "SRH3", cache)
     assert reason is None and result and result["rows"]
 
 
@@ -58,13 +58,13 @@ def test_cached_absence_revalidates_and_preserves_fetch_diagnostics(tmp_path, mo
     cache = {}
     for allow_fetch in (True, False, True, False):
         result, reason = h1_candles.read_h1_candles(
-            tmp_path, store, "MISSING", cache, set(), allow_fetch=allow_fetch, offline=True
+            tmp_path, store, "MISSING", cache, allow_fetch=allow_fetch
         )
         assert result is None
         assert reason == ("no_local_h1_file" if allow_fetch else "no_local_file")
     assert calls == ["MISSING"]
     (tmp_path / "data/mart/candles.parquet").write_bytes(b"corrupt")
-    assert h1_candles.read_h1_candles(tmp_path, store, "MISSING", cache, set(), offline=True) == (
+    assert h1_candles.read_h1_candles(tmp_path, store, "MISSING", cache) == (
         None,
         "invalid_data",
     )
@@ -78,17 +78,14 @@ def test_new_generation_invalidates_cached_absence(tmp_path):
     _setup_published_workspace(tmp_path)
     store = MarketDataStore(tmp_path)
     cache = {}
-    assert (
-        h1_candles.read_h1_candles(tmp_path, store, "ADDED", cache, set(), offline=True)[0] is None
-    )
+    assert h1_candles.read_h1_candles(tmp_path, store, "ADDED", cache)[0] is None
     old_key = cache["ADDED"][0]
     source, _ = store.resolve_h1("SRH3")
+    assert source is not None
     payload = json.loads(source.read_text())
     payload["secid"] = "ADDED"
     source.with_name("ADDED_1h.json").write_text(json.dumps(payload))
     publish_mart(tmp_path)
-    result, reason = h1_candles.read_h1_candles(
-        tmp_path, store, "ADDED", cache, set(), offline=True
-    )
+    result, reason = h1_candles.read_h1_candles(tmp_path, store, "ADDED", cache)
     assert reason is None and result and result["rows"]
     assert cache["ADDED"][0] != old_key

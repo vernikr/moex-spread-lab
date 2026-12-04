@@ -33,7 +33,6 @@ from moex_spread_lab.data.iss.iss_http import (
     is_safe_component,
     rows,
 )
-from moex_spread_lab.data.lake.refresh_merge import RefreshTarget
 
 
 @pytest.mark.parametrize("field", ["secid", "board"])
@@ -56,7 +55,6 @@ def test_candle_intake_rejects_unsafe_segments_without_request_or_cache(tmp_path
 
 @pytest.mark.parametrize("value", ["ABC", "Abc-1._", "_", "...", "12"])
 def test_safe_candle_identifiers_are_accepted(value):
-    assert RefreshTarget(value, 60).secid == value
     assert is_safe_component(value)
 
 
@@ -95,7 +93,6 @@ def test_candle_interval_labels_match_iss_durations():
             raw_sha256="h",
         )[0]
         assert row["timeframe"] == label
-        assert RefreshTarget("TEST", interval).timeframe == label
 
 
 @pytest.mark.parametrize("endpoint", ["candles", "history"])

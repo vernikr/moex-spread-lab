@@ -134,3 +134,34 @@ def test_publication_plan_is_bound_before_the_candidate_is_verified(tmp_path, mo
     assert {
         k: v for k, v in bound.items() if k not in {"publication_plan_sha256", "mart_sha256"}
     } == {k: v for k, v in plain.items() if k != "mart_sha256"}
+
+
+def test_candle_paths_keep_one_copy_per_series_in_reader_precedence(tmp_path):
+    """#462: a series mirrored across folders enters the mart once, as readers resolve it."""
+    from moex_spread_lab.data.lake.bar_types import resolve_h1_source
+    from moex_spread_lab.data.lake.inputs_manifest import resolve_candle_source
+    from moex_spread_lab.data.lake.mart_builder import _candle_paths
+
+    w1 = tmp_path / "data/w1"
+    layout = {
+        "candles": ("A_1d.json", "A_1h.json", "B_1d.json", "C_1h.json"),
+        "candles-screen": ("A_1d.json", "A_1h.json"),
+        "candles/1h": ("A_1h.json", "C_1h.json", "D_1h.json"),
+    }
+    for folder, names in layout.items():
+        (w1 / folder).mkdir(parents=True, exist_ok=True)
+        for name in names:
+            (w1 / folder / name).write_text("{}")
+    paths = _candle_paths(tmp_path)
+    assert sorted(p.relative_to(w1).as_posix() for p in paths) == [
+        "candles-screen/A_1d.json",
+        "candles-screen/A_1h.json",
+        "candles/1h/D_1h.json",
+        "candles/B_1d.json",
+        "candles/C_1h.json",
+    ]
+    assert len({p.name for p in paths}) == len(paths)
+    for secid in "AC":
+        assert resolve_h1_source(tmp_path, secid)[0] in paths
+    for secid in "AB":
+        assert resolve_candle_source(tmp_path, secid, "1d") in paths

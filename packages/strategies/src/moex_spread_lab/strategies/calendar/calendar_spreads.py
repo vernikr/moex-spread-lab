@@ -107,7 +107,6 @@ class CalendarData:
         self._h1_candle_cache: dict[
             str, tuple[tuple[Any, ...], tuple[dict[str, Any] | None, str | None]]
         ] = {}
-        self._h1_fetch_attempted: set[str] = set()
         self._h1_windows: dict[str, list[dict[str, Any]]] = {}
         self._h1_windows_sig: dict[str, tuple[Any, ...]] = {}
         self._loaded_assets: dict[str, dict[str, Any]] = {}
@@ -234,15 +233,13 @@ class CalendarData:
     def _read_h1_candles(
         self, secid: str, *, allow_fetch: bool = True
     ) -> tuple[dict[str, Any] | None, str | None]:
-        """Hourly candles through local data first, cache second, network only if allowed."""
+        """Hourly candles from the verified mart or local data; never fetched or written here."""
         return read_h1_candles(
             self.root,
             self.bar_store,
             secid,
             self._h1_candle_cache,
-            self._h1_fetch_attempted,
             allow_fetch=allow_fetch,
-            offline=self.offline,
         )
 
     def _intraday_window(

@@ -31,7 +31,7 @@ def test_mart_ignores_unindexed_hourly_candles_and_summary(
         json.dumps({"interval": 60, "till": "2099-12-31"})
     )
     data, reason = read_h1_candles(
-        tmp_path, MarketDataStore(tmp_path), "EXTRA", {}, set(), allow_fetch=True, offline=True
+        tmp_path, MarketDataStore(tmp_path), "EXTRA", {}, allow_fetch=True
     )
     assert data is None and reason == "no_local_h1_file"
     assert resolve_intraday_till(tmp_path, [{"last_date": "2026-01-02 15:00:00"}]) == "2026-01-02"

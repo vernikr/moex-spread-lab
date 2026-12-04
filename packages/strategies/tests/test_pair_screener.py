@@ -523,7 +523,7 @@ def test_pair_and_calendar_consumers_agree_across_h1_locations(tmp_path: Path) -
         inputs = ScreenerInputs(case_root)
         assert inputs.candles(pair["pair_id"], secid, "1h") == target.resolve()
         store = MarketDataStore(case_root)
-        loaded, err = read_h1_candles(case_root, store, secid, {}, set(), allow_fetch=False)
+        loaded, err = read_h1_candles(case_root, store, secid, {}, allow_fetch=False)
         assert err is None
         assert loaded is not None
 

@@ -215,7 +215,7 @@ def test_failed_nonfinite_replacement_preserves_registered_dataset(tmp_path):
     payload["rows"][1]["high"] = float("nan")
     legacy.write_text(json.dumps(payload))
     with pytest.raises(DataLakeError, match="high"):
-        store.upsert_legacy(legacy)
+        store.import_legacy(legacy, replace=True)
     assert [path.read_bytes() for path in paths] == snapshots
     legacy.write_bytes(original)
     assert store.verify_legacy(legacy)["status"] == "verified"

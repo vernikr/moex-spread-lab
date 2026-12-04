@@ -1,22 +1,12 @@
 from __future__ import annotations
 
-import hashlib
-import json
 import math
-import os
-import urllib.request
 from bisect import bisect_left
 from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from moex_spread_lab.core.constants import (
-    ISS_CANDLE_PAGE_SIZE as _ISS_CANDLE_PAGE_SIZE,
-)
-from moex_spread_lab.core.constants import (
-    ISS_MAX_PAGES as _ISS_MAX_PAGES,
-)
 from moex_spread_lab.data import DataLakeError, MarketDataStore
 from moex_spread_lab.data.lake import BarSeries
 
@@ -30,7 +20,6 @@ from .contracts import (
 
 _CANDLE_KEYS = "begin open close volume"
 _SOURCE_KEYS = "secid path sha256 rows"
-_DOWNLOAD_KEYS = "schema_version secid interval rows"
 
 
 def candle_timestamp(value: Any) -> str | None:
@@ -95,94 +84,6 @@ def _h1_source(
     secid: str, path: str, digest: str, rows: dict[str, dict[str, Any]]
 ) -> tuple[dict[str, Any] | None, str | None]:
     return row_dict(_SOURCE_KEYS, (secid, path, digest, rows)), None
-
-
-def _read_local_h1_fallback(
-    target: Path,
-    secid: str,
-    cache: dict[str, tuple[tuple[Any, ...], tuple[dict[str, Any] | None, str | None]]],
-) -> tuple[dict[str, Any] | None, str | None] | None:
-    if not target.exists():
-        return None
-    try:
-        b = target.stat()
-        c = "local_1h", str(target), b.st_mtime_ns, b.st_size
-        a = cache.get(secid)
-        if a and a[0] == c:
-            return a[1]
-        d = target.read_bytes()
-        rows = _parse_candle_rows(json.loads(d.decode("utf-8")).get("rows", []))
-        if not rows:
-            return None
-        e = _h1_source(secid, str(target), hashlib.sha256(d).hexdigest(), rows)
-        cache[secid] = c, e
-        return e
-    except (OSError, ValueError, TypeError, AttributeError):
-        return None
-
-
-def _fetch_iss_h1_pages(secid: str, from_date: str | None = None) -> list[dict[str, Any]] | None:
-    base = (
-        f"https://iss.moex.com/iss/engines/futures/markets/forts/securities/{secid}"
-        "/candles.json?interval=60&iss.meta=off"
-    )
-    if from_date:
-        base = f"{base}&from={from_date}"
-    raw_rows: list[dict[str, Any]] = []
-    start = 0
-    for _ in range(_ISS_MAX_PAGES):
-        with urllib.request.urlopen(f"{base}&start={start}", timeout=5) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
-        candles = payload.get("candles", {})
-        cols, data = candles.get("columns", []), candles.get("data", [])
-        if not cols or not data:
-            return raw_rows or None
-        raw_rows.extend(dict(zip(cols, item, strict=False)) for item in data)
-        if len(data) < _ISS_CANDLE_PAGE_SIZE:
-            return raw_rows
-        start += len(data)
-    return None
-
-
-def _download_h1_candles(
-    target: Path, secid: str, *, from_date: str | None = None
-) -> tuple[dict[str, Any] | None, str | None]:
-    try:
-        raw_rows = _fetch_iss_h1_pages(secid, from_date=from_date)
-        if not raw_rows:
-            return None, "no_local_h1_file"
-        rows = _parse_candle_rows(raw_rows, non_negative_vol=True)
-        if not rows:
-            return None, "no_valid_h1_rows"
-        target.parent.mkdir(parents=True, exist_ok=True)
-        d = json.dumps(
-            row_dict(_DOWNLOAD_KEYS, ("iss-candles.v1", secid, 60, raw_rows)), ensure_ascii=False
-        ).encode("utf-8")
-        target.write_bytes(d)
-        return _h1_source(secid, str(target), hashlib.sha256(d).hexdigest(), rows)
-    except (OSError, ValueError, TypeError, AttributeError):
-        return None, "no_local_h1_file"
-
-
-def fetch_h1_candles(
-    root: Path,
-    secid: str,
-    cache: dict[str, tuple[tuple[Any, ...], tuple[dict[str, Any] | None, str | None]]],
-    attempted: set[str],
-    *,
-    offline: bool = False,
-) -> tuple[dict[str, Any] | None, str | None]:
-    target = root / "data/w1/candles/1h" / f"{secid}_1h.json"
-    a = _read_local_h1_fallback(target, secid, cache)
-    if a is not None:
-        return a
-    offline = (
-        offline or os.environ.get("MOEX_OFFLINE_ONLY") == "1" or "PYTEST_CURRENT_TEST" in os.environ
-    )
-    if offline or secid in attempted:
-        return None, "no_local_h1_file"
-    attempted.add(secid)
-    return _download_h1_candles(target, secid)
 
 
 def _decode_bar_series(source: BarSeries, secid: str) -> tuple[dict[str, Any] | None, str | None]:
@@ -253,10 +154,8 @@ def read_h1_candles(
     bar_store: MarketDataStore,
     secid: str,
     cache: dict[str, tuple[tuple[Any, ...], tuple[dict[str, Any] | None, str | None]]],
-    attempted: set[str],
     *,
     allow_fetch: bool = True,
-    offline: bool = False,
 ) -> tuple[dict[str, Any] | None, str | None]:
     try:
         handled, mart_result = _read_mart_h1_candles(root, secid, cache, allow_fetch=allow_fetch)
@@ -264,11 +163,9 @@ def read_h1_candles(
             return mart_result
         path, _ = bar_store.resolve_h1(secid)
         if path is None:
-            return (
-                fetch_h1_candles(root, secid, cache, attempted, offline=offline)
-                if allow_fetch
-                else (None, "no_local_file")
-            )
+            # Read-only: hourly candles enter data/w1 only through the verified global
+            # refresh (dataset lock + receipts), never as a runtime side effect (#462).
+            return None, "no_local_h1_file" if allow_fetch else "no_local_file"
         source = bar_store.read(path, columns=("begin", "open", "close", "volume"))
         b = source.cache_key
         a = cache.get(secid)

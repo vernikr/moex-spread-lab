@@ -102,7 +102,6 @@ ISS_BACKOFF_BASE_S = 0.25  # why: base sleep before a retry; grows with attempt 
 ISS_CANDLE_PAGE_SIZE = 500  # why: rows ISS returns per candle-history page; the endpoint's practical max before it truncates.
 ISS_HISTORY_PAGE_SIZE = 100  # why: rows ISS returns per reference/history page; smaller than candles because each row is wider.
 RUSFAR_PAGE_SIZE = 500  # why: rows the RUONIA/RUSFAR reference endpoint returns per page; its practical max before truncation.
-ISS_MAX_PAGES = 50  # why: cap on paginated ISS candle requests for one window; bounds runtime and guards against an unbounded loop on bad metadata.
 ISS_BACKOFF_CAP_S = 2.0  # why: ceiling on the ISS retry backoff so a stuck endpoint can never sleep for an unbounded time.
 HTTP_CACHE_ENTRIES = 4096  # why: in-memory cap for de-duplicated JSON responses; bounds memory while covering a working set of recent pulls.
 READ_CHUNK_BYTES = (
@@ -131,7 +130,6 @@ PARQUET_ZSTD_LEVEL = 3  # why: measured on a 100,000-row bar fixture with PyArro
 # Data — lake retention & stores
 # ---------------------------------------------------------------------------
 RAW_TTL_DAYS = 30  # why: how long raw ISS pulls are kept before refresh; covers a full month of re-derivation without re-hitting the network.
-CHUNK_DAYS = 90  # why: day span pulled per refresh chunk; one quarter fits comfortably in memory and in one ISS request budget.
 SHA_CACHE_CAP = 4096  # why: in-memory cache of content hashes for change detection; bounds memory across a refresh run.
 MARKET_STORE_CACHE_CAP = 128  # why: per-store LRU cap for hot series; keeps the working set small while covering active contracts.
 

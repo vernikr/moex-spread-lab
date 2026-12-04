@@ -18,7 +18,6 @@ RETAINED = (
     "storage-budget",
     "data-archive",
     "data-import-candles",
-    "data-refresh",
     "data-verify",
     "data-compact",
     "iss-intake",
@@ -27,6 +26,7 @@ RETAINED = (
 )
 
 RETIRED = (
+    "data-refresh",
     "data-h1-stage",
     "data-h1-archive",
     "data-archive-candidates",

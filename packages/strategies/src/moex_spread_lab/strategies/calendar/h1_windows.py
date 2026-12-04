@@ -13,7 +13,6 @@ from .contracts import ASSETS, MIN_H1_CALENDAR_OBSERVATIONS, spread_id
 from .h1_candles import (
     asof_before,
     candle_timestamp,
-    fetch_h1_candles,
     finite_num,
     read_h1_candles,
     select_h1_source_mode,
@@ -344,7 +343,6 @@ __all__ = [
     "asof_before",
     "build_intraday_window",
     "candle_timestamp",
-    "fetch_h1_candles",
     "finite_num",
     "read_h1_candles",
 ]

@@ -10,7 +10,6 @@ from moex_spread_lab.core.w0 import W0Error, write_json
 from moex_spread_lab.data.benchmark.lineage import build_lineage, collect_benchmark_sources
 from moex_spread_lab.data.iss.catalog import fetch_candle_series, fetch_iss_catalog
 from moex_spread_lab.data.lake.bar_types import DataLakeError
-from moex_spread_lab.data.lake.data_refresh import RefreshTarget, refresh_candle_datasets
 from moex_spread_lab.data.lake.parquet_store import ParquetBarStore
 from moex_spread_lab.data.lake.refresh_publication import publish_mart
 from moex_spread_lab.data.retention.data_inventory import build_data_inventory
@@ -202,45 +201,6 @@ def _run_import_candles(args: Any) -> int:
     return 0
 
 
-def _run_data_refresh(args: Any) -> int:
-    root = args.root.resolve()
-    lake_root = args.lake_root if args.lake_root.is_absolute() else root / args.lake_root
-    output = refresh_candle_datasets(
-        root=root,
-        targets=[
-            RefreshTarget(secid, interval) for secid in args.secid for interval in args.interval
-        ],
-        till_date=args.till_date,
-        from_date=args.from_date,
-        output_dir=args.output_dir,
-        lake_root=lake_root,
-        board=args.board,
-        base_url=args.base_url,
-        overlap_sessions=args.overlap_sessions,
-        chunk_days=args.chunk_days,
-        workers=args.workers,
-        full_refresh=args.full_refresh,
-        raw_ttl_days=args.raw_ttl_days,
-        pin_raw=args.pin_raw,
-        timeout=args.timeout,
-        delay_seconds=args.delay_seconds,
-        retries=args.retries,
-        cache_dir=args.cache_dir,
-    )
-    summary = (
-        output
-        if args.format == "json"
-        else {
-            "status": output["status"],
-            "dataset_count": len(output["datasets"]),
-            "scheduled_chunk_count": output["scheduled_chunk_count"],
-            "datasets": output["datasets"],
-        }
-    )
-    _emit(summary)
-    return 0
-
-
 _LAKE_KEYS = (
     "status",
     "dataset_count",
@@ -277,7 +237,6 @@ _DISPATCH: dict[str, Callable[[Any], int]] = {
     "storage-budget": _run_storage_policy,
     "data-archive": _run_data_archive,
     "data-import-candles": _run_import_candles,
-    "data-refresh": _run_data_refresh,
     "data-verify": _run_lake_maintenance,
     "data-compact": _run_lake_maintenance,
     "iss-intake": _run_iss_intake,

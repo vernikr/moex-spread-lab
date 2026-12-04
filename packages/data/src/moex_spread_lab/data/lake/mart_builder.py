@@ -98,12 +98,23 @@ def _all_valid_terms(
     return [result[secid] for secid in sorted(result)]
 
 
+# Reader precedence (`resolve_candle_source`, `resolve_h1_source`, `MartReader.resolve_h1`).
+CANDLE_FOLDERS = ("candles-screen", "candles", "candles/1h")
+
+
 def _candle_paths(root: Path) -> list[Path]:
-    paths: list[Path] = []
-    for folder in ("candles", "candles-screen", "candles/1h"):
+    """One file per `{secid}_{timeframe}` series: the copy every reader would select.
+
+    A series mirrored in several folders is ingested once (#462); shadowed copies
+    are unreachable through the readers and only inflated the mart.
+    """
+    chosen: dict[str, Path] = {}
+    for folder in CANDLE_FOLDERS:
         directory = root / "data/w1" / folder
-        paths.extend(path for tf in ("1d", "1h") for path in directory.glob(f"*_{tf}.json"))
-    return sorted(paths)
+        for tf in ("1d", "1h"):
+            for path in directory.glob(f"*_{tf}.json"):
+                chosen.setdefault(path.name, path)
+    return sorted(chosen.values())
 
 
 def _verify_pair_source(root: Path, entry: dict[str, Any], by_path: dict[str, str]) -> None:

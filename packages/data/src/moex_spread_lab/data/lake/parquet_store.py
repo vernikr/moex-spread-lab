@@ -238,10 +238,6 @@ class ParquetBarStore:
     def raw_archive(self) -> RawResponseArchive:
         return RawResponseArchive(self.lake_root)
 
-    def upsert_legacy(self, legacy_path: Path) -> dict[str, Any]:
-        """Atomically replace a dataset from a merged series without duplicate keys."""
-        return self.import_legacy(legacy_path, replace=True)
-
     def verify_all(self) -> dict[str, Any]:
         records = manifest_records(self._read_manifest())
         datasets: list[dict[str, Any]] = []

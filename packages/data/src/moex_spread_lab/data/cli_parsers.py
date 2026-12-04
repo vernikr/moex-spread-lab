@@ -7,10 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from moex_spread_lab.core.constants import (
-    CHUNK_DAYS,
     ISS_DELAY_S,
     ISS_TIMEOUT_S,
-    RAW_TTL_DAYS,
 )
 from moex_spread_lab.data.iss.catalog import DEFAULT_FAR, DEFAULT_ISS_BASE_URL, DEFAULT_NEAR
 
@@ -96,33 +94,6 @@ def register_lake_parsers(subparsers: Any, handler: Handler) -> None:
         "--verify", action="store_true", help="verify each Parquet import against its legacy JSON"
     )
     _add_format(imp)
-
-    ref = _add_sub(
-        subparsers,
-        "data-refresh",
-        "incrementally refresh candle series into legacy JSON and the verified Parquet lake",
-        handler,
-    )
-    _add_root(ref)
-    ref.add_argument("--secid", action="append", required=True)
-    ref.add_argument("--interval", action="append", type=int, required=True)
-    ref.add_argument("--from-date", help="required only for a first dataset or --full-refresh")
-    ref.add_argument("--till-date", required=True)
-    ref.add_argument("--output-dir", type=Path, default=Path("data/w1/candles"))
-    _add_lake_root(ref)
-    ref.add_argument("--base-url", default=DEFAULT_ISS_BASE_URL)
-    ref.add_argument("--board", default="RFUD")
-    ref.add_argument("--overlap-sessions", type=int, default=5)
-    ref.add_argument("--chunk-days", type=int, default=CHUNK_DAYS)
-    ref.add_argument("--workers", type=int, default=2)
-    ref.add_argument("--full-refresh", action="store_true")
-    ref.add_argument("--raw-ttl-days", type=int, default=RAW_TTL_DAYS)
-    ref.add_argument("--pin-raw", action="store_true")
-    ref.add_argument("--cache-dir", type=Path)
-    ref.add_argument("--timeout", type=float, default=ISS_TIMEOUT_S)
-    ref.add_argument("--delay-seconds", type=float, default=ISS_DELAY_S)
-    ref.add_argument("--retries", type=int, default=3)
-    _add_format(ref)
 
     ver = _add_sub(
         subparsers,

@@ -296,7 +296,7 @@ observation-availability label, not a completeness certificate. Daily and hourly
 candle timestamps must not be assumed to share trading-date semantics. No absent
 bar is synthesized by this retrieval contract.
 
-### Verified candle inventories and availability envelopes
+### Verified candle inventories
 
 Explicit global refresh no longer trusts endpoint dates in an existing candle
 file. An `iss-candle-inventory.v1` record binds the instrument, board, interval,
@@ -324,15 +324,16 @@ The inputs manifest separates `status=usable` (at least two common observations
 mart rebuilds and existing calculations can use observation-usable legacy
 inputs; this does not authorize their publication by explicit global refresh.
 
-For revalidation, the provider also captures exact `/history/.../dates.json`
-and interval-specific `/.../candleborders.json` responses once per instrument
-per attempt. Their blocks, column contracts and bounds are validated. They are
-availability **envelopes**, not an enumeration of sessions or missing bars, and
-are kept distinct from the receipt-bound candle inventory. They do not shorten
-a mandatory window, invent a weekday/hourly calendar, explain a funding gap, or
-exclude a required dataset on their own. Cross-source daily/session-gap
-reconciliation remains a separate check. No synthetic bars or zero funding
-values are introduced by this contract.
+The provider does **not** fetch `/history/.../dates.json` or
+`/.../candleborders.json` availability envelopes (#464). They are envelopes, not
+an enumeration of sessions or missing bars, and nothing read them: they cannot
+shorten a mandatory window, invent a weekday/hourly calendar, explain a funding
+gap or exclude a required dataset. Capturing them cost two HTTP requests per
+instrument per refresh plus base64 payload bloat. Legacy candle files that still
+carry a `source_availability` key remain readable. The key is ignored and is
+dropped when the file is next rewritten. Cross-source daily/session-gap
+reconciliation stays the separate check below. No synthetic bars or zero
+funding values are introduced by this contract.
 
 ### Daily source reconciliation
 

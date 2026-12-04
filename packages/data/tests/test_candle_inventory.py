@@ -87,8 +87,10 @@ def test_merge_replaces_authoritative_scope_instead_of_retaining_deleted_bar():
     fetched = copy.deepcopy(existing)
     fetched["rows"].pop(1)
     fetched = json.loads(with_inventory(json.dumps(fetched).encode()))
-    fetched.update(retrieval={}, source_availability={})
+    fetched.update(retrieval={})
+    existing["source_availability"] = {"schema_version": "iss-candle-availability.v1"}
     result = _merge(existing, fetched, "2022-11-01", "2022-12-06")
+    assert "source_availability" not in result
     assert len(result["rows"]) == 2
     assert verified_inventory(result, "2022-11-01", "2022-12-06")
 
@@ -194,14 +196,10 @@ def test_tail_refresh_refetches_the_whole_span_so_receipts_stay_verifiable(tmp_p
             for stamp in ("2022-11-16 14:00:00", "2022-12-05 20:00:00", "2022-12-12 20:00:00")
             if start <= stamp[:10] <= end
         ]
-        return _span_payload("CRU3", start, end, stamps) | {
-            "retrieval": {},
-            "source_availability": {},
-        }
+        return _span_payload("CRU3", start, end, stamps) | {"retrieval": {}}
 
     fetcher = IssRefreshFetcher.__new__(IssRefreshFetcher)
     fetcher.root = tmp_path.resolve()
-    fetcher.availability = {}
     fetcher.check_cancelled = lambda: None
     fetcher._request = request
 

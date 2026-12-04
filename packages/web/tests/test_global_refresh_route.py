@@ -11,7 +11,7 @@ from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from typing import ClassVar
 
-from candle_evidence_fixtures import availability_response, session_response
+from candle_evidence_fixtures import session_response
 from moex_spread_lab.data import universe
 from moex_spread_lab.strategies.pair_screener import ScreenerInputs
 from moex_spread_lab.web.server import ScreenerStore, make_handler
@@ -23,7 +23,9 @@ class IssResponse(io.BytesIO):
 
 
 def transport(request, *, calls, **_kwargs):
-    metadata = availability_response(request.full_url) or session_response(request.full_url)
+    assert "/dates.json" not in request.full_url, request.full_url
+    assert "/candleborders.json" not in request.full_url, request.full_url
+    metadata = session_response(request.full_url)
     if metadata is not None:
         return IssResponse(json.dumps(metadata).encode())
     calls.append(request.full_url)

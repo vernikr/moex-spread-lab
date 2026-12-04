@@ -19,7 +19,6 @@ from moex_spread_lab.core.constants import (
 )
 from moex_spread_lab.core.w0 import W0Error
 
-from ..iss.candle_availability import fetch_candle_availability
 from ..iss.candle_coverage import verified_inventory
 from ..iss.candle_sessions import reconcile_daily_candles, verified_daily_sessions
 from ..iss.catalog import normalize_iss_payload
@@ -101,11 +100,11 @@ def _merge(
     )
     old_rows.update({row["begin"]: row for row in fetched["rows"]})
     rows = [old_rows[k] for k in sorted(old_rows)]
-    base = existing or fetched
+    # Legacy files may carry an unread `source_availability` envelope; drop it on rewrite.
+    base = {k: v for k, v in (existing or fetched).items() if k != "source_availability"}
     return {
         **base,
         "candle_inventory": fetched["candle_inventory"],
-        "source_availability": fetched["source_availability"],
         "retrieval": fetched["retrieval"],
         "daily_sessions": fetched.get("daily_sessions"),
         "board": fetched["board"],
@@ -161,7 +160,6 @@ class IssRefreshFetcher:
         self.contract_catalog: list[dict[str, Any]] | None = None
         self.completed: dict[tuple[str, str], tuple[str, bytes]] = {}
         self.failed: dict[tuple[str, str], str] = {}
-        self.availability: dict[str, dict[str, Any]] = {}
         self.failure_detail: str | None = None
 
     def _open(self, request: urllib.request.Request | str, **kwargs: Any) -> Any:
@@ -174,10 +172,6 @@ class IssRefreshFetcher:
         if is_offline_only():
             return "source_refused"
         try:
-            if secid not in self.availability:
-                self.availability[secid] = fetch_candle_availability(
-                    secid, board="RFUD", timeout=ISS_TIMEOUT_S, opener=self._open
-                )
             fetched = fetch_candle_series(
                 secid=secid,
                 interval=60 if tf == "1h" else 24,
@@ -196,7 +190,6 @@ class IssRefreshFetcher:
             self.failure_detail = str(exc)
             return _failure(exc)
         self.check_cancelled()
-        fetched["source_availability"] = self.availability[secid]
         return fetched if fetched["rows"] else "empty_response"
 
     def _fetch_leg(self, secid: str, tf: str, start: str, end: str) -> tuple[str, bytes] | str:

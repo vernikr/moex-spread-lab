@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -317,7 +318,7 @@ def test_refresh_report_is_written_once_with_timings(
     written: list[Path] = []
     real = refresh_orchestrator.atomic_write_json
 
-    def counting(path: Path, payload: object) -> None:
+    def counting(path: Path, payload: dict[str, Any]) -> None:
         written.append(path)
         real(path, payload)
 
@@ -343,7 +344,6 @@ def test_failed_leg_is_not_retried_for_later_segments_sharing_it(monkeypatch) ->
     fetcher.bounds = {}
     fetcher.completed = {}
     fetcher.failed = {}
-    fetcher.availability = {}
     fetcher.failure_detail = None
     fetcher.check_cancelled = lambda: None
     shared = {

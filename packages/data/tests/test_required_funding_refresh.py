@@ -43,11 +43,7 @@ def _transport(calls, *, fail=None, rate=0.25, total=2, missing_field=False):
 
     def open_response(request, **kwargs):
         url = request.full_url
-        if (
-            "/iss/history/" not in url
-            or "/dates.json" in url
-            or ("NUMTRADES" in url and "/boards/RFUD/" in url)
-        ):
+        if "/iss/history/" not in url or ("NUMTRADES" in url and "/boards/RFUD/" in url):
             return candles(request, **kwargs)
         calls.append(url)
         secid = urlsplit(url).path.rsplit("/", 1)[-1].removesuffix(".json")

@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from candle_evidence_fixtures import availability_response, session_response, with_inventory
+from candle_evidence_fixtures import session_response, with_inventory
 from mart_test_fixtures import add_mart_support
 from moex_spread_lab.data import universe
 from moex_spread_lab.data.lake import refresh_publication
@@ -35,9 +35,12 @@ class JsonResponse(io.BytesIO):
 
 def candle_transport(calls, *, empty=False, price=100):
     def opener(request, **_kwargs):
-        availability = availability_response(request.full_url) or session_response(request.full_url)
-        if availability is not None:
-            return JsonResponse(json.dumps(availability).encode())
+        # Unread availability envelopes are no longer fetched (#464).
+        assert "/dates.json" not in request.full_url, request.full_url
+        assert "/candleborders.json" not in request.full_url, request.full_url
+        sessions = session_response(request.full_url)
+        if sessions is not None:
+            return JsonResponse(json.dumps(sessions).encode())
         if int(parse_qs(urlsplit(request.full_url).query)["start"][0]):
             return JsonResponse(json.dumps({"candles": {"columns": FIELDS, "data": []}}).encode())
         calls.append(request.full_url)
@@ -86,6 +89,24 @@ def refresh(root, options, calls, **transport_options):
         root, options=options, opener=candle_transport(calls, **transport_options)
     )
     return run_refresh(root, fetcher, options=options)
+
+
+def test_refresh_requests_only_candle_pages_and_writes_no_availability_envelope(tmp_path, options):
+    every: list[str] = []
+    transport = candle_transport([])
+
+    def opener(request, **kwargs):
+        every.append(request.full_url)
+        return transport(request, **kwargs)
+
+    fetcher = make_iss_fetcher(tmp_path, options=options, opener=opener)
+    assert run_refresh(tmp_path, fetcher, options=options)["applied"]
+    # Two legs x (first candle page + terminal empty page); no /dates or /candleborders.
+    assert len(every) == 4
+    assert all("/candles.json" in url for url in every)
+    for secid in ("TEST", "FAR"):
+        candle_file = json.loads((tmp_path / f"data/w1/candles/{secid}_1h.json").read_text())
+        assert "source_availability" not in candle_file
 
 
 def file_snapshot(root):
@@ -341,9 +362,7 @@ def test_refresh_requires_exact_specifications_and_publishes_them_atomically(
 
     def opener(request, **kwargs):
         requests.append(request.full_url)
-        if any(
-            part in request.full_url for part in ("/candles.", "/dates.json", "/candleborders.json")
-        ):
+        if any(part in request.full_url for part in ("/candles.",)):
             return candles(request, **kwargs)
         if "/engines/" not in request.full_url:
             fields = {
@@ -410,7 +429,7 @@ def test_description_primary_tick_fallback_and_atomic_admission(tmp_path, option
     def opener(request, **kwargs):
         url = request.full_url
         calls.append(url)
-        if any(part in url for part in ("/candles.", "/dates.json", "/candleborders.json")):
+        if "/candles." in url:
             return candles(request, **kwargs)
         if "/engines/" not in url:
             fields = {

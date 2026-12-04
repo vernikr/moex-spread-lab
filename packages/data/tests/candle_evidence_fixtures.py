@@ -70,22 +70,6 @@ def with_inventory(raw: bytes) -> bytes:
     return json.dumps(payload).encode()
 
 
-def availability_response(url):
-    if "/dates.json" in url:
-        return {"dates": {"columns": ["from", "till"], "data": [["2000-01-01", "2100-01-01"]]}}
-    if "/candleborders.json" in url:
-        return {
-            "borders": {
-                "columns": ["begin", "end", "interval"],
-                "data": [
-                    ["2000-01-01 00:00:00", "2100-01-01 23:59:59", interval]
-                    for interval in (24, 60)
-                ],
-            }
-        }
-    return None
-
-
 def session_payload(secid, days):
     return {
         "history": {

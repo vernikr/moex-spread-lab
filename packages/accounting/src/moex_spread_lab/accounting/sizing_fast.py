@@ -88,6 +88,20 @@ def maximum_quantity(
     return low
 
 
+def _trade_margin_hurdle(trade: dict[str, Any], marks: dict[str, float]) -> float:
+    entry_day = trade["entry"]["date"]
+    entry_mark = marks[entry_day]
+    fills = trade.get("exit_fills")
+    if not isinstance(fills, list) or not fills:
+        return trade["margin_rub"] * (marks[trade["exit"]["date"]] / entry_mark - 1)
+    quantity = int(trade["quantity"])
+    unit_margin = trade["margin_rub"] / quantity
+    return sum(
+        unit_margin * int(fill["quantity"]) * (marks[fill["date"]] / entry_mark - 1)
+        for fill in fills
+    )
+
+
 def hydrate_trade(
     trade: dict[str, Any],
     marks: dict[str, float],
@@ -95,21 +109,21 @@ def hydrate_trade(
     *,
     funding: float | None = None,
     native: bool = False,
+    lqdt_hurdle: float | None = None,
 ) -> None:
     if costs is None:
         costs = sum(sum(trade[side]["costs"].values()) for side in ("entry", "exit"))
     trade["costs_rub"] = round(costs, 2)
     trade["net_rub"] = round(trade["gross_rub"] - trade["costs_rub"], 2)
-    trade["lqdt_on_margin_rub"] = round(
-        trade["margin_rub"] * (marks[trade["exit"]["date"]] / marks[trade["entry"]["date"]] - 1), 2
-    )
+    hurdle = _trade_margin_hurdle(trade, marks) if lqdt_hurdle is None else lqdt_hurdle
+    trade["lqdt_on_margin_rub"] = round(hurdle, 2)
     if funding is None:
         return
     if trade.get("funding_rub") is not None or not native:
         trade["funding_rub"] = funding
     trade["excess_rub"] = round(trade["net_rub"] - trade["lqdt_on_margin_rub"], 2)
     trade["result"] = "win" if trade["net_rub"] > 0 else "loss" if trade["net_rub"] < 0 else "flat"
-    if "gross_rub_static" in trade:
+    if "gross_rub_static" in trade and not trade.pop("_gross_static_scaled", False):
         trade["gross_rub_static"] = round(trade["gross_rub_static"] * trade["quantity"], 2)
 
 
@@ -157,6 +171,29 @@ class Terms:
         if self.native and at_open:
             return self.point(index - 1) if index else self.reference_point
         return self.point(index)
+
+    def execution_fill(self, index: int, *, at_open: bool) -> dict[str, Any]:
+        """Observed fill proxy for a delayed partial exit on ``index``."""
+        row = self.rows[index]
+        suffix = "_open" if at_open else ""
+        near = row[f"near{suffix}"]
+        far = row[f"far{suffix}"]
+        spread = row.get(f"spread{suffix}")
+        if spread is None:
+            spread = near - far
+        return {
+            "date": row["date"],
+            "benchmark_mark_date": row.get("benchmark_mark_date"),
+            "near_price": near,
+            "far_price": far,
+            "spread_fill": spread,
+            "spread_fill_rel": row.get(f"spread{suffix}_rel"),
+            "near_volume": row.get("near_volume", row.get("volume")),
+            "far_volume": row.get("far_volume"),
+            "spread_volume": row.get("spread_volume"),
+            "margin_rub": None,
+            "costs": {},
+        }
 
     def at_fill(
         self, fill: dict[str, Any], index: int, *, at_open: bool

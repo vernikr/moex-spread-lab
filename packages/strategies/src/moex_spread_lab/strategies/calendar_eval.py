@@ -35,7 +35,6 @@ from .base import (
 from .calendar_ruonia.engine import convergence_trades
 from .calendar_zscore.engine import zscore_trades
 
-SPREAD_MULTIPLIER = {"secid": "SR", "tariff_group": "stock", "tick_value": 1.0, "tick_size": 1.0}
 FILLS = CALENDAR_FILLS
 _ACCOUNT_OPTS = frozenset({"native_spread", "quantity", "benchmark_dates", "terms", "window_rows"})
 _EVAL_OPTS = frozenset(
@@ -243,12 +242,11 @@ def trade_costs(
         return {"reference_flat": round(REFERENCE_ROUND_TRIP_COST / 2 * quantity, 2)}
     pt = float(point) if point is not None else float(row.get("mult", 1.0))
     near, far = _quote_legs(row, pt, at_open=at_open)
-    base = {
-        **SPREAD_MULTIPLIER,
-        "tick_size": tick_size,
-        "tick_value": pt * tick_size,
-        "tariff_group": profile.get("tariff_group", "stock"),
-    }
+    group = profile.get("tariff_group")
+    if not isinstance(group, str):
+        # A missing asset group must not silently price every leg at the stock tariff.
+        raise W0Error("Профиль затрат календаря не содержит тарифную группу актива.")
+    base = {"tick_size": tick_size, "tick_value": pt * tick_size, "tariff_group": group}
     legs = [({**base, "secid": "near"}, near), ({**base, "secid": "far"}, far)]
     unit = side_cost(profile, legs, 1, as_of=str(row["date"]), native_spread=native_spread)
     return {key: round(val * quantity, 2) for key, val in unit.items()}
@@ -497,7 +495,6 @@ __all__ = [
     "CALENDAR_UNIVERSE",
     "FILLS",
     "REFERENCE_ROUND_TRIP_COST",
-    "SPREAD_MULTIPLIER",
     "ZSCORE_CALENDAR_OPTIONS",
     "CalendarScan",
     "CompatibilityVerdict",

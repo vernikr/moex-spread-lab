@@ -197,7 +197,13 @@ def test_side_cost_rejects_invalid_legs_and_quantities(
         ("BTCUSDF", "digital"),
         ("IMOEXF", "index"),
         ("CNYRUBF", "currency"),
-        ("BRX6", None),
+        ("BRX6", "commodity"),
+        ("LKH7", "stock"),
+        ("RIZ6", "index"),
+        ("EDH7", "currency"),
+        ("UCH7", "currency"),
+        ("PTH7", "commodity"),
+        ("NGF7", "commodity"),
         # Malformed codes carrying two expiry-like suffixes must fail closed:
         # a second strip would misclassify MXH7Z6 as index and GDH7Z6 as commodity.
         ("MXH7Z6", None),

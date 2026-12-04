@@ -24,6 +24,7 @@ from moex_spread_lab.core.constants import (
     TAKER_RATE_PERPETUAL_STOCK,
     TAKER_RATE_STOCK,
 )
+from moex_spread_lab.core.universe import CONTRACT_GROUP
 from moex_spread_lab.core.w0 import W0Error
 
 COST_SCHEMA = "cost-profile.v2"
@@ -39,36 +40,6 @@ TAKER_RATE_PERCENT = {
     "commodity": TAKER_RATE_COMMODITY,
     "perpetual_stock": TAKER_RATE_PERPETUAL_STOCK,
     "digital": TAKER_RATE_DIGITAL,
-}
-# Base instrument code -> MOEX tariff group. Expiry codes are stripped before lookup so
-# a new quarterly series (SiH7, EuH7, MMH7, S2H7) never needs a code change.
-CONTRACT_GROUP = {
-    "CNYRUBF": "currency",
-    "USDRUBF": "currency",
-    "EURRUBF": "currency",
-    "Si": "currency",
-    "CR": "currency",
-    "Eu": "currency",
-    "GLDRUBF": "commodity",
-    "SLVRUBF": "commodity",
-    "GL": "commodity",
-    # MOEX contract-code specification s205: GD (GOLD), GN (GOLDM) are commodity contracts.
-    # https://www.moex.com/s205 ; GOLDM launch/specification: https://www.moex.com/n97643
-    "GD": "commodity",
-    "GN": "commodity",
-    "SV": "commodity",
-    "S2": "commodity",
-    "IMOEXF": "index",
-    "MM": "index",
-    "MX": "index",  # MOEX s205: MX/MIX is an index contract (MM/MXI is its mini).
-    "SBERF": "perpetual_stock",
-    "GAZPF": "perpetual_stock",
-    "SR": "stock",
-    "GZ": "stock",
-    "RGBIF": "interest",
-    "RB": "interest",
-    "BTCUSDF": "digital",
-    "BT": "digital",
 }
 _EXPIRY_CODE = re.compile(r"[FGHJKMNQUVXZ]\d{1,2}$")
 

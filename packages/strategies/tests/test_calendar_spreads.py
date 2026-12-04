@@ -485,7 +485,11 @@ class ProofPayloadTests(unittest.TestCase):
         ]
         bm = {f"2026-01-{d:02d}": 1.0 + 0.001 * d for d in range(1, 28)}
         res = evaluate_variants(
-            {"SRH6/SRM6": rows}, bm, tariff_profile(1.0), quantity=5, close_at_end=True
+            {"SRH6/SRM6": rows},
+            bm,
+            {**tariff_profile(1.0), "tariff_group": "stock"},
+            quantity=5,
+            close_at_end=True,
         )
         by_cost = {
             v["cost_model"]: v
@@ -911,3 +915,23 @@ def test_asset_catalog_is_reexported_from_contracts_not_redefined() -> None:
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_calendar_costs_fail_closed_without_an_asset_tariff_group():
+    import pytest
+
+    from moex_spread_lab.accounting.costs import tariff_profile
+    from moex_spread_lab.core.w0 import W0Error
+    from moex_spread_lab.strategies.calendar_eval import trade_costs
+
+    row = {"date": "2026-01-05", "near_close": 100.0, "far_close": 101.0, "mult": 1.0}
+    with pytest.raises(W0Error, match="тарифную группу"):
+        trade_costs(tariff_profile(1.0), row, 1, False)
+
+
+def test_every_calendar_asset_shares_the_cost_tariff_group():
+    from moex_spread_lab.accounting.costs import tariff_group
+    from moex_spread_lab.data.universe.assets import ASSETS, contract_chain
+
+    for root, meta in ASSETS.items():
+        assert tariff_group(contract_chain(root)[-1]) == meta["group"], root

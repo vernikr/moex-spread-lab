@@ -4,35 +4,41 @@ from __future__ import annotations
 
 from typing import Any
 
+from moex_spread_lab.core.universe import CONTRACT_GROUP
+
 QUARTER_CODES = "HMUZ"
 MONTH_CODES = "FGHJKMNQUVXZ"
+_ASSET_META: dict[str, dict[str, Any]] = {
+    "SR": {"convergence": True, "name": "SBRF"},
+    "GZ": {"convergence": True, "name": "GAZR"},
+    "LK": {"name": "LKOH"},
+    "RN": {"name": "ROSN"},
+    "SP": {"name": "SBPR"},
+    "MG": {"name": "MGNT"},
+    "YD": {"name": "YDEX"},
+    "AL": {"name": "ALRS"},
+    "TN": {"name": "TATN"},
+    "SG": {"name": "SNGP"},
+    "MM": {"name": "MXI (mini IMOEX)"},
+    "MX": {"name": "MIX (IMOEX)"},
+    "RI": {"fx": "usd", "name": "RTS"},
+    "RB": {"name": "RGBI"},
+    "Si": {"name": "USD/RUB"},
+    "Eu": {"name": "EUR/RUB"},
+    "CR": {"name": "CNY/RUB"},
+    "ED": {"fx": "usd", "name": "EUR/USD"},
+    "UC": {"fx": "cny", "name": "USD/CNY"},
+    "GD": {"fx": "usd", "name": "GOLD"},
+    "GN": {"fx": "usd", "name": "GOLDM"},
+    "PT": {"fx": "usd", "name": "PLT"},
+    "SV": {"fx": "usd", "name": "SILV"},
+    "BR": {"fx": "usd", "monthly": True, "name": "Brent"},
+    "NG": {"fx": "usd", "monthly": True, "name": "Natural gas"},
+    "WT": {"fx": "usd", "monthly": True, "name": "WTI"},
+}
+# The tariff group comes from the core table, so catalog and cost tariffs never drift.
 ASSETS: dict[str, dict[str, Any]] = {
-    "SR": {"group": "stock", "convergence": True, "name": "SBRF"},
-    "GZ": {"group": "stock", "convergence": True, "name": "GAZR"},
-    "LK": {"group": "stock", "name": "LKOH"},
-    "RN": {"group": "stock", "name": "ROSN"},
-    "SP": {"group": "stock", "name": "SBPR"},
-    "MG": {"group": "stock", "name": "MGNT"},
-    "YD": {"group": "stock", "name": "YDEX"},
-    "AL": {"group": "stock", "name": "ALRS"},
-    "TN": {"group": "stock", "name": "TATN"},
-    "SG": {"group": "stock", "name": "SNGP"},
-    "MM": {"group": "index", "name": "MXI (mini IMOEX)"},
-    "MX": {"group": "index", "name": "MIX (IMOEX)"},
-    "RI": {"group": "index", "fx": "usd", "name": "RTS"},
-    "RB": {"group": "interest", "name": "RGBI"},
-    "Si": {"group": "currency", "name": "USD/RUB"},
-    "Eu": {"group": "currency", "name": "EUR/RUB"},
-    "CR": {"group": "currency", "name": "CNY/RUB"},
-    "ED": {"group": "currency", "fx": "usd", "name": "EUR/USD"},
-    "UC": {"group": "currency", "fx": "cny", "name": "USD/CNY"},
-    "GD": {"group": "commodity", "fx": "usd", "name": "GOLD"},
-    "GN": {"group": "commodity", "fx": "usd", "name": "GOLDM"},
-    "PT": {"group": "commodity", "fx": "usd", "name": "PLT"},
-    "SV": {"group": "commodity", "fx": "usd", "name": "SILV"},
-    "BR": {"group": "commodity", "fx": "usd", "monthly": True, "name": "Brent"},
-    "NG": {"group": "commodity", "fx": "usd", "monthly": True, "name": "Natural gas"},
-    "WT": {"group": "commodity", "fx": "usd", "monthly": True, "name": "WTI"},
+    root: {"group": CONTRACT_GROUP[root], **meta} for root, meta in _ASSET_META.items()
 }
 FX_SOURCE: dict[str, str] = {"usd": "Si", "cny": "CR"}
 _CROSS = "cross_contract_same_expiry"

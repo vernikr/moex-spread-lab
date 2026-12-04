@@ -5,14 +5,17 @@ import argparse
 import ast
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.code_health_gate import _complexipy_executable, _complexipy_run
 from scripts.code_health_gate_common import POLICY, GateError, _budget_for, _file_metrics, tool
 
 ROOT = Path(__file__).resolve().parents[1]
-# Size budgets, the token estimator and the complexity ceiling are the gate's own
-# policy (TD-1 #152, TD-6 #158): the inner-loop helper must never disagree with it.
+# Size budgets, the token estimator, the complexity metric (complexipy cognitive
+# complexity) and its ceiling are the gate's own policy (TD-1 #152, TD-6 #158, #488):
+# the inner-loop helper must never disagree with it.
 MAX_COMPLEXITY = int(POLICY["max_cognitive_complexity"])
 SIZE_MEASURES = ("loc", "tokens")
 
@@ -54,28 +57,36 @@ def _budget_text(path: Path) -> tuple[str, str]:
     return band, f"archetype={archetype} band={band} {sizes}"
 
 
-def _complexity(node: ast.FunctionDef | ast.AsyncFunctionDef) -> int:
-    score = 1
+def _cognitive_scores(path: Path) -> dict[str, int]:
+    """Cognitive complexity per `function` / `Class::method`, exactly as the gate scores it.
 
-    def visit(current: ast.AST) -> None:
-        nonlocal score
-        for child in ast.iter_child_nodes(current):
-            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-                continue
-            if isinstance(
-                child, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler, ast.IfExp)
-            ):
-                score += 1
-            elif isinstance(child, ast.BoolOp):
-                score += max(0, len(child.values) - 1)
-            elif isinstance(child, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
-                score += len(child.generators)
-            elif isinstance(child, ast.match_case) and child.guard is not None:
-                score += 1
-            visit(child)
+    The gate (`code_health_gate._run_complexipy`) enforces complexipy's cognitive
+    score against `max_cognitive_complexity`; a McCabe count here would flag valid
+    files and miss real offenders (#488). Nested functions fold into their parent,
+    as in complexipy.
+    """
+    executable = _complexipy_executable()
+    with tempfile.TemporaryDirectory(prefix="msl-inspect-") as directory:
+        findings = _complexipy_run(executable, [path], directory)
+    scores: dict[str, int] = {}
+    for finding in findings:
+        name = str(finding.get("function_name") or "<module>")
+        scores[name] = max(scores.get(name, 0), int(finding["complexity"]))
+    return scores
 
-    visit(node)
-    return score
+
+def _qualified_names(tree: ast.AST) -> dict[ast.AST, str]:
+    """complexipy's names for top-level functions and class methods (nested ones fold)."""
+    names: dict[ast.AST, str] = {}
+    body = tree.body if isinstance(tree, ast.Module) else []
+    for node in body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            names[node] = node.name
+        elif isinstance(node, ast.ClassDef):
+            for item in node.body:
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    names[item] = f"{node.name}::{item.name}"
+    return names
 
 
 def _function_nodes(tree: ast.AST) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
@@ -105,11 +116,14 @@ def outline(path: Path) -> int:
         print(f"  {item}")
     print("Definitions:")
     functions = _function_nodes(tree)
+    scores, names = _cognitive_scores(path), _qualified_names(tree)
     for node in sorted(functions, key=lambda item: (item.lineno, item.name)):
         end = node.end_lineno or node.lineno
         prefix = "async def" if isinstance(node, ast.AsyncFunctionDef) else "def"
         args = ast.unparse(node.args)
-        print(f"  {node.lineno}-{end}: {prefix} {node.name}({args}) [CCN {_complexity(node)}]")
+        name = names.get(node)
+        score = "nested" if name is None else f"cognitive {scores.get(name, 0)}"
+        print(f"  {node.lineno}-{end}: {prefix} {node.name}({args}) [{score}]")
     for node in sorted(
         (node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)),
         key=lambda item: item.lineno,
@@ -136,10 +150,8 @@ def _check_file(path: Path, *, strict_limits: bool) -> tuple[bool, bool]:
         band, summary = _budget_text(path)
         complexities: dict[str, int] = {}
         if path.suffix == ".py":
-            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-            complexities = {
-                f"{node.name}@{node.lineno}": _complexity(node) for node in _function_nodes(tree)
-            }
+            ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            complexities = _cognitive_scores(path)
     except (GateError, OSError, UnicodeError, SyntaxError) as exc:
         print(f"parse: {path}: {exc}")
         return False, False
@@ -151,7 +163,7 @@ def _check_file(path: Path, *, strict_limits: bool) -> tuple[bool, bool]:
     status = "FAIL" if strict_limits and over else "WARN" if over else "PASS"
     print(f"{_relative_key(path)}: {status} {summary}")
     for item in offenders:
-        print(f"  complexity ceiling {MAX_COMPLEXITY}: {item}")
+        print(f"  cognitive complexity ceiling {MAX_COMPLEXITY}: {item}")
     return not (strict_limits and over), True
 
 
@@ -186,7 +198,9 @@ def check(paths: list[Path], *, strict_limits: bool, metrics_only: bool) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    outline_parser = sub.add_parser("outline", help="imports, definitions, ranges and complexity")
+    outline_parser = sub.add_parser(
+        "outline", help="imports, definitions, ranges and cognitive complexity"
+    )
     outline_parser.add_argument("file")
     check_parser = sub.add_parser(
         "check", help="fast lint, format, token/LOC/complexity and type checks"

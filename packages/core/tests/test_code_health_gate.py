@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 import json
 from pathlib import PurePosixPath
 
@@ -119,11 +118,41 @@ def test_inspect_strict_limits_fail_only_over_hard_and_complexity_ceilings(
     branches = "\n".join(f"    if value == {index}: return {index}" for index in range(17))
     path.write_text(f"def choose(value):\n{branches}\n    return -1\n", encoding="utf-8")
     assert code_inspect.main(strict) == 1
-    assert "complexity ceiling 15" in capsys.readouterr().out
+    assert "cognitive complexity ceiling 15" in capsys.readouterr().out
 
 
-def test_inspect_complexity_excludes_nested_functions():
-    tree = ast.parse("""
+def test_inspect_uses_the_gate_cognitive_metric_not_mccabe(tmp_path, monkeypatch, capsys):
+    """#488: a flat boolean chain is McCabe-heavy but cognitively simple; deep nesting
+    is the opposite. The inner-loop check must agree with the gate on both."""
+    monkeypatch.setattr(code_inspect, "ROOT", tmp_path)
+    path = tmp_path / "scripts" / "shapes.py"
+    path.parent.mkdir(parents=True)
+    chain = " and ".join(f"v{index}" for index in range(20))
+    params = ", ".join(f"v{index}" for index in range(20))
+    path.write_text(f"def flat({params}):\n    if {chain}:\n        return 1\n    return 0\n")
+    strict = ["check", str(path), "--metrics-only", "--strict-limits"]
+    assert code_inspect._cognitive_scores(path) == {"flat": 2}  # McCabe would say 21
+    assert code_inspect.main(strict) == 0
+
+    nested = "def deep(v):\n" + "".join(
+        f"{'    ' * (depth + 1)}if v > {depth}:\n" for depth in range(6)
+    )
+    path.write_text(nested + "    " * 7 + "return 1\n    return 0\n")
+    assert code_inspect._cognitive_scores(path) == {"deep": 21}  # McCabe would say 7
+    assert code_inspect.main(strict) == 1
+    assert "cognitive complexity ceiling 15: deep=21" in capsys.readouterr().out
+
+
+def test_inspect_outline_names_methods_like_the_gate_and_folds_nested(tmp_path, capsys):
+    path = tmp_path / "outline.py"
+    path.write_text("""
+class Box:
+    def size(self, value):
+        if value:
+            return 1
+        return 0
+
+
 def outer(value):
     if value and value > 0:
         def inner(other):
@@ -132,9 +161,11 @@ def outer(value):
         return inner(value)
     return 0
 """)
-    outer, inner = code_inspect._function_nodes(tree)
-    assert code_inspect._complexity(outer) == 3
-    assert code_inspect._complexity(inner) == 2
+    assert code_inspect.outline(path) == 0
+    out = capsys.readouterr().out
+    assert "def size(self, value) [cognitive 1]" in out
+    assert "def outer(value) [cognitive 4]" in out  # inner's branch counts toward outer
+    assert "def inner(other) [nested]" in out
 
 
 def _run_gate(monkeypatch, tmp_path, relative: str, repeats: int, capsys):

@@ -70,10 +70,20 @@ def _complexipy_run(executable: str, paths: list[Path], directory: str) -> list[
     return findings
 
 
-def _run_complexipy(paths: list[Path] | None = None) -> dict[str, int]:
-    executable = shutil.which("complexipy")
+def _executable(name: str) -> str:
+    """A gate tool on PATH, else beside the running interpreter (an unactivated `.venv`)."""
+    executable = shutil.which(name) or shutil.which(name, path=str(Path(sys.executable).parent))
     if executable is None:
-        raise GateError("complexipy is not installed; run `uv sync --frozen`")
+        raise GateError(f"{name} is not installed; run `uv sync --frozen`")
+    return executable
+
+
+def _complexipy_executable() -> str:
+    return _executable("complexipy")
+
+
+def _run_complexipy(paths: list[Path] | None = None) -> dict[str, int]:
+    executable = _complexipy_executable()
     # complexipy reports basenames only: batch uniques, split duplicates.
     runs: list[tuple[list[Path], str | None]] = [([], None)] if paths is None else []
     if paths is not None:
@@ -106,9 +116,7 @@ def _run_complexipy(paths: list[Path] | None = None) -> dict[str, int]:
 
 
 def _run_lizard(paths: list[Path] | None = None) -> dict[str, dict[str, int]]:
-    executable = shutil.which("lizard")
-    if executable is None:
-        raise GateError("lizard is not installed; run `uv sync --frozen`")
+    executable = _executable("lizard")
     with tempfile.TemporaryDirectory(prefix="msl-lizard-") as directory:
         report = Path(directory) / "c-functions.csv"
         command = [

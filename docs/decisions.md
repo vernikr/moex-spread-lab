@@ -138,3 +138,12 @@ Sizing `max-affordable.v4` and evaluation `annual-excess.v2` keep every affordab
 ## Unbridgeable funding gaps are unavailable in the picker (#505)
 
 A pair window whose SWAPRATE history has a gap the midpoint rule cannot bridge (more than `MAX_GAP` consecutive sessions, a missing endpoint, an unconfirmed clearing day or a regime change) is reported by the catalog as unavailable for every strategy, with the gap as the per-strategy reason. The picker therefore never offers it: its checkbox is absent, the branch integral sweeps only available windows (#500), and the window row shows the gap reason. The proof service still excludes such a window when an API caller names it explicitly (`selection_requires_confirmation`), as defence in depth. No funding rate is estimated beyond the documented 1–3 session midpoint rule.
+
+## One cognitive-complexity metric; `packages/data` token plan (#488)
+
+- **Metric.** `scripts/code_inspect.py check|outline` scores functions with complexipy cognitive complexity, the same tool, naming (`function`, `Class::method`, nested functions folded into their parent) and `max_cognitive_complexity` ceiling as `scripts/code_health_gate.py`. The earlier McCabe count failed 26 files the gate accepts under `--strict-limits`, and missed deeply nested functions the gate rejects. Both scripts find gate tools on `PATH` or next to the running interpreter, so an unactivated `.venv/bin/python` works. complexipy stays bounded to `>=4.0,<6` in `pyproject.toml`, because a new major version may change the scores.
+- **`packages/data` tokens.** The package-token signal is an advisory, not a ratchet. The recorded `packages/data` total (`69629`, measured after #245) is **not raised**. The current total is about 146.6k tokens: about 85.8k in `src` (`lake` 50.5k, `iss` 13.0k, `retention` 11.5k) and about 60.8k in `tests`. Decomposition plan, in priority order:
+  - Split `tests/test_iss.py` (9.3k of the 9.5k test hard ceiling) by concern before it grows further.
+  - Retire `lake/legacy_series.py` (the `iss-candles.v1` compatibility reader) once no staged or mart input still needs v1 JSON.
+  - Merge the shared scanning code in `retention/{data_inventory,data_archive_candidates,data_retention}.py`.
+  - New `data` features should offset their growth with deletions in the same change.

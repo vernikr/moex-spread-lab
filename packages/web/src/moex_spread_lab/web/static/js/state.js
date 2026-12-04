@@ -35,6 +35,7 @@ export const state = {
   preferences: {
     validation_percent: 0,
     slippage_ticks: 1,
+    entry_volume_cap_percent: 5,
     initial_capital_rub: DEFAULT_INITIAL_CAPITAL_RUB,
     timeframe: '1d',
     price_fill: 'reference_same_bar',
@@ -148,6 +149,7 @@ export const settingsKey = (x = state.preferences) =>
   JSON.stringify([
     x.validation_percent,
     x.slippage_ticks,
+    x.entry_volume_cap_percent,
     x.initial_capital_rub,
     x.timeframe,
     x.price_fill,

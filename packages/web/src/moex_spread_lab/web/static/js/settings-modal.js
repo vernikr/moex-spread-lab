@@ -71,6 +71,7 @@ export function setPreferences(x) {
   state.preferences = {
     validation_percent: x.validation_percent,
     slippage_ticks: x.slippage_ticks,
+    entry_volume_cap_percent: x.entry_volume_cap_percent,
     initial_capital_rub: x.initial_capital_rub,
     timeframe: x.timeframe || '1d',
     price_fill: x.price_fill || 'reference_same_bar',
@@ -88,7 +89,7 @@ export function setPreferences(x) {
     fillSel.value = state.preferences.price_fill;
   }
   const p = state.preferences;
-  $('settings-badge').textContent = `${timeframeLabel(p.timeframe)} · ${FILL_RU[p.price_fill] || p.price_fill} · Капитал: ${fmt(x.initial_capital_rub, 2)} ₽ · Проверка: ${pct(x.validation_percent)} · Проскальзывание: ${fmt(x.slippage_ticks, 1)} т. · Сид: ${p.random_seed === 0 ? 'случайный' : p.random_seed}`;
+  $('settings-badge').textContent = `${timeframeLabel(p.timeframe)} · ${FILL_RU[p.price_fill] || p.price_fill} · Капитал: ${fmt(x.initial_capital_rub, 2)} ₽ · Лимит объёма: ${fmt(x.entry_volume_cap_percent, 1)}% · Проверка: ${pct(x.validation_percent)} · Проскальзывание: ${fmt(x.slippage_ticks, 1)} т. · Сид: ${p.random_seed === 0 ? 'случайный' : p.random_seed}`;
   if (changed) {
     state.windowReadings.clear();
     stopWindowReadings();
@@ -185,6 +186,7 @@ export function bindSettings(runShow) {
   const dlg = $('global-settings');
   const n = $('validation-percent');
   const slip = $('global-slippage');
+  const vol = $('global-volume-cap');
   const capital = $('global-capital');
   const fill = $('global-fill');
   const seed = $('global-seed');
@@ -201,6 +203,7 @@ export function bindSettings(runShow) {
     const p = state.preferences;
     n.value = p.validation_percent;
     slip.value = p.slippage_ticks;
+    vol.value = p.entry_volume_cap_percent;
     capital.value = p.initial_capital_rub;
     seed.value = p.random_seed;
     $('global-optuna-trials').value = p.optuna_trials;
@@ -265,7 +268,7 @@ export function bindSettings(runShow) {
   n.addEventListener('input', previewSplit);
   $('settings-form').addEventListener('submit', async e => {
     e.preventDefault();
-    if (state.savingSettings || ![n, slip, capital, fill, seed, $('global-optuna-trials'), $('global-optuna-startup-trials'), ...$('search-start-parameters').querySelectorAll('input')].every(x => x.reportValidity())) return;
+    if (state.savingSettings || ![n, slip, vol, capital, fill, seed, $('global-optuna-trials'), $('global-optuna-startup-trials'), ...$('search-start-parameters').querySelectorAll('input')].every(x => x.reportValidity())) return;
     for (const group of $('search-start-parameters').children) {
       const entry = group.querySelector('input[data-parameter="entry_z"][data-role="start"]');
       const exit = group.querySelector('input[data-parameter="exit_z"][data-role="start"]');
@@ -294,6 +297,7 @@ export function bindSettings(runShow) {
       const x = await api('/api/settings', {
         validation_percent: n.valueAsNumber,
         slippage_ticks: slip.valueAsNumber,
+        entry_volume_cap_percent: vol.valueAsNumber,
         initial_capital_rub: capital.valueAsNumber,
         timeframe: state.selectedTimeframe,
         price_fill: fill.value,

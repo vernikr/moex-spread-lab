@@ -21,12 +21,15 @@ from moex_spread_lab.core.constants import (
     DEFAULT_RANDOM_SEED,
     DEFAULT_SLIPPAGE_TICKS,
     DEFAULT_VALIDATION_PERCENT,
+    DEFAULT_ENTRY_VOLUME_CAP_PERCENT,
     MARGIN_RATE,
+    MAX_ENTRY_VOLUME_CAP_PERCENT,
     MAX_OPTUNA_TRIALS,
     MAX_RANDOM_SEED,
     MAX_RESEARCH_CAPITAL_RUB,
     MAX_SLIPPAGE_TICKS,
     MAX_VALIDATION_PERCENT,
+    MIN_ENTRY_VOLUME_CAP_PERCENT,
     MIN_RESEARCH_CAPITAL_RUB,
     TRIALS_PER_STRATEGY,
 )
@@ -59,7 +62,7 @@ VALID_PRICE_FILLS = ("next_open", "next_close", "reference_same_bar")
 
 # Schema marker embedded in ResearchSettings.metadata() so stored run identities are
 # self-describing when fields are added; older readers ignore unknown top-level keys.
-RESEARCH_SETTINGS_SCHEMA = "research-settings.v2"
+RESEARCH_SETTINGS_SCHEMA = "research-settings.v3"
 
 
 def validation_percent(value: object) -> float:
@@ -104,6 +107,16 @@ def _validated_slippage(value: object) -> float:
     if not 0 <= numeric <= MAX_SLIPPAGE_TICKS or not math.isfinite(numeric):
         raise W0Error("Проскальзывание должно быть числом от 0 до 10 тиков.")
     return float(numeric)
+
+
+def entry_volume_cap_percent(value: object) -> float:
+    """Share of the entry candle's reference volume a single entry may consume."""
+    if type(value) not in (int, float) or not math.isfinite(cast(int | float, value)):
+        raise W0Error("Лимит объёма входа должен быть числом от 0 до 100%.")
+    numeric = float(cast(int | float, value))
+    if not MIN_ENTRY_VOLUME_CAP_PERCENT <= numeric <= MAX_ENTRY_VOLUME_CAP_PERCENT:
+        raise W0Error("Лимит объёма входа должен быть числом от 0 до 100%.")
+    return numeric
 
 
 def _validated_timeframe(value: object) -> str:
@@ -170,6 +183,7 @@ _VALIDATORS: dict[str, Callable[[object], object]] = {
     "timeframe": _validated_timeframe,
     "price_fill": _validated_price_fill,
     "slippage_ticks": _validated_slippage,
+    "entry_volume_cap_percent": entry_volume_cap_percent,
     "random_seed": random_seed,
     "margin_method": _validated_margin_method,
     "optuna_trials": _validated_optuna_trials,
@@ -185,6 +199,7 @@ class ResearchSettings:
 
     validation_percent: float = DEFAULT_VALIDATION_PERCENT
     slippage_ticks: float = DEFAULT_SLIPPAGE_TICKS
+    entry_volume_cap_percent: float = DEFAULT_ENTRY_VOLUME_CAP_PERCENT
     initial_capital_rub: float = DEFAULT_INITIAL_CAPITAL_RUB
     timeframe: str = DEFAULT_TIMEFRAME
     price_fill: str = DEFAULT_PRICE_FILL
@@ -231,7 +246,9 @@ def _validated_patch(value: object, *, stored: bool = False) -> dict[str, object
     if type(rate) not in (int, float) or rate != MARGIN_RATE:
         raise W0Error("Ставка ГО фиксирована: 10%.")
     schema = mapping.pop("schema", RESEARCH_SETTINGS_SCHEMA)
-    if schema != RESEARCH_SETTINGS_SCHEMA and not (stored and schema == "research-settings.v1"):
+    if schema != RESEARCH_SETTINGS_SCHEMA and not (
+        stored and schema in ("research-settings.v1", "research-settings.v2")
+    ):
         raise W0Error("Версия настроек расчёта не поддерживается.")
     if stored:
         # Read-only migration of retired v1 preferences; writes reject these unknown fields.

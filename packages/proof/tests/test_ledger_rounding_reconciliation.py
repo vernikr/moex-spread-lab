@@ -57,17 +57,57 @@ def test_funding_ledger_accepts_overlapping_trade_dates():
     """
     from moex_spread_lab.proof.ledger_blocks import funding_ledger
 
-    def trade(entry, exit_):
+    def trade(number, entry, exit_):
         return {
-            "number": 1,
+            "number": number,
+            "quantity": number,
             "entry": {"date": entry, "costs": {}},
             "exit": {"date": exit_, "costs": {}},
             "open_at_end": False,
         }
 
-    row = {"date": "2026-01-05", "gross_pnl_increment": 0.0, "daily_funding_included_rub": 0.0, "position": True}
+    row = {
+        "date": "2026-01-05",
+        "gross_pnl_increment": 0.0,
+        "daily_funding_included_rub": 0.0,
+        "position": True,
+    }
     # No exception: both same-date trades are replayed as an open portfolio.
-    ledger = funding_ledger([row], [trade("2026-01-05", "2026-01-07"), trade("2026-01-05", "2026-01-09")])
-    assert ledger
-    ledger2 = funding_ledger([row], [trade("2026-01-05", "2026-01-09"), trade("2026-01-06", "2026-01-09")])
-    assert ledger2
+    ledger = funding_ledger(
+        [row],
+        [
+            trade(1, "2026-01-05", "2026-01-07"),
+            trade(2, "2026-01-05", "2026-01-09"),
+        ],
+    )
+    assert ledger[0]["quantity"] == 3
+    ledger2 = funding_ledger(
+        [row],
+        [
+            trade(1, "2026-01-05", "2026-01-09"),
+            trade(2, "2026-01-06", "2026-01-09"),
+        ],
+    )
+    assert ledger2[0]["quantity"] == 1
+
+
+def test_funding_ledger_books_same_day_exit_cost_once() -> None:
+    from moex_spread_lab.proof.ledger_blocks import funding_ledger
+
+    day = "2026-01-05"
+    row = {
+        "date": day,
+        "gross_pnl_increment": 0.0,
+        "daily_funding_included_rub": 0.0,
+        "position": False,
+    }
+    trade = {
+        "number": 1,
+        "quantity": 1,
+        "entry": {"date": day, "costs": {"broker": 2.0}},
+        "exit": {"date": day, "costs": {"broker": 3.0}},
+        "open_at_end": False,
+    }
+    ledger = funding_ledger([row], [trade])
+    assert ledger[0]["costs_rub"] == 5.0
+    assert ledger[0]["cumulative_net_rub"] == -5.0

@@ -7,7 +7,6 @@ from math import fsum
 from typing import Any, cast
 
 from moex_spread_lab.core.universe import PAIR_UNIVERSE
-from moex_spread_lab.core.w0 import W0Error
 
 from .market_window import PairMarketWindow, sessions_for, window_meta
 from .payload_tools import PROOF_SCHEMA, events, positive_pair_volume, rel_pct
@@ -39,11 +38,7 @@ def funding_ledger(
         for entering in by_entry.get(day, []):
             step_cost += sum(cast(dict[str, float], entering["entry"]["costs"] or {}).values())
             num = int(entering["number"])
-            if not entering["open_at_end"] and entering["exit"]["date"] == day:
-                step_cost += sum(
-                    cast(dict[str, float], entering["exit"]["costs"] or {}).values()
-                )
-            else:
+            if entering["open_at_end"] or entering["exit"]["date"] != day:
                 held.add(num)
         cumulative += step_mark - step_cost
         is_open = bool(row["position"])

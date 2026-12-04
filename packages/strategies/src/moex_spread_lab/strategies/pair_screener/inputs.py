@@ -14,7 +14,7 @@ from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.data import MarketDataStore
 from moex_spread_lab.data.lake import BarSeries
 
-from ..funding_carry.proof_funding import ProofFunding
+from ..funding_carry.proof_funding import NO_CLEARING, ProofFunding
 from ..funding_carry.study import fetch_history
 from ..mart_sources import active_mart
 from ..pair_data import (
@@ -298,6 +298,9 @@ def pair_price_inputs(
         if pair["family"] == "perpetual_quarterly_same_asset" and spec.supports_funding_strategy
         else None
     )
+    # Confirmed MOEX weekend sessions (no separate clearing) carry the prior LQDT
+    # close for every family; perpetual pairs narrow this to their resolved timeline.
+    prior_dates = book.no_clearing_dates if book else NO_CLEARING
     series = _normalized_series(
         inputs.bars(
             pair_id,
@@ -315,7 +318,7 @@ def pair_price_inputs(
         inputs.contracts,
         near=near,
         far=far,
-        prior_benchmark_dates=book.no_clearing_dates if book else (),
+        prior_benchmark_dates=prior_dates,
         timeframe=timeframe,
     )
     return series, book

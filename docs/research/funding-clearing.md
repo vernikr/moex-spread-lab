@@ -47,6 +47,8 @@ This does **not** mean every Saturday is non-clearing. An exceptional working Sa
 
 The existing explicit no-clearing exception covers 2025-08-16/17 for IMOEXF, GAZPF, SBERF and GLDRUBF. It is not a generated calendar for all subsequent weekends. Unclassified missing events must fail rather than acquire a fabricated zero or an unsupported clearing. A future broader calendar needs authoritative event/session evidence, not a blanket weekend rule.
 
+The same confirmed dates also choose the LQDT benchmark mark. A candle on one of them, where no same-date LQDT close exists, is marked with the prior daily close for **every** pair family, not only perpetual pairs: dated calendars and cross-contract pairs (`GLZ6/GLH7`, `MXZ6/MMZ6`, …) keep those rows, and the catalog's `calculation_coverage.observations` matches the normalized series. Any other weekend candle without a same-date LQDT close is still dropped from the normalized series, and that applies to every family.
+
 ## Coverage, timing and failures
 
 Resolve the perpetual timeline independently of the quarterly leg. Required pre-run coverage includes all perpetual sessions within the overlapping input bounds of the pair: candle bounds for price strategies, history bounds for settlement carry. An interior far-leg gap cannot remove a funding requirement. Dates outside the possible pair span are unrelated, not missing funding for that pair.

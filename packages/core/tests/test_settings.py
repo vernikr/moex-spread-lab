@@ -362,3 +362,20 @@ def test_read_settings_returns_detached_plain_dicts(tmp_path):
 def test_oversized_integers_raise_w0_error_not_overflow(override):
     with pytest.raises(W0Error):
         ResearchSettings(**override)
+
+
+def test_save_settings_validates_the_merged_snapshot_before_publishing(tmp_path):
+    save_settings(tmp_path, {"validation_percent": 20, "slippage_ticks": 2})
+    seen: list[ResearchSettings] = []
+
+    def reject(candidate: ResearchSettings) -> None:
+        seen.append(candidate)
+        raise W0Error("rejected")
+
+    with pytest.raises(W0Error, match="rejected"):
+        save_settings(tmp_path, {"slippage_ticks": 3}, validate=reject)
+    assert seen == [ResearchSettings(validation_percent=20, slippage_ticks=3)]
+    assert read_settings(tmp_path)["slippage_ticks"] == 2
+    saved = save_settings(tmp_path, {"slippage_ticks": 3}, validate=seen.append)
+    assert saved == read_settings(tmp_path)
+    assert seen[-1] == ResearchSettings(validation_percent=20, slippage_ticks=3)

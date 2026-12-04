@@ -270,7 +270,18 @@ def read_settings(root: Path) -> dict[str, Any]:
         raise W0Error("Не удалось прочитать настройки расчёта. Сохраните их заново.") from exc
 
 
-def save_settings(root: Path, body: object) -> dict[str, Any]:
+def save_settings(
+    root: Path,
+    body: object,
+    validate: Callable[[ResearchSettings], None] | None = None,
+) -> dict[str, Any]:
+    """Merge, validate and atomically publish one settings update.
+
+    The merged snapshot is built and checked by ``validate`` (semantic rules from
+    higher layers, e.g. live strategy schemas) under the same locks as the write,
+    so concurrent partial updates can never publish a combination neither request
+    validated.
+    """
     patch = _validated_patch(body)
     path = settings_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -278,7 +289,7 @@ def save_settings(root: Path, body: object) -> dict[str, Any]:
         # A full valid submission can also repair corrupt settings. Legacy split-only
         # clients and partial updates must preserve every other saved preference.
         if patch.keys() == _VALIDATORS.keys():
-            settings = patch
+            merged = patch
         else:
             try:
                 current = read_settings(root)
@@ -289,7 +300,11 @@ def save_settings(root: Path, body: object) -> dict[str, Any]:
                 if not required <= patch.keys():
                     raise
                 current = thawed(asdict(ResearchSettings()))
-            settings = cast(dict[str, object], current | patch)
+            merged = cast(dict[str, object], current | patch)
+        candidate = ResearchSettings(**cast(dict[str, Any], merged))
+        if validate is not None:
+            validate(candidate)
+        settings = cast(dict[str, Any], thawed(asdict(candidate)))
         # A sibling temporary file keeps replacement atomic for concurrent readers.
         with NamedTemporaryFile(
             mode="w", encoding="utf-8", dir=path.parent, delete=False

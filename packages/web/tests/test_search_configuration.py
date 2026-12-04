@@ -140,3 +140,58 @@ def test_actual_search_paths_forward_warmup_and_bounds(tmp_path, choose_strategy
     metadata = result["strategy_search"] if choose_strategy else result["search_configuration"]
     assert metadata["search_parameter_bounds"] == bounds
     assert metadata["optuna_startup_trials"] == 0
+
+
+def test_conflicting_partial_posts_cannot_publish_an_unvalidated_combination(tmp_path):
+    store = SimpleNamespace(inputs=SimpleNamespace(root=tmp_path), lock=threading.Lock())
+    bounds = {"search_parameter_bounds": {"mean_reversion": {"lookback": {"low": 10, "high": 25}}}}
+    start = {"search_start_parameters": {"mean_reversion": {"lookback": 30}}}
+    barrier = threading.Barrier(2)
+    outcomes: list[str] = []
+
+    def post(body):
+        barrier.wait()
+        try:
+            handle_post_settings("/api/settings", body, store)
+            outcomes.append("saved")
+        except W0Error:
+            outcomes.append("rejected")
+
+    threads = [threading.Thread(target=post, args=(body,)) for body in (bounds, start)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sorted(outcomes) == ["rejected", "saved"]
+    validate_search_settings(ResearchSettings(**read_settings(tmp_path)))
+
+
+def test_full_form_post_repairs_corrupt_settings_with_search_keys(tmp_path):
+    from moex_spread_lab.core.settings import settings_path
+
+    store = SimpleNamespace(inputs=SimpleNamespace(root=tmp_path), lock=threading.Lock())
+    form = read_settings(tmp_path) | {
+        "validation_percent": 10,
+        "search_start_parameters": {"mean_reversion": {"lookback": 20}},
+    }
+    settings_path(tmp_path).parent.mkdir(parents=True)
+    settings_path(tmp_path).write_text("{corrupt", encoding="utf-8")
+    _, saved = handle_post_settings("/api/settings", form, store)
+    assert saved == form == read_settings(tmp_path)
+
+
+def test_partial_post_validates_the_whole_merged_snapshot(tmp_path):
+    store = SimpleNamespace(inputs=SimpleNamespace(root=tmp_path), lock=threading.Lock())
+    handle_post_settings(
+        "/api/settings",
+        {"search_parameter_bounds": {"mean_reversion": {"lookback": {"low": 10, "high": 25}}}},
+        store,
+    )
+    before = read_settings(tmp_path)
+    with pytest.raises(W0Error, match="начальная точка"):
+        handle_post_settings(
+            "/api/settings",
+            {"search_start_parameters": {"mean_reversion": {"lookback": 30}}},
+            store,
+        )
+    assert read_settings(tmp_path) == before

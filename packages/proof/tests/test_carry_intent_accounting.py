@@ -46,6 +46,26 @@ def test_entry_exit_and_final_mark_funding():
     assert r["trades"][0]["transaction_costs"] == 6
 
 
+def test_overlapping_carry_intents_share_exit_but_keep_cash_and_fees_per_trade():
+    second = {**T, "signal_date": DAYS[1], "entry_date": DAYS[2]}
+    result = replay([T, second])
+    assert [row["open_trades"] for row in result["daily"]] == [0, 1, 2, 2, 0, 0]
+    assert [row["daily_funding_included_rub"] for row in result["daily"]] == [
+        0,
+        0,
+        14,
+        28,
+        0,
+        0,
+    ]
+    assert [trade["gross_pnl"] for trade in result["trades"]] == [58, 34]
+    assert [trade["transaction_costs"] for trade in result["trades"]] == [12, 12]
+    exits = [signal for signal in result["signals"] if signal["action"] == "exit"]
+    assert exits == [
+        {"date": DAYS[4], "action": "exit", "reason": "exit", "execution_available": True}
+    ]
+
+
 def test_expiry_and_assignment_cannot_be_overridden():
     with pytest.raises(W0Error):
         replay([T], "2026-01-07")

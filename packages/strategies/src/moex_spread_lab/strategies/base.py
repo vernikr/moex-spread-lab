@@ -150,19 +150,15 @@ def calendar_row_buffers(
 def check_calendar_observations(
     window: WindowSnapshot,
 ) -> tuple[CompatibilityVerdict | None, list[dict[str, Any]]]:
-    """Require enough eligible observations, without a window-wide volume threshold."""
-    hourly = window.timeframe == "1h"
-    if hourly:
-        eligible = [
-            r for r in window.rows if r.get("volume_eligible", (r.get("min_volume") or 0) > 0)
-        ]
-        too_few = "fewer than two causally liquidity-eligible hourly observations"
-    else:
-        eligible = [r for r in window.rows if (r.get("min_volume") or 0) > 0]
-        too_few = "fewer than two positive-volume calendar-spread observations"
-    if len(eligible) < 2:
-        return CompatibilityVerdict(False, too_few), []
-    return None, eligible
+    """Require priced observations; entry-volume policy belongs to accounting."""
+    priced: list[dict[str, Any]] = []
+    for row in window.rows:
+        value = row.get("spread")
+        if type(value) in (int, float) and math.isfinite(float(value)):
+            priced.append(row)
+    if len(priced) < 2:
+        return CompatibilityVerdict(False, "fewer than two priced calendar observations"), []
+    return None, priced
 
 
 def validate_parameter_map(
@@ -288,26 +284,24 @@ def validate_signal_payload(
 
 @dataclass
 class IntentSpanTracker:
-    """Track non-overlapping causal trade spans and bar eligibility."""
+    """Validate ordered, uniquely dated entries without forbidding open-span overlap."""
 
     rows: list[dict[str, Any]]
     delay: int
-    previous_exit: int = -1
+    previous_entry: int = -1
     entry_days: set[str] = field(default_factory=set)
-    exit_days: set[str] = field(default_factory=set)
 
     def _check_order(
         self, indices: tuple[int, int, int], days: tuple[str, str], terminal_open: bool
     ) -> None:
         si, ei, xi = indices
-        entry_day, exit_day = days
+        entry_day, _ = days
         if (
             si < 0
             or si > ei - self.delay
             or (xi <= ei and not terminal_open)
-            or ei < self.previous_exit
+            or ei <= self.previous_entry
             or entry_day in self.entry_days
-            or exit_day in self.exit_days
         ):
             raise W0Error("Нарушен порядок событий или причинность сигналов.")
 
@@ -321,7 +315,7 @@ class IntentSpanTracker:
     ) -> None:
         self._check_order(indices, days, terminal_open)
         si, ei, xi = indices
-        entry_day, exit_day = days
+        entry_day, _ = days
         last = len(self.rows) - 1
         if (terminal_open and (xi != last or ei != xi)) or (forced and xi != last):
             raise W0Error("Некорректная конечная отметка позиции.")
@@ -332,8 +326,7 @@ class IntentSpanTracker:
         if not forced and not terminal_open and not self.rows[xi].get("exit_eligible", True):
             raise W0Error("Выход на недопустимом баре.")
         self.entry_days.add(entry_day)
-        self.exit_days.add(exit_day)
-        self.previous_exit = xi
+        self.previous_entry = ei
 
 
 __all__ = [

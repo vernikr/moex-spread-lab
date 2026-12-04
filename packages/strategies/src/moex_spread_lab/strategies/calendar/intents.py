@@ -89,11 +89,7 @@ def _prepare_verifier_rows(window: WindowSnapshot, quote: str) -> list[dict[str,
     out: list[dict[str, Any]] = []
     for src in window.rows:
         row = dict(src)
-        if "min_volume" in row and (row.get("min_volume") or 0) <= 0:
-            row["signal_eligible"] = False
-            row["entry_eligible"] = False
-            row["exit_eligible"] = False
-        elif quote == "open" and row.get("has_open_quote") is False:
+        if quote == "open" and row.get("has_open_quote") is False:
             row["entry_eligible"] = False
             row["exit_eligible"] = False
         out.append(row)

@@ -81,14 +81,29 @@ def test_multiple_trades_and_same_bar_reentry():
     second = {**trade("short_spread"), "entry": {"date": DATES[2]}, "exit": {"date": DATES[4]}}
     replay = replay_pair_funding(DATES, [first, second], RATES, near_lot_size=1, quantity=1)
     assert [row["position_at_clearing"] for row in replay] == [1, 0, -1, -1, 0]
-    with pytest.raises(W0Error):
-        replay_pair_funding(
-            DATES,
-            [first, {**second, "entry": {"date": DATES[1]}}],
-            RATES,
-            near_lot_size=1,
-            quantity=1,
-        )
+    reentry = replay_pair_funding(
+        DATES,
+        [first, {**second, "entry": {"date": DATES[1]}}],
+        RATES,
+        near_lot_size=1,
+        quantity=1,
+    )
+    assert [row["position_at_clearing"] for row in reentry] == [1, -1, -1, -1, 0]
+
+
+def test_overlapping_shared_exit_and_opposite_terminal_exposure():
+    first = {**trade(), "entry": {"date": DATES[0]}, "exit": {"date": DATES[4]}}
+    second = {**trade(), "entry": {"date": DATES[1]}, "exit": {"date": DATES[4]}}
+    shared = replay_pair_funding(DATES, [first, second], RATES, near_lot_size=1, quantity=1)
+    assert [row["position_at_clearing"] for row in shared] == [1, 2, 2, 2, 0]
+
+    terminal_long = {**first, "open_at_end": True}
+    terminal_short = {**second, "side": "short_spread", "open_at_end": True}
+    terminal = replay_pair_funding(
+        DATES, [terminal_long, terminal_short], RATES, near_lot_size=1, quantity=1
+    )
+    assert [row["position_at_clearing"] for row in terminal] == [1, 0, 0, 0, 0]
+    assert terminal[-1]["funding_rub"] == 0
 
 
 def test_overflow_fails_closed():

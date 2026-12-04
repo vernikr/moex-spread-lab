@@ -116,13 +116,6 @@ def _validate_pair_intent(
         raise W0Error("Даты сигнала или сделки отсутствуют в окне.") from None
     forced = reason == "end_of_sample"
     tracker.check_and_advance((si, ei, xi), (entry_day, exit_day), forced=forced)
-    for idx in (si, ei) if forced else (si, ei, xi):
-        for leg in ("near", "far"):
-            require_finite_number(
-                tracker.rows[idx].get(f"{leg}_volume"),
-                "Строка пары не прошла проверку объёмов.",
-                positive=True,
-            )
     ent_fill, ext_fill = _verify_event_fills(
         item,
         (tracker.rows[ei], tracker.rows[xi]),
@@ -172,13 +165,6 @@ def pair_price_intent_trades(
         parse=lambda d: _parse_date(d, window.timeframe),
     )
     multipliers = _extract_leg_multipliers(window)
-    for row in rows:
-        for leg in ("near", "far"):
-            vol = row.get(f"{leg}_volume")
-            if vol is not None:
-                num = require_finite_number(vol, "Строка пары не прошла проверку объёмов.")
-                if num < 0:
-                    raise W0Error("Строка пары не прошла проверку объёмов.")
     intents = evaluate_plugin_intents(plugin, window, params, fill, isolate=isolate)
     delay, quote = PRICE_FILLS[fill]
     tracker = IntentSpanTracker(rows=rows, delay=delay)

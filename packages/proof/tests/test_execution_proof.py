@@ -82,7 +82,7 @@ class ExecutionProofTests(unittest.TestCase):
             delta=0.02,
         )
 
-    def test_zero_volume_leg_is_journal_only_and_cannot_be_an_execution_date(self):
+    def test_zero_volume_leg_remains_in_signals_and_marks_but_cannot_open(self):
         far_path = self.root / "data/w1/candles/CRZ6_1d.json"
         payload = json.loads(far_path.read_text())
         zero_day = payload["rows"][30]["begin"][:10]
@@ -93,15 +93,9 @@ class ExecutionProofTests(unittest.TestCase):
         journal_ledger = next(row for row in result["ledger"] if row["date"] == zero_day)
         self.assertEqual(journal_row["far_volume"], 0)
         self.assertFalse(journal_row["volume_eligible"])
-        self.assertIsNone(journal_row["signal_z"])
-        self.assertEqual(journal_ledger["mark_pnl_rub"], 0)
-        self.assertTrue(
-            all(
-                trade[side]["date"] != zero_day
-                for trade in result["trades"]
-                for side in ("entry", "exit")
-            )
-        )
+        self.assertIsNotNone(journal_row["signal_z"])
+        self.assertNotEqual(journal_ledger["mark_pnl_rub"], 0)
+        self.assertTrue(all(trade["entry"]["date"] != zero_day for trade in result["trades"]))
 
     def test_series_and_fills_spread_is_relative_to_far_contract_value(self):
         result = self.proof.proof(MEAN_REVERSION_REQUEST)

@@ -133,7 +133,7 @@ def _finalize_daily(
             s.cfg.capital,
             [r["cumulative_gross_pnl"] - r["cumulative_transaction_costs"] for r in s.daily],
             [
-                margin * s.cfg.qty if r["position"] else 0.0
+                margin * s.cfg.qty * int(r.get("open_trades", r["position"]))
                 for margin, r in zip(margins, s.daily, strict=True)
             ],
             [float(mark_fn(r["date"])["price"]) for r in s.daily],

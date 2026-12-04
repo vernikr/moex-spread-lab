@@ -15,7 +15,7 @@ from moex_spread_lab.core.w0 import W0Error
 from ..base import StrategyRegistry
 from ..calendar_eval import FILLS, account_trades
 from .catalog_builder import build_1d_catalog, build_h1_catalog, enrich_proof_window_and_notes
-from .contracts import ASSETS, STRATEGIES, positive_spread_volume_rows, zscore_options
+from .contracts import ASSETS, STRATEGIES, zscore_options
 from .intents import calendar_intent_trades
 from .proof_payload import build_proof_payload
 
@@ -28,6 +28,10 @@ def _prepare_daily_eligibility(
     for row in rows:
         item = dict(row)
         open_missing = fill == "open" and item.get("has_open_quote") is False
+        if item.get("volume_eligible") is None:
+            item["volume_eligible"] = (item.get("min_volume") or 0) > 0
+        # Signal/quote eligibility is intentionally independent of turnover.
+        # Shared accounting receives the raw volumes and records any capped skip.
         if item.get("signal_eligible") is None:
             item["signal_eligible"] = True
         if item.get("entry_eligible") is None:
@@ -87,28 +91,20 @@ def intent_snapshot(
 def _build_h1_eligible_rows(
     window: dict[str, Any], fill: str, quantity: int
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Apply the hourly liquidity gate to every session row and flag its eligibility."""
+    """Annotate hourly quote causality without applying an entry-volume policy."""
+    del quantity
     is_open = fill == "open"
-    gate = float(window["liquidity_gate"])
     h1_rows: list[dict[str, Any]] = []
     for src in window["rows"]:
         row = dict(src)
-        close_ok = bool(row.get("volume_eligible"))
-        bar_vol_ok = float(row.get("min_volume") or 0.0) >= quantity
         open_quote_ok = bool(row.get("has_open_quote", True))
-        fill_ok = (
-            float(row.get("liquidity_cumulative_before", 0.0)) >= gate
-            and bar_vol_ok
-            and open_quote_ok
-            if is_open
-            else close_ok and bar_vol_ok
-        )
-        row["signal_eligible"] = close_ok
-        row["entry_eligible"] = bool(fill_ok)
-        row["exit_eligible"] = bool(fill_ok)
+        fill_ok = open_quote_ok if is_open else True
+        row["signal_eligible"] = True
+        row["entry_eligible"] = fill_ok
+        row["exit_eligible"] = fill_ok
         h1_rows.append(row)
-    if sum(bool(r["signal_eligible"]) for r in h1_rows) < 2:
-        raise W0Error("fewer than two causally liquidity-eligible hourly observations")
+    if len(h1_rows) < 2:
+        raise W0Error("fewer than two priced hourly observations")
     return {**window, "rows": h1_rows}, h1_rows
 
 
@@ -180,12 +176,12 @@ def _prepare_analysis_rows(
     elig_key = (*scope, through, fill)
     if elig_cache is not None and elig_key in elig_cache:
         return window, elig_cache[elig_key]
-    analysis_rows = _prepare_daily_eligibility(positive_spread_volume_rows(window["rows"]), fill)
+    analysis_rows = _prepare_daily_eligibility(window["rows"], fill)
     if len(analysis_rows) < 2:
-        raise W0Error("fewer than two positive-volume calendar-spread observations")
+        raise W0Error("fewer than two priced calendar-spread observations")
     if elig_cache is not None:
         elig_cache[elig_key] = analysis_rows
-    return window, analysis_rows
+    return {**window, "rows": analysis_rows}, analysis_rows
 
 
 def _resolve_calendar_params(

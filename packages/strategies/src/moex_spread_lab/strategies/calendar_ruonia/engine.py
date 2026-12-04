@@ -54,6 +54,26 @@ def implied_ruonia_deviation_pp(
     return (a - ruonia_rate) * 100
 
 
+def _append_convergence_exits(
+    trades: list[dict[str, Any]],
+    open_intents: list[tuple[dict[str, Any], dict[str, Any], int]],
+    exit_row: dict[str, Any],
+    fill: str,
+    reason: str,
+) -> None:
+    for entry, signal_row, position in open_intents:
+        trades.append(
+            make_calendar_trade(
+                entry,
+                exit_row,
+                position,
+                fill,
+                reason,
+                ("dev_pp", signal_row, float(signal_row["dev_pp"])),
+            )
+        )
+
+
 def _convergence_trades_py(
     rows: list[dict[str, Any]],
     *,
@@ -63,53 +83,29 @@ def _convergence_trades_py(
     exit_days: int,
     close_at_end: bool,
 ) -> list[dict[str, Any]]:
-    position = 0
-    entry: dict[str, Any] | None = None
-    signal_row: dict[str, Any] | None = None
+    open_intents: list[tuple[dict[str, Any], dict[str, Any], int]] = []
     trades: list[dict[str, Any]] = []
-    for c, a in enumerate(rows):
+    for index, row in enumerate(rows):
         if (
-            position
-            and entry is not None
-            and signal_row is not None
-            and a.get("exit_eligible", True)
-            and a["days_to_near_expiry"] <= exit_days
+            open_intents
+            and row.get("exit_eligible", True)
+            and row["days_to_near_expiry"] <= exit_days
         ):
-            trades.append(
-                make_calendar_trade(
-                    entry,
-                    a,
-                    position,
-                    fill,
-                    "near_expiry_buffer",
-                    ("dev_pp", signal_row, float(signal_row["dev_pp"])),
-                )
-            )
-            position = 0
-        b = rows[c - delay] if c >= delay else None
+            _append_convergence_exits(trades, open_intents, row, fill, "near_expiry_buffer")
+            open_intents = []
+        signal_row = rows[index - delay] if index >= delay else None
         if (
-            not position
-            and b is not None
-            and b.get("signal_eligible", True)
-            and a.get("entry_eligible", True)
-            and a["days_to_near_expiry"] > exit_days
-            and not math.isnan(float(b["dev_pp"]))
-            and abs(float(b["dev_pp"])) >= threshold
+            signal_row is not None
+            and signal_row.get("signal_eligible", True)
+            and row.get("entry_eligible", True)
+            and row["days_to_near_expiry"] > exit_days
+            and not math.isnan(float(signal_row["dev_pp"]))
+            and abs(float(signal_row["dev_pp"])) >= threshold
         ):
-            position = -1 if float(b["dev_pp"]) > 0 else 1
-            entry = a
-            signal_row = b
-    if position and entry is not None and signal_row is not None and close_at_end:
-        trades.append(
-            make_calendar_trade(
-                entry,
-                rows[-1],
-                position,
-                fill,
-                "end_of_window",
-                ("dev_pp", signal_row, float(signal_row["dev_pp"])),
-            )
-        )
+            position = -1 if float(signal_row["dev_pp"]) > 0 else 1
+            open_intents.append((row, signal_row, position))
+    if open_intents and close_at_end:
+        _append_convergence_exits(trades, open_intents, rows[-1], fill, "end_of_window")
     return trades
 
 
@@ -150,7 +146,7 @@ def convergence_trades(
 
 
 def _ruonia_row_band_eligible(row: Mapping[str, Any], *, same_bar: bool) -> bool:
-    if not row.get("volume_eligible", True) or not row.get("signal_eligible", True):
+    if not row.get("signal_eligible", True):
         return False
     if same_bar and not row.get("entry_eligible", True):
         return False

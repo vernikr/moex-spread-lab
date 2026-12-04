@@ -64,8 +64,14 @@ def _finite(value: object) -> bool:
 def _positions(
     dates: Sequence[str], trades: Sequence[Mapping[str, object]], index: Mapping[str, int]
 ) -> list[int]:
+    """Aggregate the signed unit intents held at each clearing event.
+
+    Entries must stay uniquely ordered, but their holding spans may overlap and
+    several intents may share one exit. An executable exit precedes clearing;
+    only a terminal mark remains held on its final row.
+    """
     positions = [0] * len(dates)
-    last_exit = -1
+    last_entry = -1
     for trade in trades:
         if not _is_mapping(trade):
             raise W0Error("Некорректная сделка для расчёта фондирования.")
@@ -82,14 +88,14 @@ def _positions(
             side not in ("long_spread", "short_spread")
             or type(terminal) is not bool
             or entry >= exit_
-            or entry <= last_exit
+            or entry <= last_entry
             or (terminal and exit_ != len(dates) - 1)
         ):
             raise W0Error("Нарушен порядок позиций для расчёта фондирования.")
         position = 1 if side == "long_spread" else -1
         for i in range(entry, exit_ + int(terminal)):
-            positions[i] = position
-        last_exit = exit_
+            positions[i] += position
+        last_entry = entry
     return positions
 
 
@@ -264,6 +270,45 @@ def _isolated(row: Mapping[str, object]) -> dict[str, object]:
     return deepcopy(dict(row))
 
 
+def _daily_unit_funding(
+    dates: Sequence[str],
+    window: FundingWindow,
+    *,
+    through: str | None,
+    near_lot_size: float,
+) -> _DailyFundingReplay:
+    """Resolve one long-spread contract's clearing cash flow on every session.
+
+    The schedule is independent of candidate intents. Portfolio accounting later
+    applies the sign and accepted quantity of each trade that is actually live at
+    clearing, so overlapping or rejected candidates cannot distort the unit rate.
+    """
+    from copy import deepcopy
+
+    from moex_spread_lab.strategies.funding_carry.proof_funding import FundingWindow
+
+    if not isinstance(cast(object, window), FundingWindow) or not dates:
+        raise W0Error("Для дневного расчёта нужны окно и даты фондирования.")
+    _validate_daily_dates(dates, through)
+    expected = [day for day in window.days if through is None or day <= through]
+    if list(dates) != expected or len(set(dates)) != len(dates):
+        raise W0Error("Даты баров не совпадают с разрешённым окном фондирования.")
+    evidence = window.resolve(through)
+    if set(evidence.marks) != set(dates):
+        raise W0Error("Неполное покрытие ставок фондирования.")
+    rates, no_clearing = _resolved_marks(evidence)
+    no_clearing_set = set(no_clearing)
+    rows = [
+        {
+            **_funding_row(day, 1, rates, no_clearing_set, near_lot_size, 1),
+            "rate_kind": evidence.marks[day].kind,
+            "rate": evidence.marks[day].value,
+        }
+        for day in dates
+    ]
+    return {"daily": rows, "provenance": deepcopy(evidence.provenance)}
+
+
 def attach_daily_unit_funding(
     series: Sequence[Mapping[str, object]],
     trades: Sequence[Mapping[str, object]],
@@ -274,31 +319,29 @@ def attach_daily_unit_funding(
 ) -> _AttachedFunding:
     """Prepare isolated unit funding fields for the existing funded sizing replay.
 
-    This consumes only the eligible daily analysis series. It intentionally rejects
-    journal-only extras and is not a complete proof or an enabled plugin adapter.
-    Quantity is fixed at one here; the sizing engine applies accepted quantities.
+    This consumes the complete priced daily session schedule. Quantity and exposure
+    are deliberately absent here; shared sizing applies accepted trade sides and
+    quantities while retaining zero-volume sessions in the audit journal.
     """
-    if not isinstance(cast(object, series), (list, tuple)) or any(
-        not _is_mapping(row) for row in series
+    if (
+        not isinstance(cast(object, series), (list, tuple))
+        or any(not _is_mapping(row) for row in series)
+        or not isinstance(cast(object, trades), (list, tuple))
+        or any(not _is_mapping(trade) for trade in trades)
     ):
         raise W0Error("Некорректные строки анализа для фондирования.")
-    if any(row.get("volume_eligible", True) is not True for row in series):
-        raise W0Error("В расчёт фондирования допускаются только подходящие бары анализа.")
     dates = [cast(str, row.get("date")) for row in series]
-    replay = replay_daily_pair_funding(
-        dates, trades, window, through=through, near_lot_size=near_lot_size, quantity=1
-    )
+    replay = _daily_unit_funding(dates, window, through=through, near_lot_size=near_lot_size)
     rows: list[dict[str, object]] = []
     for row, funding in zip(series, replay["daily"], strict=True):
         if funding["funding_rub"] is None:
             raise W0Error("Неполные данные фондирования нельзя передать в учёт.")
-        # There is no contract count on an explicitly non-clearing session.
-        held = bool(funding["position_at_clearing"])
+        # One contract denotes the long-spread unit schedule, not active exposure.
         rows.append(
             {
                 **_isolated(row),
                 "funding_rub": funding["funding_rub"],
-                "funding_contracts": int(held and funding["funding_status"] == "applied"),
+                "funding_contracts": int(funding["funding_status"] == "applied"),
                 "funding_rate_kind": funding["rate_kind"],
                 "funding_swaprate_rub_per_unit": funding["rate"],
             }

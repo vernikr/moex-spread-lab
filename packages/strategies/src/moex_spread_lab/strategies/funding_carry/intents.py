@@ -161,14 +161,14 @@ def _check_carry_order(
     bounds: tuple[int, int],
 ) -> None:
     signal, entry, exit_ = span
-    previous_exit, total_days = bounds
+    previous_entry, total_days = bounds
     valid_fields = (
         side == "short_spread"
         and type(terminal) is bool
         and isinstance(reason, str)
         and bool(reason)
     )
-    valid_order = signal <= entry < exit_ and entry > previous_exit
+    valid_order = signal <= entry < exit_ and entry > previous_entry
     valid_term = (not terminal or exit_ == total_days - 1) and (
         terminal or reason != "open_at_data_end_no_executable_exit"
     )
@@ -178,10 +178,9 @@ def _check_carry_order(
 
 def _validate_carry_intent(
     trade: Mapping[str, Any],
-    rows: list[Mapping[str, Any]],
     days: list[str],
     indices: dict[str, int],
-    previous_exit: int,
+    previous_entry: int,
     context: tuple[list[date], tuple[date, date] | None],
 ) -> tuple[dict[str, Any], int]:
     try:
@@ -191,16 +190,9 @@ def _validate_carry_intent(
         side, reason, terminal = trade["side"], trade["reason"], trade["open_at_end"]
     except (KeyError, TypeError):
         raise W0Error("Даты или поля carry-сделки отсутствуют в окне.") from None
-    _check_carry_order(side, reason, terminal, (signal, entry, exit_), (previous_exit, len(days)))
+    _check_carry_order(side, reason, terminal, (signal, entry, exit_), (previous_entry, len(days)))
     parsed_dates, horizon = context
     _check_carry_horizon(entry, exit_, terminal, parsed_dates, horizon)
-    for i in (signal, entry) if terminal else (signal, entry, exit_):
-        for col in ("near_volume", "far_volume"):
-            require_finite_number(
-                rows[i].get(col),
-                "Недостаточные данные объёмов для carry-сделки.",
-                positive=True,
-            )
     entry_reason: Any = trade.get("entry_reason")
     if entry_reason is not None and (not isinstance(entry_reason, str) or not entry_reason):
         raise W0Error("Некорректная причина входа carry.")
@@ -214,7 +206,7 @@ def _validate_carry_intent(
             "open_at_end": terminal,
             **({"entry_reason": entry_reason} if entry_reason is not None else {}),
         },
-        exit_,
+        entry,
     )
 
 
@@ -243,10 +235,10 @@ def carry_settlement_intents(
         msg="Плагин вернул несогласованный набор сигналов carry.",
     )
     trades: list[dict[str, Any]] = []
-    previous_exit = -1
+    previous_entry = -1
     for item in intents:
-        trade, previous_exit = _validate_carry_intent(
-            item, rows, days, indices, previous_exit, (parsed_dates, horizon)
+        trade, previous_entry = _validate_carry_intent(
+            item, days, indices, previous_entry, (parsed_dates, horizon)
         )
         trades.append(trade)
     return trades

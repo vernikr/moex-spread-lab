@@ -226,14 +226,14 @@ def test_build_result_branches_preserve_deterministic_run_ids(tmp_path: Path) ->
         },
         validation_share=20.0,
     )
-    assert carry_cny["run_id"] == "aa2aa8c8a181ca22"  # #423: support policy provenance
+    assert carry_cny["run_id"] == "b8118ac6cf850193"  # #508: overlap-capable carry journal
     assert all("Non-CNY" not in note for note in carry_cny["notes"])
 
     carry_gld = build_result(
         inputs,
         {"pair": "GLDRUBF/GLZ6", "strategy": "funding_only", "parameters": {"lookback": 10}},
     )
-    assert carry_gld["run_id"] == "603ea696f6de625a"  # re-recorded for #258: causal row carry fees
+    assert carry_gld["run_id"] == "70fcdfd3a8490774"  # #508: overlap-capable carry journal
     assert any("Non-CNY funding-rule caps" in note for note in carry_gld["notes"])
 
 
@@ -347,7 +347,7 @@ def test_build_result_through_ignores_post_cutoff_thin_volume_and_funding_gaps(
     assert res["daily"][-1]["date"] <= cutoff
 
 
-def test_mean_reversion_screener_skips_zero_volume_and_missing_open_bars(
+def test_mean_reversion_screener_keeps_zero_volume_signal_history_and_requires_open_quotes(
     tmp_path: Path,
 ) -> None:
     for sub in ("data/w1/candles", "data/benchmark"):
@@ -446,7 +446,7 @@ def test_mean_reversion_screener_skips_zero_volume_and_missing_open_bars(
             "parameters": {"lookback": 5, "entry_z": 1.5, "exit_z": 0.5},
         },
     )
-    assert res["metrics"]["closed_trades"] == 0
+    assert res["metrics"]["closed_trades"] == 1
 
 
 def test_daily_volumes_voids_non_numeric_and_overflow_rows() -> None:

@@ -423,8 +423,9 @@ class ProofPayloadTests(unittest.TestCase):
             ],
         }
         _, elig_rows = _build_h1_eligible_rows(h1_win, "open", 1)
-        self.assertFalse(elig_rows[1]["entry_eligible"])
-        self.assertFalse(elig_rows[1]["exit_eligible"])
+        self.assertFalse(elig_rows[1]["volume_eligible"])
+        self.assertTrue(elig_rows[1]["entry_eligible"])
+        self.assertTrue(elig_rows[1]["exit_eligible"])
         self.assertTrue(elig_rows[2]["entry_eligible"])
         self.assertTrue(elig_rows[2]["exit_eligible"])
         self.assertFalse(elig_rows[3]["entry_eligible"])
@@ -498,7 +499,7 @@ class ProofPayloadTests(unittest.TestCase):
         }
         ref = by_cost["reference_flat_round_trip"]
         pub = by_cost["published_tariff"]
-        self.assertEqual([t["quantity"] for t in ref["trade_list"]], [5])
+        self.assertEqual([t["quantity"] for t in ref["trade_list"]], [5, 5, 5])
         self.assertEqual(ref["gross_rub"], pub["gross_rub"])
         self.assertEqual(
             ref["lqdt_on_pair_margin_while_open_rub"],
@@ -531,9 +532,9 @@ class ProofPayloadTests(unittest.TestCase):
                 extra={"monthly": True},
             )
             trades = calendar_intent_trades(zplug, snap, params, "next_open")
-            self.assertEqual(len(trades), 1)
-            self.assertEqual(trades[0]["reason"], "end_of_window")
-            self.assertEqual(trades[0]["exit"]["date"], "2026-01-12")
+            self.assertEqual(len(trades), 2)
+            self.assertTrue(all(trade["reason"] == "end_of_window" for trade in trades))
+            self.assertTrue(all(trade["exit"]["date"] == "2026-01-12" for trade in trades))
 
     def test_asset_study_excludes_zero_volume_days_and_annualizes_over_evaluated_windows(self):
         near_days = _days(date(2022, 12, 12), date(2023, 3, 16))
@@ -649,7 +650,10 @@ class ProofPayloadTests(unittest.TestCase):
 
         low = run("convergence_to_ruonia", {"threshold_pp": 2.0})
         self.assertEqual(low["selection"]["parameters"]["threshold_pp"], 2.0)
-        self.assertEqual(len(low["trades"]), 1)
+        self.assertGreater(len(low["trades"]), 1)
+        self.assertEqual(
+            len({trade["entry"]["date"] for trade in low["trades"]}), len(low["trades"])
+        )
 
         for strategy, bad in (
             ("convergence_to_ruonia", {"threshold_pp": float("nan")}),

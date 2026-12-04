@@ -14,6 +14,7 @@ from datetime import date as date
 from datetime import datetime as datetime
 from typing import TYPE_CHECKING, Any, TypedDict, Unpack, cast
 
+from moex_spread_lab.accounting.volume_cap import reference_volume
 from moex_spread_lab.core.contracts import InstrumentContext, StrategyPlugin, WindowSnapshot
 from moex_spread_lab.core.settings import ResearchSettings
 from moex_spread_lab.core.w0 import W0Error, run_id
@@ -25,17 +26,9 @@ if TYPE_CHECKING:
     from moex_spread_lab.strategies.funding_carry.proof_funding import FundingWindow
 
 
-def _eligible(
-    row: Mapping[str, Any],
-) -> bool:
-    values = [row.get("near_volume"), row.get("far_volume")]
-    if any(
-        value is not None
-        and (type(value) not in (int, float) or not math.isfinite(value) or value < 0)
-        for value in values
-    ):
-        raise ValueError
-    return all(value is not None and value > 0 for value in values)
+def _eligible(row: Mapping[str, Any]) -> bool:
+    """Project the accounting-owned reference-volume contract onto the journal."""
+    return reference_volume(row) is not None
 
 
 def _valid_date_key(key: object, daily: bool) -> bool:
@@ -86,7 +79,10 @@ def _validated_rows(
             or (row["date"][:10] if len(through) == 10 else row["date"]) <= through
         ]
 
-        analysis_rows = [row for row in prefix if _eligible(row)]
+        # Preserve every priced row for signal generation. Entry volume is
+        # normalized and enforced only by shared accounting, which can then
+        # record a zero-volume skip instead of erasing the strategy intent.
+        analysis_rows = list(prefix)
         if len(analysis_rows) < 2:
             raise ValueError
     except (ValueError, KeyError, TypeError, OverflowError):
@@ -176,22 +172,12 @@ def _daily_funding_journal(
         or funding_window.book.secid != window.near
     ):
         raise W0Error("История фондирования не соответствует ближней ноге пары.")
-    eligible_rows = [row for row in rows if row["volume_eligible"]]
     prepared: dict[str, Any] = dict(
         attach_daily_unit_funding(
-            eligible_rows, trades, funding_window_input, through=through, near_lot_size=lot
+            rows, trades, funding_window_input, through=through, near_lot_size=lot
         )
     )
-    prepared_series = cast(list[dict[str, Any]], prepared["series"])
-    by_date: dict[str, dict[str, Any]] = {cast(str, row["date"]): row for row in prepared_series}
-    journal = [
-        by_date.get(
-            cast(str, row["date"]),
-            {**row, "funding_rub": None, "funding_contracts": 0},
-        )
-        for row in rows
-    ]
-    return prepared, journal
+    return prepared, cast(list[dict[str, Any]], prepared["series"])
 
 
 def _funding_journal(
@@ -283,9 +269,10 @@ def prepare_daily_pair_unit(
     settings: ResearchSettings,
     **options: Unpack[_UnitOptions],
 ) -> tuple[dict[str, Any], dict[str, float]]:
-    """Prepare isolated unit intents and funding from the eligible prefix.
+    """Prepare isolated unit intents and funding from the complete priced prefix.
 
-    Journal-only bars never revalue or receive funding. Plugin money is ignored.
+    Turnover remains audit metadata and constrains entries only in shared accounting;
+    all priced sessions stay in signals, marking, and funding. Plugin money is ignored.
     First-party built-ins may skip copies (`isolate=False`) and cache validated,
     priced cutoffs (`memo`); their identity comes from the full replay, not the unit.
     """

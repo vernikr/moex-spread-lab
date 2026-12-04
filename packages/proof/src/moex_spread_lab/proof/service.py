@@ -36,7 +36,6 @@ from .payload_tools import (
     catalog_payload,
     load_instruments,
     mark,
-    positive_pair_volume,
 )
 
 
@@ -353,9 +352,9 @@ class ProofService:
         self, inputs: Any, pair: Any, funding: Any, validation_percent: float, timeframe: str = "1d"
     ) -> tuple[Any, Any, Any, dict[str, Any]]:
         series, book = pair_price_inputs(inputs, pair, funding, timeframe=timeframe)
-        rows = [r for r in cast(list[dict[str, Any]], series["rows"]) if positive_pair_volume(r)]
+        rows = list(cast(list[dict[str, Any]], series["rows"]))
         if len(rows) < 2:
-            raise W0Error("fewer than two positive-volume common observations")
+            raise W0Error("fewer than two priced common observations")
         if book is None:
             return series, rows, None, {}
         p = cast(dict[str, Any], pair)

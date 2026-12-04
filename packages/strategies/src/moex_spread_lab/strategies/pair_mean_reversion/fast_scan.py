@@ -36,15 +36,8 @@ def _pos_num(val: Any) -> bool:
     )
 
 
-def row_vol_ok(row: Mapping[str, Any]) -> bool:
-    if "near_volume" not in row and "far_volume" not in row:
-        return True
-    return _pos_num(row.get("near_volume")) and _pos_num(row.get("far_volume"))
-
-
-def row_exec_ok(row: Mapping[str, Any], use_open: bool) -> bool:
-    if not row_vol_ok(row):
-        return False
+def row_quote_ok(row: Mapping[str, Any], use_open: bool) -> bool:
+    """Whether both fill quotes exist; volume belongs exclusively to accounting."""
     k1, k2 = ("near_open", "far_open") if use_open else ("near_close", "far_close")
     return _pos_num(row.get(k1)) and _pos_num(row.get(k2))
 
@@ -237,6 +230,85 @@ def _fast_daily_row(
     }
 
 
+type _OpenIntent = tuple[int, int, float]
+type _TradeTuple = tuple[int, int, int, float, bool]
+
+
+@dataclass
+class _RepeatedIntentState:
+    open_intents: list[_OpenIntent] = field(default_factory=list)
+    trades: list[_TradeTuple] = field(default_factory=list)
+    actions: list[tuple[int, int]] = field(default_factory=list)
+    net_position: int = 0
+
+
+def _close_repeated_pair_intents(state: _RepeatedIntentState, index: int, *, forced: bool) -> None:
+    state.trades.extend(
+        (entry, index, position, entry_z, forced) for entry, position, entry_z in state.open_intents
+    )
+    state.open_intents.clear()
+    state.net_position = 0
+
+
+def _apply_repeated_pair_signal(
+    state: _RepeatedIntentState,
+    index: int,
+    signal_z: float,
+    row_count: int,
+    params: BaselineParams,
+) -> int:
+    if state.open_intents and abs(signal_z) <= params.exit_z:
+        _close_repeated_pair_intents(state, index, forced=False)
+        return 2
+    if index >= row_count - 1 or abs(signal_z) < params.entry_z:
+        return 1 if state.open_intents else 0
+    position = 1 if signal_z < 0 else -1
+    state.open_intents.append((index, position, signal_z))
+    state.net_position += position
+    return 3 if position > 0 else 4
+
+
+def _repeated_intent_tuples(
+    rows: list[dict[str, Any]], params: BaselineParams
+) -> tuple[list[_TradeTuple], list[tuple[int, int]]]:
+    assert params.precomputed_z is not None
+    state = _RepeatedIntentState()
+    start = params.lookback + params.decision_delay_bars
+    use_open = params.fill == "open"
+    for index, (row, signal_z) in enumerate(zip(rows, params.precomputed_z, strict=True)):
+        action = 1 if state.open_intents else 0
+        if index >= start and signal_z is not None and row_quote_ok(row, use_open):
+            action = _apply_repeated_pair_signal(state, index, signal_z, len(rows), params)
+        state.actions.append((action, state.net_position))
+    if state.open_intents:
+        end_position = state.net_position
+        _close_repeated_pair_intents(state, len(rows) - 1, forced=True)
+        state.actions[-1] = (5, end_position)
+    return state.trades, state.actions
+
+
+def repeated_intents_scan(
+    rows: list[dict[str, Any]],
+    params: BaselineParams,
+    near_multiplier: float,
+    far_multiplier: float,
+    lot_size: float,
+) -> dict[str, Any]:
+    trade_tuples, action_pairs = _repeated_intent_tuples(rows, params)
+    trades = [
+        _fast_trade_row(rows, params, near_multiplier, far_multiplier, trade)
+        for trade in trade_tuples
+    ]
+    daily: list[dict[str, Any]] = []
+    if params.funding_swaprates:
+        lot_q = lot_size * params.quantity
+        daily = [
+            _fast_daily_row(row, action, position, params.funding_swaprates, lot_q)
+            for row, (action, position) in zip(rows, action_pairs, strict=True)
+        ]
+    return {"trades": trades, "daily": daily}
+
+
 def try_fast_intents_scan(
     rows: list[dict[str, Any]],
     params: BaselineParams,
@@ -247,7 +319,7 @@ def try_fast_intents_scan(
     if not (params.metrics_only and params.sizing_intents and params.precomputed_z is not None):
         return None
     use_open = params.fill == "open"
-    if not all(row_exec_ok(r, use_open) for r in rows):
+    if not all(row_quote_ok(r, use_open) for r in rows):
         return None
     fc = load_fastcore()
     if fc is None:

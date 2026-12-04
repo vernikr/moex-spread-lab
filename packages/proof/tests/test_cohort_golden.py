@@ -64,7 +64,9 @@ from proof_fixtures import fixture
 # Re-recorded for #508: entry_volume_cap_percent (5% default) caps every entry quantity
 # to 5% of the fill bar's reference volume. Trade sizes, cash paths and aggregates moved
 # wholesale in both the legacy (annual-excess.v1 projection) and current modes.
-LEGACY_NUMERIC_DIGEST = "b9ebff1a2b7c8962cdccd29a22221c5a78f2a53e2b0f3b45da5e2baad309423f"
+# Re-recorded for the completed #508 architecture: persistent signals now emit overlapping
+# intents, while zero-volume priced rows remain in signal, split, mark, and funding history.
+LEGACY_NUMERIC_DIGEST = "75ac6228d2890b6d1ffd442f60da74dd22f5c488012be378c48417dec39b2830"
 # Platform-independent: floats rounded to 9 decimals, generated ids replaced.
 # Re-recorded for #499: every proof now sizes from free capital, so this cohort's
 # quantities, cash paths and aggregates moved wholesale; the fixed-quantity mode and
@@ -74,8 +76,9 @@ LEGACY_NUMERIC_DIGEST = "b9ebff1a2b7c8962cdccd29a22221c5a78f2a53e2b0f3b45da5e2ba
 # 11/1.1/0.4, best rank score 8775 -> 9632); accounting is unchanged.
 # Re-recorded for #508 (with LEGACY_NUMERIC_DIGEST): entry_volume_cap_percent caps every
 # entry quantity to 5% of the fill bar's reference volume, so quantities, cash paths and
-# aggregates moved wholesale in both modes.
-NUMERIC_DIGEST = "0b6ce4e2db360e43e5d6e98c78e7d8c9f89c76c7ded36af71ef6fc07ac7bdf0f"
+# aggregates moved wholesale in both modes. Re-recorded again for persistent overlapping
+# intents and volume-independent priced signal/split/mark/funding history.
+NUMERIC_DIGEST = "0931fbd27eaf112d8a5c69031c1af4135a8735f12b55d49bbdd1ee3aea71bb3c"
 ROUND_DIGITS = 9
 
 

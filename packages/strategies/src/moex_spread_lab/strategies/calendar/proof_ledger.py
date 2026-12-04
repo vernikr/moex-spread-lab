@@ -160,13 +160,10 @@ def simulate_marked_ledger(
             else float(reference_point if reference_point is not None else row["mult"])
         )
         open_pt = raw_open_mult * quantity
-        vol_ok = bool(
-            row.get("volume_eligible", row.get("min_volume") is not None and row["min_volume"] > 0)
-        )
-        ent_ok = bool(row.get("entry_eligible", vol_ok))
-        ext_ok = bool(row.get("exit_eligible", vol_ok))
-        c, d = _step_open_position(sim, row, day, (close_pt, open_pt, open_fill), vol_ok, ext_ok)
-        e, f = _step_entry_position(sim, row, day, close_pt, vol_ok, ent_ok)
+        ent_ok = bool(row.get("entry_eligible", True))
+        ext_ok = bool(row.get("exit_eligible", True))
+        c, d = _step_open_position(sim, row, day, (close_pt, open_pt, open_fill), True, ext_ok)
+        e, f = _step_entry_position(sim, row, day, close_pt, True, ent_ok)
         a, b = c + e, d + f
         sim.cumulative += a - b
         sim.ledger.append(
@@ -205,8 +202,8 @@ def compact_series(
                 r["far_open_price"],
                 r["spread_price"],
                 r.get("volume_eligible", r["min_volume"] > 0),
-                r.get("entry_eligible", r.get("volume_eligible", r["min_volume"] > 0)),
-                r.get("exit_eligible", r.get("volume_eligible", r["min_volume"] > 0)),
+                r.get("entry_eligible", True),
+                r.get("exit_eligible", True),
                 r.get("spread_volume", r["min_volume"]),
                 r["near_volume"],
                 r["far_volume"],
@@ -263,9 +260,9 @@ def full_series_row(r: dict[str, Any], tf: str, quantity: int) -> dict[str, Any]
             r["spread_last_trade"],
             r.get("spread_volume", r["min_volume"]),
             vol_ok,
-            r.get("signal_eligible", vol_ok),
-            r.get("entry_eligible", vol_ok),
-            r.get("exit_eligible", vol_ok),
+            r.get("signal_eligible", True),
+            r.get("entry_eligible", True),
+            r.get("exit_eligible", True),
             r["spread_trades"],
             r["near_volume"],
             r["far_volume"],

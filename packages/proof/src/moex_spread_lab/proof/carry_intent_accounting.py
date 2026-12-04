@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 from bisect import bisect_right
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any, cast
 
@@ -120,11 +121,12 @@ def _invalid_exit(dates: list[date], entry: int, exit_: int, cutoff: date, termi
 
 def _indexed_intents(
     rows: list[Row], dates: list[date], expiry: date, cutoff: date, intents: list[Any]
-) -> tuple[dict[int, Trade], dict[int, Trade]]:
+) -> tuple[dict[int, list[Trade]], dict[int, list[Trade]]]:
+    """Index uniquely ordered entries while allowing overlaps and shared exits."""
     by_day = {r["date"]: i for i, r in enumerate(rows)}
-    entries: dict[int, Trade] = {}
-    exits: dict[int, Trade] = {}
-    prev = -1
+    entries: dict[int, list[Trade]] = {}
+    exits: dict[int, list[Trade]] = {}
+    previous_entry = -1
     for item in intents:
         if not isinstance(item, Mapping):
             raise W0Error("Некорректная carry-сделка.")
@@ -135,12 +137,14 @@ def _indexed_intents(
             reason = trade["reason"]
         except (KeyError, TypeError):
             raise W0Error("Неизвестная дата или поле carry-сделки.") from None
-        if _invalid_intent(trade, (e, x, sig, prev, terminal, reason), (dates, expiry, cutoff)):
+        if _invalid_intent(
+            trade, (e, x, sig, previous_entry, terminal, reason), (dates, expiry, cutoff)
+        ):
             raise W0Error("Carry-сделка нарушает порядок, экспирацию или окно поставки.")
-        entries[e] = trade
+        entries.setdefault(e, []).append(trade)
         if not terminal:
-            exits[x] = trade
-        prev = x
+            exits.setdefault(x, []).append(trade)
+        previous_entry = e
     return entries, exits
 
 
@@ -193,7 +197,7 @@ def _apply_account(daily: list[dict[str, Any]], quantity: int, account: Acct) ->
     overlay = lqdt_overlay_values(
         capital,
         [r["cumulative_gross_pnl"] - r["cumulative_transaction_costs"] for r in daily],
-        [margins[r["date"]] * quantity if r["position"] else 0.0 for r in daily],
+        [margins[r["date"]] * quantity * int(r.get("open_trades", r["position"])) for r in daily],
         [mark(r["date"]) for r in daily],
     )
     peak = 0.0
@@ -219,76 +223,43 @@ def _expiry_cutoff(dates: list[date], expiry: date, buffer_days: int, window_day
     return cutoff
 
 
-def _settle_carry_exit(
-    active: Trade | None,
-    trade: Trade,
-    row: Row,
-    gross: float,
-    funding: float,
-    rt_fee: float,
-    output: tuple[list[dict[str, Any]], list[dict[str, Any]]],
-) -> float:
-    signals, trades = output
-    if active is not trade:
-        raise W0Error("Carry-выход без соответствующего входа.")
-    gross -= funding
-    signals.append(
-        {
-            "date": row["date"],
-            "action": "exit",
-            "reason": trade["reason"],
-            "execution_available": True,
-        }
-    )
-    costs = round(rt_fee, 8)
-    trades.append(
-        {
-            "entry_decision_date": trade["signal_date"],
-            "entry_execution_date": trade["entry_date"],
-            "exit_decision_date": row["date"],
-            "exit_execution_date": row["date"],
-            "status": "closed_proxy_round_trip",
-            "gross_pnl": round(gross, 8),
-            "transaction_costs": costs,
-            "net_pnl": round(gross - costs, 8),
-        }
-    )
-    return gross
+@dataclass(slots=True)
+class _OpenCarry:
+    trade: Trade
+    entry_fee: float
+    gross: float = 0.0
 
 
-def _begin_carry_entry(active: Trade | None, trade: Trade, signals: list[dict[str, Any]]) -> None:
-    if active is not None:
-        raise W0Error("Перекрывающиеся позиции carry.")
-    signals.append(
-        {
-            "date": trade["signal_date"],
-            "action": "entry",
-            "reason": trade.get("entry_reason"),
-            "execution_available": True,
-        }
-    )
-
-
-def _append_open_trade(
-    active: Trade | None, trades: list[dict[str, Any]], gross: float, fee: float
-) -> None:
-    if active is None:
-        return
-    if not active["open_at_end"]:
+def _trade_row(state: _OpenCarry, *, exit_day: str | None) -> dict[str, Any]:
+    terminal = exit_day is None
+    if terminal and not state.trade["open_at_end"]:
         raise W0Error("Незакрытая позиция carry не помечена как конечная.")
-    costs = round(fee, 8)
-    trades.append(
-        {
-            "entry_decision_date": active["signal_date"],
-            "entry_execution_date": active["entry_date"],
-            "exit_decision_date": None,
-            "exit_execution_date": None,
-            "status": "open_at_data_end_no_executable_exit",
-            "gross_pnl": round(gross, 8),
-            "transaction_costs": costs,
-            "net_pnl": round(gross - costs, 8),
-        }
-    )
+    costs = round(state.entry_fee, 8)
+    status = "open_at_data_end_no_executable_exit"
+    if not terminal:
+        status = "closed_proxy_round_trip"
+    gross = round(state.gross, 8)
+    return {
+        "entry_decision_date": state.trade["signal_date"],
+        "entry_execution_date": state.trade["entry_date"],
+        "exit_decision_date": exit_day,
+        "exit_execution_date": exit_day,
+        "status": status,
+        "gross_pnl": gross,
+        "transaction_costs": costs,
+        "net_pnl": round(gross - costs, 8),
+    }
+
+
+def _find_open(active: list[_OpenCarry], trade: Trade) -> _OpenCarry:
+    state = next((item for item in active if item.trade is trade), None)
+    if state is None:
+        raise W0Error("Carry-выход без соответствующего входа.")
+    return state
+
+
+def _append_signal(signals: list[dict[str, Any]], day: str, action: str, reason: object) -> None:
+    signals.append({"date": day, "action": action, "reason": reason, "execution_available": True})
 
 
 def replay_carry_intents(
@@ -316,9 +287,7 @@ def replay_carry_intents(
     rows, expiry, dates = _validated_dates(study, far_expiry)
     cutoff = _expiry_cutoff(dates, expiry, expiry_buffer_days, assignment_window_trading_days)
     entries, exits = _indexed_intents(rows, dates, expiry, cutoff, intents)
-    active: Trade | None = None
-    active_entry_fee = 0.0
-    trade_gross = 0.0
+    active: list[_OpenCarry] = []
     daily: list[dict[str, Any]] = []
     trades: list[dict[str, Any]] = []
     signals: list[dict[str, Any]] = []
@@ -327,44 +296,53 @@ def replay_carry_intents(
     cumulative_gross = cumulative_cost = 0.0
     acct: Acct | None = _account_config(*account, rows) if account is not None else None
     for i, row in enumerate(rows):
+        day = cast(str, row["date"])
+        unit_increment = quantity * float(row["daily_gross_carry_pnl"])
+        unit_funding = quantity * float(row["daily_funding_received_short_near"])
         increment = funding = 0.0
-        if active is not None:
-            increment = quantity * float(row["daily_gross_carry_pnl"])
-            funding = quantity * float(row["daily_funding_received_short_near"])
-            trade_gross += increment
-        if i in exits:
-            trade = exits[i]
+        for state in active:
+            state.gross += unit_increment
+            increment += unit_increment
+            funding += unit_funding
+
+        exit_group = exits.get(i, [])
+        if exit_group:
+            # A signal-wide exit can close many independently opened intents.
+            _append_signal(signals, day, "exit", exit_group[0]["reason"])
+        for trade in exit_group:
+            state = _find_open(active, trade)
+            state.gross -= unit_funding  # executable exit precedes this clearing
+            increment -= unit_funding
+            funding -= unit_funding
             exit_fee = _row_fee(side_cost, row, quantity)
-            trade_gross = _settle_carry_exit(
-                active,
-                trade,
-                row,
-                trade_gross,
-                funding,
-                active_entry_fee + exit_fee,
-                (signals, trades),
-            )
-            increment -= funding
-            funding = 0.0
+            state.entry_fee += exit_fee
             cumulative_cost += exit_fee
-            active = None
-            active_entry_fee = 0.0
-        if i in entries:
-            trade = entries[i]
-            _begin_carry_entry(active, trade, signals)
-            active = trade
-            active_entry_fee = _row_fee(side_cost, row, quantity)
-            trade_gross = 0.0
-            cumulative_cost += active_entry_fee
+            trades.append(_trade_row(state, exit_day=day))
+            active.remove(state)
+
+        for trade in entries.get(i, []):
+            _append_signal(
+                signals, cast(str, trade["signal_date"]), "entry", trade.get("entry_reason")
+            )
+            entry_fee = _row_fee(side_cost, row, quantity)
+            cumulative_cost += entry_fee
+            active.append(_OpenCarry(trade, entry_fee))
+
         cumulative_gross += increment
-        if not all(
-            map(math.isfinite, (increment, funding, cumulative_gross, cumulative_cost, trade_gross))
-        ):
+        finite_values = [
+            increment,
+            funding,
+            cumulative_gross,
+            cumulative_cost,
+            *(state.gross for state in active),
+        ]
+        if not all(map(math.isfinite, finite_values)):
             raise W0Error("Переполнение денежного результата carry.")
         daily.append(
             {
-                "date": row["date"],
-                "position": int(active is not None),
+                "date": day,
+                "position": int(bool(active)),
+                "open_trades": len(active),
                 "gross_pnl_increment": round(increment, 8),
                 "near_settle": row["near_settle"],
                 "far_settle": row["far_settle"],
@@ -377,5 +355,5 @@ def replay_carry_intents(
         )
     if acct is not None:
         _apply_account(daily, quantity, acct)
-    _append_open_trade(active, trades, trade_gross, active_entry_fee)
+    trades.extend(_trade_row(state, exit_day=None) for state in active)
     return {"daily": daily, "trades": trades, "signals": signals}

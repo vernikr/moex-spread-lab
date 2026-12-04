@@ -227,10 +227,9 @@ def _get_or_build_scan_columns(
     else:
         points = array("d", [1.0]) * n
         posted_units = array("d", (terms.posted_margin(i, 1) for i in range(n)))
-    elig, entry_elig, exit_elig = (
-        array("B", (bool(r.get(key, r.get("volume_eligible", True))) for r in rows))
-        for key in ("volume_eligible", "entry_eligible", "exit_eligible")
-    )
+    elig = array("B", (bool(r.get("mark_eligible", True)) for r in rows))
+    entry_elig = array("B", (bool(r.get("entry_eligible", True)) for r in rows))
+    exit_elig = array("B", (bool(r.get("exit_eligible", True)) for r in rows))
     cap_percent = float(terms.settings.entry_volume_cap_percent)
     volume_caps = array("i", (volume_cap_quantity(r, cap_percent) for r in rows))
     date_to_idx = {d: i for i, d in enumerate(dates)}

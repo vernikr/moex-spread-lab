@@ -278,8 +278,14 @@ def sizing_intent_payload(
             "near_volume": row.get("near_volume"),
             "far_volume": row.get("far_volume"),
             "spread_volume": None,
-            "funding_rub": round(row["daily_funding_included_rub"], 8),
-            "funding_contracts": UNIT_QUANTITY if row["position"] else 0,
+            # Shared accounting stores one long-spread contract's cash flow,
+            # independent of how many candidate intents overlap in the native
+            # signal report. Carry intents are short spreads, hence the inverse.
+            "funding_rub": round(
+                -float(state.study_by_date[row["date"]]["daily_funding_received_short_near"]),
+                8,
+            ),
+            "funding_contracts": UNIT_QUANTITY,
         }
         for row in report["daily"]
     ]

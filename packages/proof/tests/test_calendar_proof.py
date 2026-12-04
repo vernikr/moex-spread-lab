@@ -183,21 +183,15 @@ def assert_spread_relative_to_far_price(testcase: unittest.TestCase, proof: dict
             )
 
 
-def assert_zero_volume_day_isolated(
+def assert_zero_volume_day_is_audited_and_entry_capped(
     testcase: unittest.TestCase, proof: dict[str, Any], zero_day: str
 ) -> None:
     row = next(item for item in proof["series"] if item["date"] == zero_day)
     ledger = next(item for item in proof["ledger"] if item["date"] == zero_day)
     testcase.assertEqual(row["spread_volume"], 0)
     testcase.assertFalse(row["volume_eligible"])
-    testcase.assertEqual(ledger["mark_pnl_rub"], 0)
-    testcase.assertTrue(
-        all(
-            trade[side]["date"] != zero_day
-            for trade in proof["trades"]
-            for side in ("entry", "exit")
-        )
-    )
+    testcase.assertNotEqual(ledger["mark_pnl_rub"], 0)
+    testcase.assertTrue(all(trade["entry"]["date"] != zero_day for trade in proof["trades"]))
     testcase.assertNotIn("min_spread_volume", proof["window"])
 
 
@@ -232,8 +226,8 @@ def assert_h1_proxy_window(testcase: unittest.TestCase, proof: dict[str, Any]) -
     testcase.assertTrue(all(row["spread_volume"] is None for row in proof["series"]))
     testcase.assertEqual(proof["series"][0]["ruonia_rate_date"], "2022-01-01")
     testcase.assertEqual(proof["series"][0]["benchmark_mark_date"], "2022-12-12")
-    testcase.assertTrue(any(not row["signal_eligible"] for row in proof["series"]))
-    testcase.assertTrue(any(row["signal_eligible"] for row in proof["series"]))
+    testcase.assertTrue(any(not row["volume_eligible"] for row in proof["series"]))
+    testcase.assertTrue(all(row["signal_eligible"] for row in proof["series"]))
     # Daily mark rounding can differ from the per-trade rounded sum by one kopeck.
     testcase.assertLessEqual(abs(proof["summary"]["ledger_reconciliation_rub"]), 0.01)
 
@@ -283,7 +277,7 @@ class CalendarProofTests(unittest.TestCase):
         proof = self.data.proof(_zscore_request())
         assert_spread_relative_to_far_price(self, proof)
 
-    def test_zero_volume_spread_date_stays_in_journal_but_is_not_an_analysis_or_fill_day(self):
+    def test_zero_volume_spread_date_stays_in_signals_and_journal_but_cannot_enter(self):
         path = self.root / "data/spread-history-cache/SRH3SRM3-2022-06-01-2023-06-15-0.json"
         payload = json.loads(path.read_text())
         block = payload["payload"]["history"]
@@ -294,7 +288,7 @@ class CalendarProofTests(unittest.TestCase):
         path.write_text(json.dumps(payload), encoding="utf-8")
         self.data._loaded = None
         proof = self.data.proof(_zscore_request())
-        assert_zero_volume_day_isolated(self, proof, zero_day)
+        assert_zero_volume_day_is_audited_and_entry_capped(self, proof, zero_day)
 
     def test_proof_reconciles_ledger_to_trades_and_is_strict_json(self):
         proof = self.data.proof(_zscore_request())
@@ -336,7 +330,8 @@ class CalendarProofTests(unittest.TestCase):
         self.assertEqual(window["liquidity_gate"], 100)
         self.assertNotIn("min_liquidity_volume", window)
         self.assertNotIn("tradable_every_session", window)
-        self.assertTrue(all(not r["signal_eligible"] for r in window["rows"]))
+        self.assertTrue(all(not r["volume_eligible"] for r in window["rows"]))
+        self.assertTrue(all(r["signal_eligible"] for r in window["rows"]))
         self.assertEqual(window["rows"][0]["spread_volume"], 5)
         self.assertNotEqual(window["rows"][0]["spread_price"], 1000.0)
 

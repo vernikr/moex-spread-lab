@@ -205,7 +205,7 @@ def _h1_row_values(st: _H1BuildState, stamp: str, *, full: bool = True) -> tuple
         n,
         v,
         r,
-        r,
+        True,
         open_ok,
         implied_ruonia_deviation_pp(
             p, d, st.dividend, o, convergence_supported=bool(st.config.get("convergence"))

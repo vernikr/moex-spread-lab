@@ -19,6 +19,7 @@
 static PyObject *k_date = NULL; static PyObject *k_cumulative_net_rub = NULL;
 static PyObject *k_account_value_rub = NULL; static PyObject *k_cash_shortfall = NULL, *k_funding_rub = NULL;
 static PyObject *k_funding_contracts = NULL; static PyObject *k_posted_margin_rub = NULL, *k_free_cash_rub = NULL;
+static PyObject *k_peak_margin_rub = NULL;
 static PyObject *s_round_method = NULL; static PyObject *py_two = NULL;
 static int ensure_interned_keys(void) { if (k_date != NULL) return 0; k_date = PyUnicode_InternFromString("date");
     k_cumulative_net_rub = PyUnicode_InternFromString("cumulative_net_rub");
@@ -28,10 +29,11 @@ static int ensure_interned_keys(void) { if (k_date != NULL) return 0; k_date = P
     k_funding_contracts = PyUnicode_InternFromString("funding_contracts");
     k_posted_margin_rub = PyUnicode_InternFromString("posted_margin_rub");
     k_free_cash_rub = PyUnicode_InternFromString("free_cash_rub");
+    k_peak_margin_rub = PyUnicode_InternFromString("peak_margin_rub");
     s_round_method = PyUnicode_InternFromString("__round__"); py_two = PyLong_FromLong(2);
     if (!k_date || !k_cumulative_net_rub || !k_account_value_rub || !k_cash_shortfall ||
         !k_funding_rub || !k_funding_contracts || !k_posted_margin_rub || !k_free_cash_rub ||
-        !s_round_method || !py_two) { return -1;
+        !k_peak_margin_rub || !s_round_method || !py_two) { return -1;
     }
     return 0;
 }
@@ -316,88 +318,143 @@ static int append_trade(PyObject *trades, PyObject *tuple) { if (!tuple) return 
     int result = PyList_Append(trades, tuple); Py_DECREF(tuple); return result;
 }
 /* 3. Calendar z-score & convergence scans — zscore reasons: 0=z_reverted 1=max_hold 2=near_expiry_buffer 3=end_of_window; convergence: 2=near_expiry_buffer 3=end_of_window. */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+typedef struct {
+    Py_ssize_t entry_idx, signal_idx; int position; double entry_ts;
+} CalendarIntent;
+typedef struct {
+    const double *z, *ts_days; const int32_t *dte;
+    const unsigned char *sig_el, *ent_el, *ext_el;
+    Py_ssize_t n, delay; double entry_z, exit_z, max_hold_days; long close_before; int close_at_end;
+} CalendarZScan;
+typedef struct {
+    const double *dev; const int32_t *dte; const unsigned char *sig_el, *ent_el, *ext_el;
+    Py_ssize_t n, delay; double threshold; long exit_days; int close_at_end;
+} CalendarConvergenceScan;
+static int append_calendar_intent(
+    PyObject *trades, const CalendarIntent *intent, Py_ssize_t exit_idx, int reason,
+    const double *signal_values
+) {
+    return append_trade(trades, Py_BuildValue(
+        "(nniind)", intent->entry_idx, exit_idx, intent->position, reason,
+        intent->signal_idx, signal_values[intent->signal_idx]
+    ));
+}
+static int close_zscore_intents(
+    const CalendarZScan *scan, CalendarIntent *open, Py_ssize_t *open_n,
+    Py_ssize_t index, PyObject *trades
+) {
+    double exit_sig = (index >= scan->delay) ? scan->z[index - scan->delay] : NAN;
+    Py_ssize_t kept = 0;
+    for (Py_ssize_t k = 0; k < *open_n; k++) {
+        CalendarIntent intent = open[k]; int reason = -1;
+        if (!isnan(exit_sig) && fabs(exit_sig) <= scan->exit_z) reason = 0;
+        else if (scan->ts_days[index] - intent.entry_ts >= scan->max_hold_days) reason = 1;
+        else if (scan->dte[index] <= scan->close_before) reason = 2;
+        if (reason < 0) open[kept++] = intent;
+        else if (append_calendar_intent(trades, &intent, index, reason, scan->z) < 0) return -1;
+    }
+    *open_n = kept; return 0;
+}
+static int scan_zscore_rows(const CalendarZScan *scan, PyObject *trades) {
+    CalendarIntent *open = (CalendarIntent *)FASTCORE_MALLOC((size_t)scan->n * sizeof(CalendarIntent));
+    if (!open) { PyErr_NoMemory(); return -1; }
+    Py_ssize_t open_n = 0;
+    for (Py_ssize_t index = 0; index < scan->n; index++) {
+        if (open_n && scan->ext_el[index] && close_zscore_intents(scan, open, &open_n, index, trades) < 0) goto fail;
+        Py_ssize_t sig = index - scan->delay;
+        if (sig >= 0 && scan->sig_el[sig] && scan->ent_el[index]) {
+            double zs = scan->z[sig];
+            if (!isnan(zs) && scan->dte[index] > scan->close_before && fabs(zs) >= scan->entry_z) {
+                open[open_n++] = (CalendarIntent){index, sig, entry_position(zs), scan->ts_days[index]};
+            }
+        }
+    }
+    if (scan->close_at_end) {
+        for (Py_ssize_t k = 0; k < open_n; k++)
+            if (append_calendar_intent(trades, &open[k], scan->n - 1, 3, scan->z) < 0) goto fail;
+    }
+    FASTCORE_FREE(open); return 0;
+fail: FASTCORE_FREE(open); return -1;
+}
+static int close_convergence_intents(
+    const CalendarConvergenceScan *scan, CalendarIntent *open, Py_ssize_t *open_n,
+    Py_ssize_t index, PyObject *trades
+) {
+    if (!*open_n || !scan->ext_el[index] || scan->dte[index] > scan->exit_days) return 0;
+    for (Py_ssize_t k = 0; k < *open_n; k++)
+        if (append_calendar_intent(trades, &open[k], index, 2, scan->dev) < 0) return -1;
+    *open_n = 0; return 0;
+}
+static void open_convergence_intent(
+    const CalendarConvergenceScan *scan, CalendarIntent *open, Py_ssize_t *open_n,
+    Py_ssize_t index
+) {
+    Py_ssize_t sig = index - scan->delay;
+    if (sig < 0 || !scan->sig_el[sig] || !scan->ent_el[index] ||
+        scan->dte[index] <= scan->exit_days) return;
+    double dv = scan->dev[sig];
+    if (!isnan(dv) && fabs(dv) >= scan->threshold)
+        open[(*open_n)++] = (CalendarIntent){index, sig, entry_position(dv), 0.0};
+}
+static int scan_convergence_rows(const CalendarConvergenceScan *scan, PyObject *trades) {
+    CalendarIntent *open = (CalendarIntent *)FASTCORE_MALLOC((size_t)scan->n * sizeof(CalendarIntent));
+    if (!open) { PyErr_NoMemory(); return -1; }
+    Py_ssize_t open_n = 0;
+    for (Py_ssize_t index = 0; index < scan->n; index++) {
+        if (close_convergence_intents(scan, open, &open_n, index, trades) < 0) goto fail;
+        open_convergence_intent(scan, open, &open_n, index);
+    }
+    if (scan->close_at_end) {
+        for (Py_ssize_t k = 0; k < open_n; k++)
+            if (append_calendar_intent(trades, &open[k], scan->n - 1, 3, scan->dev) < 0) goto fail;
+    }
+    FASTCORE_FREE(open); return 0;
+fail: FASTCORE_FREE(open); return -1;
+}
 static PyObject *fast_calendar_zscore_scan(PyObject *Py_UNUSED(self), PyObject *args) {
     PyObject *z_obj, *ts_obj, *dte_obj, *sig_el_obj, *ent_el_obj, *ext_el_obj; Py_ssize_t delay;
-    double entry_z, exit_z, max_hold_days; long close_before; int close_at_end; if (!PyArg_ParseTuple(
-            args, "OOOOOOndddlp",
-            &z_obj, &ts_obj, &dte_obj, &sig_el_obj, &ent_el_obj, &ext_el_obj,
-            &delay, &entry_z, &exit_z, &max_hold_days, &close_before, &close_at_end)) { return NULL;
-    }
+    double entry_z, exit_z, max_hold_days; long close_before; int close_at_end;
+    if (!PyArg_ParseTuple(args, "OOOOOOndddlp", &z_obj, &ts_obj, &dte_obj, &sig_el_obj,
+            &ent_el_obj, &ext_el_obj, &delay, &entry_z, &exit_z, &max_hold_days,
+            &close_before, &close_at_end)) return NULL;
     if (require_nonneg_delay(delay) < 0) return NULL;
-    Py_ssize_t n = PyObject_Size(z_obj); if (n < 0) return NULL; PyObject *trades = PyList_New(0);
-    if (!trades || n == 0) return trades;
-    BufArg buffers[6] = {0}; const double *z = NULL, *ts_days = NULL; const int32_t *dte = NULL;
-    const unsigned char *sig_el = NULL, *ent_el = NULL, *ext_el = NULL;
+    Py_ssize_t n = PyObject_Size(z_obj); if (n < 0) return NULL;
+    PyObject *trades = PyList_New(0); if (!trades || n == 0) return trades;
+    BufArg buffers[6] = {0}; CalendarZScan scan = {.n = n, .delay = delay, .entry_z = entry_z,
+        .exit_z = exit_z, .max_hold_days = max_hold_days, .close_before = close_before,
+        .close_at_end = close_at_end};
     if (buf_get(z_obj, n, &buffers[0], BUF_DOUBLE) < 0 ||
         buf_get(ts_obj, n, &buffers[1], BUF_DOUBLE) < 0 ||
         buf_get(dte_obj, n, &buffers[2], BUF_INT32) < 0 ||
         buf_get(sig_el_obj, n, &buffers[3], BUF_BYTE) < 0 ||
         buf_get(ent_el_obj, n, &buffers[4], BUF_BYTE) < 0 ||
-        buf_get(ext_el_obj, n, &buffers[5], BUF_BYTE) < 0) { goto fail;
-    }
-    z = buf_data(&buffers[0]); ts_days = buf_data(&buffers[1]); dte = buf_data(&buffers[2]);
-    sig_el = buf_data(&buffers[3]); ent_el = buf_data(&buffers[4]); ext_el = buf_data(&buffers[5]);
-    int position = 0; Py_ssize_t entry_idx = 0, signal_idx = 0; double entry_ts = 0.0;
-    for (Py_ssize_t index = 0; index < n; index++) { if (position != 0 && ext_el[index]) {
-            double exit_sig = (index >= delay) ? z[index - delay] : NAN; int reason = -1;
-            if (!isnan(exit_sig) && fabs(exit_sig) <= exit_z) { reason = 0; /* z_reverted */
-            } else { double held = ts_days[index] - entry_ts; if (held >= max_hold_days) { reason = 1; /* max_hold */
-                } else if (dte[index] <= close_before) { reason = 2; /* near_expiry_buffer */
-                }
-            }
-            if (reason >= 0) {
-                if (append_trade(trades, Py_BuildValue("(nniind)", entry_idx, index, position, reason, signal_idx, z[signal_idx])) < 0) goto fail;
-                position = 0;
-            }
-        }
-        Py_ssize_t sig = index - delay; if (position == 0 && sig >= 0 && sig_el[sig] && ent_el[index]) {
-            double zs = z[sig]; if (!isnan(zs) && dte[index] > close_before && fabs(zs) >= entry_z) {
-                position = entry_position(zs); entry_idx = index; signal_idx = sig; entry_ts = ts_days[index];
-            }
-        }
-    }
-    if (position != 0 && close_at_end) {
-        if (append_trade(trades, Py_BuildValue("(nniind)", entry_idx, n - 1, position, 3, signal_idx, z[signal_idx])) < 0) goto fail;
-    }
-    buf_release_all(buffers, 6); return trades; fail: buf_release_all(buffers, 6); Py_DECREF(trades); return NULL;
+        buf_get(ext_el_obj, n, &buffers[5], BUF_BYTE) < 0) goto fail;
+    scan.z = buf_data(&buffers[0]); scan.ts_days = buf_data(&buffers[1]); scan.dte = buf_data(&buffers[2]);
+    scan.sig_el = buf_data(&buffers[3]); scan.ent_el = buf_data(&buffers[4]); scan.ext_el = buf_data(&buffers[5]);
+    if (scan_zscore_rows(&scan, trades) < 0) goto fail;
+    buf_release_all(buffers, 6); return trades;
+fail: buf_release_all(buffers, 6); Py_DECREF(trades); return NULL;
 }
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static PyObject *fast_calendar_convergence_scan(PyObject *Py_UNUSED(self), PyObject *args) {
-    PyObject *dev_obj, *dte_obj, *sig_el_obj, *ent_el_obj, *ext_el_obj; double threshold; Py_ssize_t delay;
-    long exit_days; int close_at_end; if (!PyArg_ParseTuple(
-            args, "OOOOOdnlp",
-            &dev_obj, &dte_obj, &sig_el_obj, &ent_el_obj, &ext_el_obj,
-            &threshold, &delay, &exit_days, &close_at_end)) { return NULL;
-    }
+    PyObject *dev_obj, *dte_obj, *sig_el_obj, *ent_el_obj, *ext_el_obj; double threshold;
+    Py_ssize_t delay; long exit_days; int close_at_end;
+    if (!PyArg_ParseTuple(args, "OOOOOdnlp", &dev_obj, &dte_obj, &sig_el_obj, &ent_el_obj,
+            &ext_el_obj, &threshold, &delay, &exit_days, &close_at_end)) return NULL;
     if (require_nonneg_delay(delay) < 0) return NULL;
-    Py_ssize_t n = PyObject_Size(dev_obj); if (n < 0) return NULL; PyObject *trades = PyList_New(0);
-    if (!trades || n == 0) return trades; BufArg buffers[5] = {0}; const double *dev = NULL; const int32_t *dte = NULL;
-    const unsigned char *sig_el = NULL, *ent_el = NULL, *ext_el = NULL;
+    Py_ssize_t n = PyObject_Size(dev_obj); if (n < 0) return NULL;
+    PyObject *trades = PyList_New(0); if (!trades || n == 0) return trades;
+    BufArg buffers[5] = {0}; CalendarConvergenceScan scan = {.n = n, .delay = delay,
+        .threshold = threshold, .exit_days = exit_days, .close_at_end = close_at_end};
     if (buf_get(dev_obj, n, &buffers[0], BUF_DOUBLE) < 0 ||
         buf_get(dte_obj, n, &buffers[1], BUF_INT32) < 0 ||
         buf_get(sig_el_obj, n, &buffers[2], BUF_BYTE) < 0 ||
         buf_get(ent_el_obj, n, &buffers[3], BUF_BYTE) < 0 ||
-        buf_get(ext_el_obj, n, &buffers[4], BUF_BYTE) < 0) { goto fail;
-    }
-    dev = buf_data(&buffers[0]); dte = buf_data(&buffers[1]); sig_el = buf_data(&buffers[2]);
-    ent_el = buf_data(&buffers[3]); ext_el = buf_data(&buffers[4]);
-    int position = 0; Py_ssize_t entry_idx = 0, signal_idx = 0;
-    for (Py_ssize_t index = 0; index < n; index++) { if (position != 0 && ext_el[index] && dte[index] <= exit_days) {
-            if (append_trade(trades, Py_BuildValue("(nniind)", entry_idx, index, position, 2, signal_idx, dev[signal_idx])) < 0) goto fail;
-            position = 0;
-        }
-        Py_ssize_t sig = index - delay;
-        if (position == 0 && sig >= 0 && sig_el[sig] && ent_el[index] && dte[index] > exit_days) { double dv = dev[sig];
-            if (!isnan(dv) && fabs(dv) >= threshold) { position = entry_position(dv); entry_idx = index;
-                signal_idx = sig;
-            }
-        }
-    }
-    if (position != 0 && close_at_end) {
-        if (append_trade(trades, Py_BuildValue("(nniind)", entry_idx, n - 1, position, 3, signal_idx, dev[signal_idx])) < 0) goto fail;
-    }
-    buf_release_all(buffers, 5); return trades; fail: buf_release_all(buffers, 5); Py_DECREF(trades); return NULL;
+        buf_get(ext_el_obj, n, &buffers[4], BUF_BYTE) < 0) goto fail;
+    scan.dev = buf_data(&buffers[0]); scan.dte = buf_data(&buffers[1]); scan.sig_el = buf_data(&buffers[2]);
+    scan.ent_el = buf_data(&buffers[3]); scan.ext_el = buf_data(&buffers[4]);
+    if (scan_convergence_rows(&scan, trades) < 0) goto fail;
+    buf_release_all(buffers, 5); return trades;
+fail: buf_release_all(buffers, 5); Py_DECREF(trades); return NULL;
 }
 /* 4. Recursive clean_obj (proof.py & calendar_spreads.py) */
 static PyObject *clean_recursive(PyObject *value);
@@ -435,55 +492,85 @@ static PyObject *clean_recursive(PyObject *value) { if (Py_EnterRecursiveCall(" 
 static PyObject *fast_clean_obj(PyObject *Py_UNUSED(self), PyObject *arg) { return clean_recursive(arg);
 }
 /* 5. Pair mean_reversion scan */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static PyObject *fast_mean_reversion_scan(PyObject *Py_UNUSED(self), PyObject *args) { PyObject *z_list;
-    Py_ssize_t row_count, lookback, delay; double entry_z, exit_z; int want_positions;
-    if (!PyArg_ParseTuple(args, "O!nnnddp",
-                          &PyList_Type, &z_list,
-                          &row_count, &lookback, &delay,
-                          &entry_z, &exit_z, &want_positions)) { return NULL;
+typedef struct { Py_ssize_t entry_idx; int position; double signal_z; } MeanReversionIntent;
+typedef struct {
+    PyObject *z_list, *trades, *actions; Py_ssize_t row_count, start; double entry_z, exit_z;
+} MeanReversionScan;
+static int append_mean_reversion_intents(
+    PyObject *trades, const MeanReversionIntent *open, Py_ssize_t open_n,
+    Py_ssize_t exit_idx, int forced
+) {
+    for (Py_ssize_t k = 0; k < open_n; k++) {
+        if (append_trade(trades, Py_BuildValue(
+                "(nnidi)", open[k].entry_idx, exit_idx, open[k].position,
+                open[k].signal_z, forced)) < 0) return -1;
     }
+    return 0;
+}
+static int set_mean_reversion_action(
+    PyObject *actions, Py_ssize_t index, int action, int net_position
+) {
+    if (!actions) return 0;
+    PyObject *pair = Py_BuildValue("(ii)", action, net_position); if (!pair) return -1;
+    PyObject *old = PyList_GET_ITEM(actions, index); PyList_SET_ITEM(actions, index, pair);
+    Py_XDECREF(old); return 0;
+}
+static int step_mean_reversion_scan(
+    const MeanReversionScan *scan, MeanReversionIntent *open, Py_ssize_t *open_n,
+    int *net_position, Py_ssize_t index
+) {
+    int action = *open_n ? 1 : 0;
+    if (index < scan->start) return action;
+    PyObject *z_obj = PyList_GET_ITEM(scan->z_list, index); if (z_obj == Py_None) return action;
+    double signal_z; if (parse_double_item(z_obj, &signal_z) < 0) return -1;
+    double az = fabs(signal_z);
+    if (*open_n && az <= scan->exit_z) {
+        if (append_mean_reversion_intents(scan->trades, open, *open_n, index, 0) < 0) return -1;
+        *open_n = 0; *net_position = 0; return 2;
+    }
+    if (index + 1 >= scan->row_count || az < scan->entry_z) return action;
+    int position = -entry_position(-signal_z);
+    open[(*open_n)++] = (MeanReversionIntent){index, position, signal_z};
+    *net_position += position; return (position > 0) ? 3 : 4;
+}
+static int scan_mean_reversion_rows(const MeanReversionScan *scan) {
+    MeanReversionIntent *open = (MeanReversionIntent *)FASTCORE_MALLOC(
+        (size_t)(scan->row_count > 0 ? scan->row_count : 1) * sizeof(MeanReversionIntent)
+    );
+    if (!open) { PyErr_NoMemory(); return -1; }
+    Py_ssize_t open_n = 0; int net_position = 0;
+    for (Py_ssize_t index = 0; index < scan->row_count; index++) {
+        int action = step_mean_reversion_scan(scan, open, &open_n, &net_position, index);
+        if (action < 0 || set_mean_reversion_action(
+                scan->actions, index, action, net_position) < 0) goto fail;
+    }
+    if (open_n) {
+        if (append_mean_reversion_intents(
+                scan->trades, open, open_n, scan->row_count - 1, 1) < 0 ||
+            set_mean_reversion_action(
+                scan->actions, scan->row_count - 1, 5, net_position) < 0) goto fail;
+    }
+    FASTCORE_FREE(open); return 0;
+fail: FASTCORE_FREE(open); return -1;
+}
+static PyObject *fast_mean_reversion_scan(PyObject *Py_UNUSED(self), PyObject *args) {
+    PyObject *z_list; Py_ssize_t row_count, lookback, delay; double entry_z, exit_z;
+    int want_positions;
+    if (!PyArg_ParseTuple(args, "O!nnnddp", &PyList_Type, &z_list, &row_count, &lookback,
+            &delay, &entry_z, &exit_z, &want_positions)) return NULL;
     if (require_mr_window(row_count, lookback, delay) < 0) return NULL;
-    if (PyList_GET_SIZE(z_list) != row_count) { PyErr_SetString(PyExc_ValueError, "z_list length mismatch");
-        return NULL;
+    if (PyList_GET_SIZE(z_list) != row_count) {
+        PyErr_SetString(PyExc_ValueError, "z_list length mismatch"); return NULL;
     }
     PyObject *trades = PyList_New(0); if (!trades) return NULL;
-    PyObject *actions = want_positions ? PyList_New(row_count) : NULL; if (want_positions && !actions) {
-        Py_DECREF(trades); return NULL;
+    PyObject *actions = want_positions ? PyList_New(row_count) : NULL;
+    if (want_positions && !actions) { Py_DECREF(trades); return NULL; }
+    MeanReversionScan scan = {z_list, trades, actions, row_count, lookback + delay, entry_z, exit_z};
+    if (scan_mean_reversion_rows(&scan) < 0) {
+        Py_DECREF(trades); Py_XDECREF(actions); return NULL;
     }
-    int position = 0; Py_ssize_t entry_idx = -1; double entry_signal_z = 0.0; Py_ssize_t start = lookback + delay;
-    for (Py_ssize_t index = 0; index < row_count; index++) { int action = (position == 0) ? 0 : 1; if (index >= start) {
-            PyObject *z_obj = PyList_GET_ITEM(z_list, index); if (z_obj != Py_None) { double signal_z;
-                if (parse_double_item(z_obj, &signal_z) < 0) { goto fail;
-                }
-                double az = fabs(signal_z); if (position != 0 && az <= exit_z) {
-                    if (append_trade(trades, Py_BuildValue("(nnidi)", entry_idx, index, position, entry_signal_z, 0)) < 0) {
-                        goto fail;
-                    }
-                    position = 0; entry_idx = -1; action = 2;
-                } else if (position == 0 && index < row_count - 1 && az >= entry_z) {
-                    position = -entry_position(-signal_z); entry_idx = index; entry_signal_z = signal_z;
-                    action = (position > 0) ? 3 : 4;
-                }
-            }
-        }
-        if (want_positions) { PyObject *pair = Py_BuildValue("(ii)", action, position); if (!pair) { goto fail;
-            }
-            PyList_SET_ITEM(actions, index, pair);
-        }
-    }
-    if (position != 0 && row_count > 0) {
-        if (append_trade(trades, Py_BuildValue("(nnidi)", entry_idx, row_count - 1, position, entry_signal_z, 1)) < 0) {
-            goto fail;
-        }
-        if (want_positions) { PyObject *pair = Py_BuildValue("(ii)", 5, position); if (!pair) { goto fail;
-            }
-            PyObject *old = PyList_GET_ITEM(actions, row_count - 1); PyList_SET_ITEM(actions, row_count - 1, pair);
-            Py_DECREF(old);
-        }
-    }
-    PyObject *ret = PyTuple_Pack(2, trades, want_positions ? actions : Py_None); Py_DECREF(trades); Py_XDECREF(actions);
-    return ret; fail: Py_DECREF(trades); Py_XDECREF(actions); return NULL;
+    PyObject *ret = PyTuple_Pack(2, trades, want_positions ? actions : Py_None);
+    Py_DECREF(trades); Py_XDECREF(actions); return ret;
 }
 /* 6. Max-affordable sizing — zero-copy buffers/lists; scalar_only=1 returns the scalar summary (Optuna path). */
 typedef struct TradeSpec { Py_ssize_t orig_idx; Py_ssize_t entry_idx; Py_ssize_t exit_idx; int sign; int open_at_end;
@@ -680,7 +767,7 @@ static int step_funding(SizingBarStep *st, double unit_funding, double *out_fund
     *out_funding = 0.0; if (!st->unit_funding_contracts) return 0;
     for (int k = 0; k < st->open_n; k++) {
         TradeSpec *tr = st->open[k]; double payment = 0.0;
-        if (exact_round2(unit_funding * (double)tr->quantity, &payment) < 0) return -1;
+        if (exact_round2(unit_funding * (double)tr->sign * (double)tr->quantity, &payment) < 0) return -1;
         tr->gross_rub += payment; *out_funding += payment;
     }
     return exact_round2(*out_funding, out_funding);
@@ -699,14 +786,16 @@ static int step_marks_and_terminals(SizingBarStep *st, int funding_only) {
     }
     return 0;
 }
-typedef struct { double cumulative, wealth, posted, free_cash; int shortfall; } LedgerRowValues;
+typedef struct { double cumulative, wealth, posted, free_cash, peak_margin; int shortfall; } LedgerRowValues;
 static int emit_ledger_row(
     PyObject *ledger, Py_ssize_t i, PyObject *date_obj, const LedgerRowValues *rv
-) { PyObject *entry = _PyDict_NewPresized(6); PyObject *cum_obj = PyFloat_FromDouble(rv->cumulative);
+) { PyObject *entry = _PyDict_NewPresized(7); PyObject *cum_obj = PyFloat_FromDouble(rv->cumulative);
     PyObject *w_obj = PyFloat_FromDouble(rv->wealth); PyObject *pm_obj = PyFloat_FromDouble(rv->posted);
-    PyObject *fc_obj = PyFloat_FromDouble(rv->free_cash); PyObject *sf_obj = rv->shortfall ? Py_True : Py_False;
-    if (!entry || !cum_obj || !w_obj || !pm_obj || !fc_obj) {
+    PyObject *fc_obj = PyFloat_FromDouble(rv->free_cash); PyObject *peak_obj = PyFloat_FromDouble(rv->peak_margin);
+    PyObject *sf_obj = rv->shortfall ? Py_True : Py_False;
+    if (!entry || !cum_obj || !w_obj || !pm_obj || !fc_obj || !peak_obj) {
         Py_XDECREF(entry); Py_XDECREF(cum_obj); Py_XDECREF(w_obj); Py_XDECREF(pm_obj); Py_XDECREF(fc_obj);
+        Py_XDECREF(peak_obj);
         return -1;
     }
     Py_INCREF(sf_obj); int rc = (PyDict_SetItem(entry, k_date, date_obj) < 0 ||
@@ -714,10 +803,12 @@ static int emit_ledger_row(
               PyDict_SetItem(entry, k_account_value_rub, w_obj) < 0 ||
               PyDict_SetItem(entry, k_cash_shortfall, sf_obj) < 0 ||
               PyDict_SetItem(entry, k_posted_margin_rub, pm_obj) < 0 ||
-              PyDict_SetItem(entry, k_free_cash_rub, fc_obj) < 0)
+              PyDict_SetItem(entry, k_free_cash_rub, fc_obj) < 0 ||
+              PyDict_SetItem(entry, k_peak_margin_rub, peak_obj) < 0)
                  ? -1
                  : 0;
     Py_DECREF(cum_obj); Py_DECREF(w_obj); Py_DECREF(sf_obj); Py_DECREF(pm_obj); Py_DECREF(fc_obj);
+    Py_DECREF(peak_obj);
     if (rc < 0) { Py_DECREF(entry); return -1; }
     PyList_SET_ITEM(ledger, i, entry); return 0;
 }
@@ -876,7 +967,7 @@ static PyObject *fast_size_proof_metrics(PyObject *Py_UNUSED(self), PyObject *ar
             ScalarStep st = {i, start_idx, end_idx, shortfall, prev_wealth, wealth, prev_free, free_cash, m_active, open_w, topup_h, prices[i], cumulative, prev_cum};
             scalar_window_step(&sw, &st);
         } else {
-            LedgerRowValues rv = {cumulative, wealth, posted, free_cash, shortfall};
+            LedgerRowValues rv = {cumulative, wealth, posted, free_cash, m_active, shortfall};
             if (emit_ledger_row(ledger, i, PyList_GET_ITEM(dates_lst, i), &rv) < 0) goto cleanup;
         }
     }

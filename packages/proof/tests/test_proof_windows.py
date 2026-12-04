@@ -109,17 +109,17 @@ def assert_entry_matches_signal_band(trade: dict[str, Any], signal: dict[str, An
         assert signal["spread"] - bound >= -1e-6
 
 
-def assert_zero_volume_row_is_ignored(proof: dict[str, Any]) -> None:
-    """A zero-volume row cannot poison later bands, even with an absurd spread."""
+def assert_zero_volume_row_remains_in_signal_history(proof: dict[str, Any]) -> None:
+    """Turnover metadata cannot change the strategy's priced signal history."""
     altered = deepcopy(proof)
     altered["series"][0]["volume_eligible"] = False
     altered["series"][0]["spread"] = 1e10
     attach_entry_levels(altered)
-    without = deepcopy(proof)
-    without["series"] = without["series"][1:]
-    attach_entry_levels(without)
-    assert [(r["buy_level"], r["sell_level"]) for r in altered["series"]][1:] == [
-        (r["buy_level"], r["sell_level"]) for r in without["series"]
+    control = deepcopy(proof)
+    control["series"][0]["spread"] = 1e10
+    attach_entry_levels(control)
+    assert [(r["buy_level"], r["sell_level"]) for r in altered["series"]] == [
+        (r["buy_level"], r["sell_level"]) for r in control["series"]
     ]
 
 
@@ -196,9 +196,9 @@ def test_pair_uses_population_deviation_and_calendar_uses_rub_sample_deviation(s
     assert row["sell_level"] == pytest.approx(sell, abs=5e-8)
 
 
-def test_bands_are_prefix_causal_and_zero_volume_poison_cannot_enter_the_window(service):
+def test_bands_are_prefix_causal_and_volume_metadata_does_not_change_history(service):
     p = run_proof(service, CAL)
-    assert_zero_volume_row_is_ignored(p)
+    assert_zero_volume_row_remains_in_signal_history(p)
     assert_bands_are_prefix_causal(p)
     assert_bands_follow_point_value(p)
 

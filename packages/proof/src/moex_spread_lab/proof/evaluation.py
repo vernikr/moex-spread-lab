@@ -36,7 +36,7 @@ def _initial_capital(proof: dict[str, Any]) -> float:
 def _entry_margins(
     rows: list[dict[str, Any]], idx: dict[str, int], trades: list[dict[str, Any]]
 ) -> list[float]:
-    opened = [0.0] * len(rows)
+    opened = [float(row.get("peak_margin_rub", 0.0)) for row in rows]
     for t in trades:
         pos = idx.get(t["entry"]["date"])
         if pos is not None:
@@ -201,6 +201,10 @@ def annualize_twr(
 ) -> dict[str, float] | str:
     """Annualize a `frexp`-scaled TWR factor ``mant * 2**exp_sum`` against LQDT."""
     days = (as_datetime(end) - as_datetime(start)).total_seconds() / 86400
+    # Python and the C99 scalar kernel can differ by one binary ULP after a long
+    # product of per-bar factors. Quantize the frexp mantissa below material
+    # precision so both public rankings are byte-identical across engines.
+    mant = round(mant, 15)
     if days <= 0 or not math.isfinite(mant) or mant <= 0:
         return "Нет положительного капитала или календарного интервала для годовой доходности."
     try:

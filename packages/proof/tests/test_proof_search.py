@@ -126,9 +126,8 @@ def test_global_seed_makes_a_run_reproducible_and_zero_draws_a_new_one(pair_serv
 
 
 def test_idle_book_on_a_ledger_starting_before_training_scores_exactly_zero(tmp_path):
-    # Leading zero-volume rows keep the account in LQDT while the first
-    # volume-eligible training day arrives later: an idle book must contribute
-    # zero excess, not a free positive bias (issue #303).
+    # Leading zero-volume rows remain priced training observations. An idle book
+    # must still contribute zero excess, not a free positive bias (issue #303).
     root = tmp_path
     build_pair_root(root)
     candles = root / "data/w1/candles/CRZ6_1d.json"
@@ -150,7 +149,7 @@ def test_idle_book_on_a_ledger_starting_before_training_scores_exactly_zero(tmp_
     idle = {"lookback": 10, "entry_z": 5.0, "exit_z": 1.0}
     report = case.report(idle)
     assert report["trades"] == []
-    assert case.split.training[0] > report["ledger"][0]["date"]
+    assert case.split.training[0] == report["ledger"][0]["date"]
     result = report["evaluation"]["result"]
     assert result["excess_rub"] == 0.0
     assert result["annualized_excess_pp"] == 0.0
@@ -221,7 +220,7 @@ def test_0_and_50_share_change_result_not_history_or_signals(request, fixture_na
     )
 
 
-def test_journal_only_rows_do_not_move_the_validation_boundary(pair_service):
+def test_zero_volume_rows_remain_in_the_validation_split(pair_service):
     service = pair_service
     save_settings(service.root, {"validation_percent": 50})
     path = service.root / "data/w1/candles/CRZ6_1d.json"
@@ -232,10 +231,10 @@ def test_journal_only_rows_do_not_move_the_validation_boundary(pair_service):
     result = research_run(service, PAIR, optimize=False)
     e = result["evaluation"]
     assert len(result["ledger"]) == 55
-    assert e["observations"] == {"training": 26, "validation": 26}
+    assert e["observations"] == {"training": 28, "validation": 27}
     assert e["periods"]["validation"] == [
         data["rows"][28]["begin"][:10],
-        data["rows"][-2]["begin"][:10],
+        data["rows"][-1]["begin"][:10],
     ]
 
 

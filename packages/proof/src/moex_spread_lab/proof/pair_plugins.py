@@ -122,7 +122,10 @@ class PairPluginRoute:
             )
             if prepared is None:
                 return native(
-                    self._template_request(req, fill), through=through, metrics_only=metrics_only
+                    self._template_request(req, fill),
+                    through=through,
+                    metrics_only=metrics_only,
+                    scalar_summary=scalar_summary,
                 )
             snapshot, funding_window, marks, series, provenance, benchmark = prepared
             unit, unit_marks = _prepare_daily_pair_unit(

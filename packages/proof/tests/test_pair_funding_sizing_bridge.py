@@ -87,7 +87,7 @@ def test_sizing_scales_funding_only_on_accepted_exposure(terminal):
     before = deepcopy(unit)
     prepared = attach_daily_unit_funding(unit["series"], unit["trades"], window, near_lot_size=10)
     assert unit == before
-    assert [r["funding_contracts"] for r in prepared["series"]] == [0, 1, 1, 1, int(terminal)]
+    assert [r["funding_contracts"] for r in prepared["series"]] == [1, 1, 1, 1, 1]
     unit["series"] = prepared["series"]
     result = size_proof(unit, dict.fromkeys(DAYS, 1.0), ResearchSettings(), contracts)
     assert len(result["trades"]) == 1
@@ -113,13 +113,14 @@ def test_rejected_intent_does_not_generate_funding():
     assert result["summary"]["ledger_reconciliation_rub"] == 0
 
 
-def test_missing_session_and_ineligible_rows_rejected():
+def test_missing_session_rejected_but_volume_flag_is_informational():
     unit, _, window = setup()
     with pytest.raises(W0Error):
         attach_daily_unit_funding(unit["series"][1:], unit["trades"], window, near_lot_size=10)
     unit["series"][2]["volume_eligible"] = False
-    with pytest.raises(W0Error):
-        attach_daily_unit_funding(unit["series"], unit["trades"], window, near_lot_size=10)
+    prepared = attach_daily_unit_funding(unit["series"], unit["trades"], window, near_lot_size=10)
+    assert prepared["series"][2]["volume_eligible"] is False
+    assert prepared["series"][2]["funding_contracts"] == 1
 
 
 def test_verified_no_clearing_is_not_a_rate_or_funded_contract():

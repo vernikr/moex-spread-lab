@@ -287,9 +287,8 @@ def _queue_signal(s: _Sim, action: str, reason: str, idx: int, d: str, avail: bo
 
 
 def _row_exec_ok(row: dict[str, Any]) -> bool:
-    if "near_volume" not in row and "far_volume" not in row:
-        return True
-    near, far = row.get("near_volume"), row.get("far_volume")
+    """Settlement execution needs quotes; turnover is enforced by accounting."""
+    near, far = row.get("near_settle"), row.get("far_settle")
     if (
         isinstance(near, bool)
         or isinstance(far, bool)
@@ -404,6 +403,167 @@ def _window_stats(s: _Sim, idx: int, d: str) -> tuple[float | None, float]:
     return tr_f, (statistics.median(s.basis[w0:idx]) if s.basis else 0.0)
 
 
+@dataclass(slots=True)
+class _OpenCarryIntent:
+    entry_idx: int
+    entry_decision: str
+    gross: float = 0.0
+
+
+def _close_repeated_carry_intents(
+    s: _Sim,
+    open_intents: list[_OpenCarryIntent],
+    idx: int,
+    day: str,
+) -> None:
+    for opened in open_intents:
+        exit_fee = s.exit_fees[idx]
+        costs = _round(s.entry_fees[opened.entry_idx] + exit_fee)
+        s.cum_cost += exit_fee
+        s.trades.append(
+            _kv(
+                _TRADE_KEYS,
+                (
+                    opened.entry_decision,
+                    s.rows[opened.entry_idx]["date"],
+                    day,
+                    day,
+                    "closed_proxy_round_trip",
+                    _round(opened.gross),
+                    costs,
+                    _round(opened.gross - costs),
+                ),
+            )
+        )
+
+
+def _append_repeated_carry_daily(
+    s: _Sim,
+    row: dict[str, Any],
+    idx: int,
+    open_count: int,
+    pnl: tuple[float, float],
+    bench: tuple[Callable[[str], dict[str, Any]] | None, dict[str, Any] | None],
+) -> None:
+    s.pos = open_count > 0
+    _push_daily(s, row, idx, str(row["date"]), pnl, bench)
+    s.daily[-1]["open_trades"] = open_count
+
+
+def _accrue_repeated_carry(
+    s: _Sim, open_intents: list[_OpenCarryIntent], idx: int, row: dict[str, Any]
+) -> tuple[float, float]:
+    unit_increment = s.cfg.qty * float(row["daily_gross_carry_pnl"])
+    unit_funding = s.cfg.qty * s.funding[idx]
+    increment = funding = 0.0
+    for opened in open_intents:
+        if idx > opened.entry_idx:
+            opened.gross += unit_increment
+            increment += unit_increment
+            funding += unit_funding
+    s.cum_gross += increment
+    return increment, funding
+
+
+def _try_close_repeated_carry(
+    s: _Sim,
+    open_intents: list[_OpenCarryIntent],
+    idx: int,
+    day: str,
+    reason: str,
+    pnl: tuple[float, float],
+) -> tuple[float, float]:
+    available = s.exec_ok[idx]
+    s.signals.append(
+        _kv("date action reason execution_available", (day, "exit", reason, available))
+    )
+    if not available:
+        return pnl
+    unit_funding = s.cfg.qty * s.funding[idx]
+    open_count = len(open_intents)
+    lost_funding = unit_funding * open_count
+    for opened in open_intents:
+        opened.gross -= unit_funding
+    increment, _ = pnl
+    s.cum_gross -= lost_funding
+    _close_repeated_carry_intents(s, open_intents, idx, day)
+    open_intents.clear()
+    return increment - lost_funding, 0.0
+
+
+def _try_open_repeated_carry(
+    s: _Sim, open_intents: list[_OpenCarryIntent], idx: int, day: str
+) -> None:
+    available = idx + 1 < len(s.rows) and s.exec_ok[idx]
+    s.signals.append(
+        _kv(
+            "date action reason execution_available",
+            (day, "entry", "positive_trailing_funding", available),
+        )
+    )
+    if available:
+        s.cum_cost += s.entry_fees[idx]
+        open_intents.append(_OpenCarryIntent(idx, day))
+
+
+def _apply_repeated_carry_signal(
+    s: _Sim,
+    open_intents: list[_OpenCarryIntent],
+    idx: int,
+    day: str,
+    stats: tuple[float | None, float],
+    pnl: tuple[float, float],
+) -> tuple[float, float]:
+    trailing_funding, trailing_basis = stats
+    reason = _exit_reason(s, idx, day, trailing_funding, trailing_basis)
+    if reason is not None:
+        return (
+            _try_close_repeated_carry(s, open_intents, idx, day, reason, pnl)
+            if open_intents
+            else pnl
+        )
+    if _can_enter(s, idx, day, trailing_funding, trailing_basis):
+        _try_open_repeated_carry(s, open_intents, idx, day)
+    return pnl
+
+
+def _append_open_carry_intents(s: _Sim, open_intents: list[_OpenCarryIntent]) -> None:
+    for opened in open_intents:
+        entry_fee = _round(s.entry_fees[opened.entry_idx])
+        s.trades.append(
+            _kv(
+                _TRADE_KEYS,
+                (
+                    opened.entry_decision,
+                    s.rows[opened.entry_idx]["date"],
+                    None,
+                    None,
+                    "open_at_data_end_no_executable_exit",
+                    _round(opened.gross),
+                    entry_fee,
+                    _round(opened.gross - entry_fee),
+                ),
+            )
+        )
+
+
+def _run_repeated_carry_intents(
+    s: _Sim,
+    mark_fn: Callable[[str], dict[str, Any]] | None,
+    start_b: dict[str, Any] | None,
+) -> None:
+    open_intents: list[_OpenCarryIntent] = []
+    for idx, row in enumerate(s.rows):
+        day = str(row["date"])
+        pnl = _accrue_repeated_carry(s, open_intents, idx, row)
+        if idx >= s.cfg.warmup:
+            pnl = _apply_repeated_carry_signal(
+                s, open_intents, idx, day, _window_stats(s, idx, day), pnl
+            )
+        _append_repeated_carry_daily(s, row, idx, len(open_intents), pnl, (mark_fn, start_b))
+    _append_open_carry_intents(s, open_intents)
+
+
 def _run_sim(
     s: _Sim, mark_fn: Callable[[str], dict[str, Any]] | None, start_b: dict[str, Any] | None
 ) -> None:
@@ -490,7 +650,10 @@ def build_carry_strategy(
         if cfg.metrics_only
         else _benchmark_lookup(benchmark_path, str(rows[0]["date"]))
     )
-    _run_sim(sim, mark_fn, start_b)
+    if cfg.variant == "funding_only" and cfg.delay == 0:
+        _run_repeated_carry_intents(sim, mark_fn, start_b)
+    else:
+        _run_sim(sim, mark_fn, start_b)
     if cfg.metrics_only:
         return {"trades": sim.trades, "signals": sim.signals, "daily": sim.daily}
     return build_carry_report(

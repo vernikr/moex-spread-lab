@@ -430,7 +430,9 @@ class CarryTests(unittest.TestCase):
         )
         strict = ResearchSettings()
         self.assertTrue(carry_plugin.check_compatibility(snap, strict).compatible)
-        self.assertEqual(carry_settlement_intents(carry_plugin, snap, {"lookback": 5}), [])
+        intents = carry_settlement_intents(carry_plugin, snap, {"lookback": 5})
+        self.assertEqual(len(intents), 1)
+        self.assertEqual(intents[0]["entry_date"], dates[5])
 
         class _StaticCarryPlugin(FundingCarryPlugin):
             def __init__(self, items: list[dict[str, object]]) -> None:

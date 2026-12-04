@@ -359,7 +359,7 @@ class StudyWindow:
         self.seed: dict[str, float] = {k: selection["parameters"][k] for k in self.strategy_axes}
         if not _ordered(self.seed):
             raise W0Error("Порог выхода должен быть ниже порога входа")
-        days = [r["date"] for r in self.full["series"] if r.get("volume_eligible", True)]
+        days = [r["date"] for r in self.full["series"]]
         self.split: EvaluationSplit = EvaluationSplit.from_dates(days, settings.validation_percent)
         self.train: EvaluationSplit = EvaluationSplit.from_dates(self.split.training, 0)
         dates, prices = benchmark

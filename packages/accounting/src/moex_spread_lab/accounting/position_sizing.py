@@ -173,6 +173,9 @@ class _Replay:
         self.accepted.append(candidate)
         self.states.append(state)
         self.open_trades.append(state)
+        self.event_peak_margin = max(
+            self.event_peak_margin, sum(opened.margin for opened in self.open_trades)
+        )
         self.events.append(f"ENTRY #{candidate['number']}")
         return state, entry_cost
 
@@ -222,7 +225,9 @@ class _Replay:
         total = 0.0
         quantity = 0
         for state in self.open_trades:
-            payment = round(unit * state.trade["quantity"], 2)
+            # Unit funding is the cash flow of one long-spread contract. Apply
+            # each accepted trade's own side and quantity at the clearing event.
+            payment = round(unit * state.sign * state.trade["quantity"], 2)
             state.gross += payment
             state.funding += payment
             total += payment
@@ -253,6 +258,7 @@ class _Replay:
         self.posted = 0.0
         for state in self.open_trades:
             self.posted += state.margin
+        self.event_peak_margin = max(self.event_peak_margin, self.posted)
 
     def _update_account(self, fill_wealth: float, daily: float, cost: float) -> bool:
         idx = self.index
@@ -288,6 +294,7 @@ class _Replay:
             "account_value_rub": self.wealth,
             "cash_shortfall": shortfall,
         }
+        ledger["peak_margin_rub"] = self.event_peak_margin
         if self.metrics_only:
             ledger.update(posted_margin_rub=self.posted, free_cash_rub=self.free)
         self.ledger.append(ledger)
@@ -330,6 +337,7 @@ class _Replay:
 
     def _run_bar(self, candidates: list[dict[str, Any]]) -> None:
         fill_wealth = self._fill_wealth()
+        self.event_peak_margin = sum(state.margin for state in self.open_trades)
         exit_daily, exit_cost = self._regular_exits()
         reservations = 0.0
         for state in self.open_trades:
@@ -354,9 +362,12 @@ class _Replay:
             by_day.setdefault(trade["entry"]["date"], []).append(trade)
         for index, row in enumerate(self.terms.rows):
             self.index, self.row = index, row
-            self.eligible = bool(self.row.get("volume_eligible", True))
-            self.entry_eligible = bool(self.row.get("entry_eligible", self.eligible))
-            self.exit_eligible = bool(self.row.get("exit_eligible", self.eligible))
+            # Turnover constrains only new size via the accounting volume cap.
+            # Priced rows still mark/fund open trades and exits need only their
+            # explicit quote-causality flag.
+            self.eligible = bool(self.row.get("mark_eligible", True))
+            self.entry_eligible = bool(self.row.get("entry_eligible", True))
+            self.exit_eligible = bool(self.row.get("exit_eligible", True))
             self.events: list[str] = []
             self._run_bar(by_day.get(self.row["date"], []))
         for state in self.states:
@@ -480,8 +491,7 @@ def _require_executable_exits(proof: dict[str, Any]) -> None:
         row = rows.get(exit_date)
         if row is None:
             raise W0Error(f"Плановая дата выхода {exit_date} отсутствует в окне расчёта.")
-        eligible = bool(row.get("volume_eligible", True))
-        if not bool(row.get("exit_eligible", eligible)):
+        if not bool(row.get("exit_eligible", True)):
             raise W0Error(
                 f"Плановая дата выхода {exit_date} не исполнима (exit_eligible=False); "
                 "перенесите выход на исполнимый день."

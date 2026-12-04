@@ -21,7 +21,7 @@ from moex_spread_lab.core.w0 import W0Error
 
 from ..base import PRICE_FILLS, validate_parameter_map
 from .engine import compute_pair_entry_bands, run_mean_reversion_baseline
-from .fast_scan import compute_rolling_z, row_vol_ok
+from .fast_scan import compute_rolling_z, row_quote_ok
 
 _SCHEMA = (
     ParameterSpec("lookback", "Окно · набл.", "int", 20, 5, 80, 1),
@@ -60,13 +60,9 @@ class PairMeanReversionPlugin:
     ) -> CompatibilityVerdict:
         if window.universe not in self.supported_universes:
             return CompatibilityVerdict(False, "Выбранная стратегия неприменима к этому типу пары.")
-        positive = [
-            row
-            for row in window.rows
-            if "near_volume" in row and "far_volume" in row and row_vol_ok(row)
-        ]
-        if len(positive) < 2:
-            return CompatibilityVerdict(False, "fewer than two positive-volume common observations")
+        priced = [row for row in window.rows if row_quote_ok(row, False)]
+        if len(priced) < 2:
+            return CompatibilityVerdict(False, "fewer than two common priced observations")
         return CompatibilityVerdict(True)
 
     def evaluate_intents(
@@ -91,10 +87,7 @@ class PairMeanReversionPlugin:
             else tariff_profile(float(window.slippage_ticks))
         )
         lookback = int(validated["lookback"])
-        vol_ok = [row_vol_ok(r) for r in full_rows]
-        pre_z = compute_rolling_z(
-            [float(r["spread_ticks"]) for r in full_rows], lookback, delay, vol_ok
-        )
+        pre_z = compute_rolling_z([float(r["spread_ticks"]) for r in full_rows], lookback, delay)
         series = {
             "near": window.near,
             "far": window.far,

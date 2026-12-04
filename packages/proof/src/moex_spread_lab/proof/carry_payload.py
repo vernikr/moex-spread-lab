@@ -161,10 +161,15 @@ def _series_rows(state: CarryWindowState, report: dict[str, Any]) -> list[dict[s
                 "spread_volume": None,
                 "spread_trades": None,
                 "days_to_near_expiry": None,
-                "funding_rub": round(row["daily_funding_included_rub"], funding_digits),
+                # Unit cash flow is expressed for one long spread; shared
+                # accounting applies each accepted trade's signed quantity.
+                "funding_rub": round(
+                    -float(study_row.get("daily_funding_received_short_near") or 0.0),
+                    funding_digits,
+                ),
                 "funding_swaprate_rub_per_unit": study_row.get("near_swaprate"),
                 "funding_lot_size": near_lot,
-                "funding_contracts": UNIT_QUANTITY if position else 0,
+                "funding_contracts": UNIT_QUANTITY,
                 "funding_source": "MOEX ISS SWAPRATE; EOD settlement history",
                 **(marks[row["date"]].series_fields(book_marks) if row["date"] in marks else {}),
                 "signal_z": None,

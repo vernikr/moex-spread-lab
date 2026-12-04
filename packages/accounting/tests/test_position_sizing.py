@@ -417,14 +417,14 @@ class FundedSizingTests(unittest.TestCase):
         self.assertEqual(t["exit"]["costs"]["slippage"], 2 * 4 * t["quantity"])
         self.assert_reconciles(p)
 
-    def test_journal_only_rows_preserve_exposure_without_price_or_margin_revaluation(
+    def test_zero_volume_rows_preserve_exposure_and_still_revalue_price_and_margin(
         self,
     ):
         unit, marks = native_proof(entries=((0, 2),))
         unit["series"][1].update(volume_eligible=False, spread=1000000, near=1000000, far=1000000)
         p = replay(unit, marks)
-        self.assertEqual(p["ledger"][0]["posted_margin_rub"], p["ledger"][1]["posted_margin_rub"])
-        self.assertEqual(p["ledger"][1]["mark_pnl_rub"], 0)
+        self.assertGreater(p["ledger"][1]["posted_margin_rub"], p["ledger"][0]["posted_margin_rub"])
+        self.assertNotEqual(p["ledger"][1]["mark_pnl_rub"], 0)
         self.assertEqual(p["ledger"][0]["quantity"], p["ledger"][1]["quantity"])
         self.assertEqual(p["summary"]["cash_shortfall_rows"], 0)
         self.assert_reconciles(p)
@@ -516,7 +516,7 @@ class SizingRoundingTests(unittest.TestCase):
                 self.assertEqual([r["quantity"] for r in result["ledger"]], [qty, qty, qty, 0])
                 self.assertEqual(result["trades"][0]["funding_rub"], 2 * qty)
 
-    def test_sizing_ledger_quantity_on_skipped_entry_and_ineligible_row(self):
+    def test_sizing_ledger_quantity_on_skipped_entry_and_zero_volume_mark_row(self):
         skipped_unit, skipped_marks, skipped_contracts = unit_proof(margin=31000)
         skipped = replay(skipped_unit, skipped_marks, skipped_contracts)
         _assert_quantity_invariants(skipped["ledger"])
@@ -533,7 +533,7 @@ class SizingRoundingTests(unittest.TestCase):
             [(r["position"], r["quantity"]) for r in result["ledger"]],
             [(1, qty), (1, qty), (0, 0), (0, 0)],
         )
-        self.assertEqual(result["ledger"][1]["mark_pnl_rub"], 0.0)
+        self.assertEqual(result["ledger"][1]["mark_pnl_rub"], 100.0 * qty)
 
 
 class SameBarRoundTripTests(unittest.TestCase):

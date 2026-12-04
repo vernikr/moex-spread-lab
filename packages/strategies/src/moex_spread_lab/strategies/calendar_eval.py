@@ -165,11 +165,7 @@ def calendar_evaluate_intents(
         d = b.reason or getattr(plugin, "incompatible_reason", "incompatible calendar window")
         raise W0Error(d)
     delay, quote = PRICE_FILLS[fill]
-    base_rows = (
-        list(window.rows)
-        if window.timeframe == "1h"
-        else [r for r in window.rows if (r.get("min_volume") or 0) > 0]
-    )
+    base_rows = list(window.rows)
     rows = _rows_for_fill(base_rows, quote)
     e = CalendarScan(window, rows, a, delay, quote, monthly)
     trades = list(plugin.scan_trades(e))

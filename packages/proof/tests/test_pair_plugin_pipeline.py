@@ -250,17 +250,16 @@ def test_incompatible_plugin_is_rejected_before_intent_evaluation():
         pipeline(window, evidence, Incompatible("long_spread", False), "next_open")
 
 
-def test_journal_only_bar_does_not_revalue_or_receive_funding():
+def test_zero_volume_bar_remains_in_priced_and_funding_journal():
     window, _, _ = fixture()
     rows = deepcopy(window.rows)
     rows[2].update(near_volume=0, near_close=90000)
     window = replace(window, rows=rows)
-    days = [d for d in DAYS if d != DAYS[2]]
-    evidence = FundingWindow(FundingTimeline("N", dict.fromkeys(days, 0.2), days), days)
+    evidence = FundingWindow(FundingTimeline("N", dict.fromkeys(DAYS, 0.2), DAYS), DAYS)
 
     class AcrossGap(PairPlugin):
         def evaluate_intents(self, window, params, fill):
-            assert [r["date"] for r in window.rows] == days
+            assert [r["date"] for r in window.rows] == DAYS
             a, b = window.rows[1], window.rows[3]
             item = {
                 "side": "long_spread",
@@ -271,15 +270,15 @@ def test_journal_only_bar_does_not_revalue_or_receive_funding():
                 "exit_near_fill": b["near_open"],
                 "exit_far_fill": b["far_open"],
                 "reason": "exit",
-                "signal": {"date": days[0], "kind": "x", "value": 1},
+                "signal": {"date": DAYS[0], "kind": "x", "value": 1},
             }
             return StrategyIntentRun(self.strategy_id, fill, dict(params), (item,))
 
     result = pipeline(window, evidence, AcrossGap("long_spread", False), "next_open")
     journal = result["ledger"][2]
     assert result["series"][2]["volume_eligible"] is False
-    assert journal["mark_pnl_rub"] == 0 and journal["funding_rub"] is None
-    assert journal["posted_margin_rub"] == result["ledger"][1]["posted_margin_rub"]
+    assert journal["mark_pnl_rub"] != 0 and journal["funding_rub"] < 0
+    assert journal["posted_margin_rub"] > result["ledger"][1]["posted_margin_rub"]
     assert result["summary"]["ledger_reconciliation_rub"] == 0
 
 

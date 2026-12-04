@@ -16,8 +16,8 @@ from .fast_scan import (
     BaselineParams,
     compute_rolling_z,
     parse_baseline_params,
-    row_exec_ok,
-    row_vol_ok,
+    repeated_intents_scan,
+    row_quote_ok,
     try_fast_intents_scan,
 )
 from .series_builder import (
@@ -58,9 +58,6 @@ def compute_pair_entry_bands(
     points: list[EntryBandPoint] = []
     for row in series:
         date_str = str(row.get("date", ""))
-        if not row.get("volume_eligible", True):
-            points.append(EntryBandPoint(date=date_str))
-            continue
         value = float(row["spread"])
         sample = history[-window:]
         buy_level = sell_level = buy_rel = sell_rel = None
@@ -377,15 +374,18 @@ def run_mean_reversion_baseline(series: dict[str, Any], **options: Any) -> dict[
     )
     if fast_res is not None:
         return fast_res
+    if params.metrics_only and params.sizing_intents and params.precomputed_z is not None:
+        return repeated_intents_scan(
+            rows, params, ctx.near_multiplier, ctx.far_multiplier, lot_size
+        )
     benchmark_start = float(rows[0]["benchmark_price"])
-    vol_ok = [row_vol_ok(item) for item in rows]
-    exec_ok = [row_exec_ok(item, params.fill == "open") for item in rows]
-    z_series = _precompute_row_z(rows, params, vol_ok)
+    quote_ok = [row_quote_ok(item, params.fill == "open") for item in rows]
+    z_series = _precompute_row_z(rows, params, [True] * len(rows))
     state = _SimState(cost_totals=dict.fromkeys(ctx.cost_components, 0.0))
     row_count = len(rows)
     for index, row in enumerate(rows):
         signal_z = z_series[index]
-        action = _step_row_decision(ctx, state, row, index, row_count, signal_z, exec_ok[index])
+        action = _step_row_decision(ctx, state, row, index, row_count, signal_z, quote_ok[index])
         funding_today = _apply_row_funding(ctx, state, str(row["date"]), lot_size)
         unrealized = (
             0.0

@@ -2,7 +2,7 @@
 
 Every adapter in front of a trusted market window (pair price fills, calendar price fills,
 funding settlement events) must recompute money from the window, isolate plugin mutation,
-reject fictional or overlapping fills, and refuse a mismatched run identity. The three
+reject fictional or duplicate fills, allow causal overlap, and refuse a mismatched run identity. The three
 families share that contract, so the shared behaviours are tested once against a family
 table and each family keeps only its own rules.
 """
@@ -334,11 +334,11 @@ def test_invalid_events_fail_closed(family):
 
 
 @FAMILY_CASES
-def test_duplicate_and_overlapping_trades_are_rejected(family):
+def test_duplicate_entries_are_rejected_but_causal_overlaps_are_accepted(family):
     with pytest.raises(W0Error):
         family.run([family.trade, family.trade])
-    with pytest.raises(W0Error):
-        family.run([family.trade, family.overlap])
+    accepted = family.run([family.trade, family.overlap])
+    assert len(accepted) == 2
 
 
 @FAMILY_CASES
@@ -360,12 +360,15 @@ def test_pair_leg_prices_and_point_values_are_recomputed():
     assert not trade["open_at_end"]
 
 
-def test_pair_missing_prices_volumes_and_cost_basis_fail_closed():
-    for key, value in (("near_volume", 0), ("far_volume", None), ("near_open", None)):
+def test_pair_volume_is_not_strategy_validation_but_prices_and_cost_basis_fail_closed():
+    for key, value in (("near_volume", 0), ("far_volume", None)):
         rows = deepcopy(PAIR_ROWS)
         rows[1][key] = value
-        with pytest.raises(W0Error):
-            pair_run([PAIR_TRADE], rows)
+        assert len(pair_run([PAIR_TRADE], rows)) == 1
+    rows = deepcopy(PAIR_ROWS)
+    rows[1]["near_open"] = None
+    with pytest.raises(W0Error):
+        pair_run([PAIR_TRADE], rows)
     for tick in (0, -1, None):
         contracts = {**PAIR_CONTRACTS, "A": {**PAIR_CONTRACTS["A"], "tick_value": tick}}
         with pytest.raises(W0Error):
@@ -500,12 +503,14 @@ def test_carry_terminal_mark_is_not_an_executable_exit():
     ]
 
 
-def test_carry_missing_volume_and_bad_row_fail():
-    for key, value in (("near_volume", 0), ("far_settle", None)):
-        rows = deepcopy(CARRY_ROWS)
-        rows[1][key] = value
-        with pytest.raises(W0Error):
-            carry_run([CARRY_TRADE], rows)
+def test_carry_volume_is_not_strategy_validation_but_bad_price_fails():
+    rows = deepcopy(CARRY_ROWS)
+    rows[1]["near_volume"] = 0
+    assert len(carry_run([CARRY_TRADE], rows)) == 1
+    rows = deepcopy(CARRY_ROWS)
+    rows[1]["far_settle"] = None
+    with pytest.raises(W0Error):
+        carry_run([CARRY_TRADE], rows)
 
 
 def test_pair_plugin_preserves_full_row_indexing_across_zero_volume_gaps():
@@ -590,8 +595,13 @@ def test_pair_plugin_preserves_full_row_indexing_across_zero_volume_gaps():
     )
     plugin = PairMeanReversionPlugin()
     params = {"lookback": 5, "entry_z": 1.5, "exit_z": 0.5}
-    assert plugin.evaluate_intents(snap_gap, params, "next_open").intents == ()
-    assert pair_price_intent_trades(plugin, snap_gap, params, "next_open") == []
+    intents = plugin.evaluate_intents(snap_gap, params, "next_open").intents
+    assert len(intents) == 1 and intents[0]["entry_date"] == "2026-02-07"
+    gap_trades = pair_price_intent_trades(plugin, snap_gap, params, "next_open")
+    assert len(gap_trades) == 1
+    assert gap_trades[0]["entry"]["date"] == "2026-02-07"
+    assert gap_trades[0]["exit"]["date"] == "2026-02-09"
+    assert gap_trades[0]["open_at_end"] is True
 
     rows_terminal_gap = [
         *base,

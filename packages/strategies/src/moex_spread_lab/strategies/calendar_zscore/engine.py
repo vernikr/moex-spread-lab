@@ -133,51 +133,67 @@ def _can_enter_zscore(
     return None
 
 
+@dataclass(slots=True)
+class _OpenZscoreIntent:
+    entry: dict[str, Any]
+    entry_dt: date | datetime
+    signal_index: int
+    position: int
+
+
 @dataclass
 class _ZscorePyState:
     rows: list[dict[str, Any]]
     z: list[float]
     cfg: _ZscoreParams
     parsed_dts: list[date | datetime | None]
-    position: int = 0
-    entry: dict[str, Any] | None = None
-    entry_dt: date | datetime | None = None
-    signal_index: int = 0
+    open_intents: list[_OpenZscoreIntent] = field(default_factory=list)
     trades: list[dict[str, Any]] = field(default_factory=list)
 
 
-def _try_exit_zscore_py(st: _ZscorePyState, index: int, row: dict[str, Any]) -> None:
-    if not st.position or st.entry is None or st.entry_dt is None:
-        return
-    if not row.get("exit_eligible", True):
-        return
-    b = st.z[index - st.cfg.delay] if index >= st.cfg.delay else math.nan
-    held = _held_days(st.entry, row, st.entry_dt, _get_cached_obs_dt(st.rows, st.parsed_dts, index))
-    a = _exit_reason_py(row, b, held, st.cfg)
-    if a:
-        st.trades.append(
-            make_calendar_trade(
-                st.entry,
-                row,
-                st.position,
-                st.cfg.fill,
-                a,
-                ("z", st.rows[st.signal_index], st.z[st.signal_index]),
-            )
+def _close_zscore_intent(
+    st: _ZscorePyState, opened: _OpenZscoreIntent, row: dict[str, Any], reason: str
+) -> None:
+    st.trades.append(
+        make_calendar_trade(
+            opened.entry,
+            row,
+            opened.position,
+            st.cfg.fill,
+            reason,
+            ("z", st.rows[opened.signal_index], st.z[opened.signal_index]),
         )
-        st.position, st.entry, st.entry_dt = 0, None, None
+    )
+
+
+def _try_exit_zscore_py(st: _ZscorePyState, index: int, row: dict[str, Any]) -> None:
+    if not st.open_intents or not row.get("exit_eligible", True):
+        return
+    exit_signal = st.z[index - st.cfg.delay] if index >= st.cfg.delay else math.nan
+    row_dt = _get_cached_obs_dt(st.rows, st.parsed_dts, index)
+    remaining: list[_OpenZscoreIntent] = []
+    for opened in st.open_intents:
+        held = _held_days(opened.entry, row, opened.entry_dt, row_dt)
+        reason = _exit_reason_py(row, exit_signal, held, st.cfg)
+        if reason is None:
+            remaining.append(opened)
+        else:
+            _close_zscore_intent(st, opened, row, reason)
+    st.open_intents = remaining
 
 
 def _try_enter_zscore_py(st: _ZscorePyState, index: int, row: dict[str, Any]) -> None:
-    if st.position:
+    signal_index = _can_enter_zscore(st.rows, st.z, index, st.cfg)
+    if signal_index is None:
         return
-    a = _can_enter_zscore(st.rows, st.z, index, st.cfg)
-    if a is None:
-        return
-    st.position = -1 if st.z[a] > 0 else 1
-    st.entry = row
-    st.signal_index = a
-    st.entry_dt = _get_cached_obs_dt(st.rows, st.parsed_dts, index)
+    st.open_intents.append(
+        _OpenZscoreIntent(
+            entry=row,
+            entry_dt=_get_cached_obs_dt(st.rows, st.parsed_dts, index),
+            signal_index=signal_index,
+            position=-1 if st.z[signal_index] > 0 else 1,
+        )
+    )
 
 
 def _zscore_scan_py(
@@ -187,11 +203,9 @@ def _zscore_scan_py(
     for index, row in enumerate(rows):
         _try_exit_zscore_py(st, index, row)
         _try_enter_zscore_py(st, index, row)
-    if st.position and st.entry is not None and cfg.close_at_end:
-        a = "z", rows[st.signal_index], z[st.signal_index]
-        st.trades.append(
-            make_calendar_trade(st.entry, rows[-1], st.position, cfg.fill, "end_of_window", a)
-        )
+    if cfg.close_at_end:
+        for opened in st.open_intents:
+            _close_zscore_intent(st, opened, rows[-1], "end_of_window")
     return st.trades
 
 
@@ -316,9 +330,6 @@ def compute_calendar_zscore_entry_bands(
     points: list[EntryBandPoint] = []
     for row in series:
         f = str(row.get("date", ""))
-        if not row.get("volume_eligible", True):
-            points.append(EntryBandPoint(date=f))
-            continue
         if not row.get("signal_eligible", True):
             history.clear()
             points.append(EntryBandPoint(date=f))

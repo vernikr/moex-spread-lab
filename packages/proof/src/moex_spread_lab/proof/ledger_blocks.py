@@ -6,7 +6,9 @@ from collections.abc import Sequence
 from math import fsum
 from typing import Any, cast
 
+from moex_spread_lab.accounting.sizing_fast import unique_entry_intents
 from moex_spread_lab.core.universe import PAIR_UNIVERSE
+from moex_spread_lab.core.w0 import W0Error
 
 from .market_window import PairMarketWindow, sessions_for, window_meta
 from .payload_tools import PROOF_SCHEMA, events, positive_pair_volume, rel_pct
@@ -17,8 +19,16 @@ def funding_ledger(
     trades: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     """Daily journal for settlement-priced (funding/carry) strategies."""
-    by_entry = {trade["entry"]["date"]: trade for trade in trades}
-    by_exit = {trade["exit"]["date"]: trade for trade in trades}
+    by_entry = unique_entry_intents(trades)
+    by_exit: dict[str, dict[str, Any]] = {}
+    for trade in trades:
+        day = trade["exit"]["date"]
+        if day in by_exit:
+            raise W0Error(
+                f"Два выхода на одну дату ({day}): "
+                "перекрывающиеся позиции не поддерживаются одним счётом окна."
+            )
+        by_exit[day] = trade
     labels = events(trades)
     cumulative = 0.0
     held_quantity = 0

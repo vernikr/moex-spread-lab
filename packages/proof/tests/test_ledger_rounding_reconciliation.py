@@ -47,3 +47,23 @@ def test_proof_summary_reconciles_with_the_sized_journal(tmp_path):
     assert summary["ledger_reconciliation_rub"] == round(
         summary["net_rub"] - result["ledger"][-1]["cumulative_net_rub"], 2
     )
+
+
+def test_funding_ledger_rejects_overlapping_trade_dates():
+    import pytest
+
+    from moex_spread_lab.core.w0 import W0Error
+    from moex_spread_lab.proof.ledger_blocks import funding_ledger
+
+    def trade(entry, exit_):
+        return {
+            "number": 1,
+            "entry": {"date": entry, "costs": {}},
+            "exit": {"date": exit_, "costs": {}},
+            "open_at_end": False,
+        }
+
+    with pytest.raises(W0Error, match="Два входа сигнала на одну дату"):
+        funding_ledger([], [trade("2026-01-05", "2026-01-07"), trade("2026-01-05", "2026-01-09")])
+    with pytest.raises(W0Error, match="Два выхода на одну дату"):
+        funding_ledger([], [trade("2026-01-05", "2026-01-09"), trade("2026-01-06", "2026-01-09")])

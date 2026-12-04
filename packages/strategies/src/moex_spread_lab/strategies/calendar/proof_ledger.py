@@ -5,6 +5,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from moex_spread_lab.accounting.sizing_fast import unique_entry_intents
+
 from ..base import elapsed_calendar_days
 from ..calendar_ruonia.engine import QUARTER_DAYS
 
@@ -120,7 +122,7 @@ def simulate_marked_ledger(
 ) -> tuple[list[dict[str, Any]], dict[int, float], float]:
     sim = _LedgerSim(
         quantity=quantity,
-        by_entry={a["entry"]["date"]: a for a in trades},
+        by_entry=unique_entry_intents(trades),
         by_num={int(a["number"]): a for a in trades},
         marked={int(a["number"]): 0.0 for a in trades},
     )

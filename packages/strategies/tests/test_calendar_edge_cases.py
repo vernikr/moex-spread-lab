@@ -100,3 +100,16 @@ class CalendarEdgeCasesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_marked_ledger_rejects_duplicate_entry_dates() -> None:
+    import pytest
+
+    from moex_spread_lab.strategies.calendar.proof_ledger import simulate_marked_ledger
+
+    trades = [
+        {"number": n, "entry": {"date": "2026-06-01"}, "exit": {"date": "2026-06-03"}}
+        for n in (1, 2)
+    ]
+    with pytest.raises(W0Error, match="Два входа сигнала на одну дату"):
+        simulate_marked_ledger([], trades, 1, compact=True)

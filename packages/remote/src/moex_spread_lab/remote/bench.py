@@ -164,8 +164,14 @@ def candidate_server(
                 process.stdout.close()
 
 
+def _elapsed_ms(start: float) -> float:
+    """Milliseconds since a `perf_counter()` mark, at the 0.1 ms bench resolution."""
+    return round((time.perf_counter() - start) * 1000, 1)
+
+
 def _health() -> dict[str, Any]:
-    with urllib.request.urlopen("http://127.0.0.1:8765/api/dev/health", timeout=5) as response:
+    url = f"http://127.0.0.1:{WORKSTATION_PORT}/api/dev/health"
+    with urllib.request.urlopen(url, timeout=5) as response:
         health: dict[str, Any] = json.load(response)
     return health
 
@@ -220,14 +226,14 @@ def _benchmark(root: Path, options: dict[str, Any]) -> dict[str, Any]:
     }
     if revision:
         setup_start = time.perf_counter()
-        with (
-            candidate_worktree(root, revision, options.get("patch", "")) as candidate,
-            candidate_server(candidate) as port,
-        ):
-            result["candidate_setup_ms"] = round((time.perf_counter() - setup_start) * 1000, 1)
-            result["candidate_data_mode"] = candidate.data_mode
-            result["candidate_isolated_venv"] = candidate.isolated_venv
-            comparison = [_post(port, job, candidate.path) for job in jobs]
+        with candidate_worktree(root, revision, options.get("patch", "")) as candidate:
+            result["candidate_setup_ms"] = _elapsed_ms(setup_start)
+            server_start = time.perf_counter()
+            with candidate_server(candidate) as port:
+                result["candidate_server_start_ms"] = [_elapsed_ms(server_start)]
+                result["candidate_data_mode"] = candidate.data_mode
+                result["candidate_isolated_venv"] = candidate.isolated_venv
+                comparison = [_post(port, job, candidate.path) for job in jobs]
         result["candidate"] = comparison
         exact = [a["result"] for a in baseline] == [b["result"] for b in comparison]
         result["exact_match"] = exact
@@ -253,14 +259,17 @@ def _benchmark_fastcore(
     # Both servers use the same isolated copied checkout, never the live daemon.
     # Explicit worker counts avoid inheriting ambient user settings.
     setup_start = time.perf_counter()
+    server_start_ms: list[float] = []
     with candidate_worktree(root, revision, patch) as candidate:
-        setup_ms = round((time.perf_counter() - setup_start) * 1000, 1)
+        setup_ms = _elapsed_ms(setup_start)
         runs = []
         for env in (
             {"MOEX_PROOF_DISABLE_C": "0", "MOEX_PROOF_WORKERS": "6"},
             {"MOEX_PROOF_DISABLE_C": "1", "MOEX_PROOF_WORKERS": "1"},
         ):
+            server_start = time.perf_counter()
             with candidate_server(candidate, env) as port:
+                server_start_ms.append(_elapsed_ms(server_start))
                 runs.append([_post(port, job, candidate.path) for job in jobs])
         baseline, comparison = runs
     exact = [a["result"] for a in baseline] == [b["result"] for b in comparison]
@@ -271,6 +280,7 @@ def _benchmark_fastcore(
         "warmup": warmup,
         "loadavg_1m": health.get("loadavg_1m"),
         "candidate_setup_ms": setup_ms,
+        "candidate_server_start_ms": server_start_ms,
         "candidate_data_mode": candidate.data_mode,
         "candidate_isolated_venv": candidate.isolated_venv,
         "baseline": baseline,

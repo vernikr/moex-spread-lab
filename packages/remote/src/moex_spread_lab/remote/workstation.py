@@ -22,6 +22,10 @@ LABEL = "local.moex-spread-lab.screener"
 FASTCORE_SOURCE = "packages/core/src/moex_spread_lab/core/_fastcore.c"
 READINESS_TIMEOUT_S = 60.0
 READINESS_INTERVAL_S = 0.25
+# This file runs standalone on the workstation and cannot import the registry;
+# a test locks this value to `core.constants.WORKSTATION_PORT`.
+WORKSTATION_PORT = 8765  # magic-ok: mirror of the core registry value (locked by test)
+_LOCAL = f"http://127.0.0.1:{WORKSTATION_PORT}"
 _NON_RUNTIME_PREFIXES = (
     "docs/",
     "tests/",
@@ -103,9 +107,7 @@ def await_readiness(
     last_error = "no attempt made"
     while time.monotonic() < deadline:
         try:
-            with urllib.request.urlopen(
-                "http://127.0.0.1:8765/api/dev/health", timeout=2
-            ) as response:
+            with urllib.request.urlopen(f"{_LOCAL}/api/dev/health", timeout=2) as response:
                 payload: object = json.load(response)
         except (OSError, urllib.error.URLError, ValueError) as exc:
             last_error = str(exc)
@@ -160,7 +162,7 @@ def service(root: Path) -> dict[str, Any]:
         ["launchctl", "print", target], cwd=root, capture_output=True, text=True, check=False
     )
     try:
-        with urllib.request.urlopen("http://127.0.0.1:8765/", timeout=5) as response:
+        with urllib.request.urlopen(f"{_LOCAL}/", timeout=5) as response:
             http_status = response.status
     except (OSError, urllib.error.URLError):
         http_status = None
@@ -169,11 +171,7 @@ def service(root: Path) -> dict[str, Any]:
 
 def status(root: Path) -> dict[str, Any]:
     tracked = command(root, "git", "status", "--porcelain", "--untracked-files=no")
-    try:
-        with urllib.request.urlopen("http://127.0.0.1:8765/api/dev/health", timeout=5) as response:
-            dev_health = json.load(response)
-    except (OSError, urllib.error.URLError, ValueError):
-        dev_health = None
+    dev_health = _dev_health()
     return {
         "head": command(root, "git", "rev-parse", "HEAD"),
         "branch": command(root, "git", "branch", "--show-current"),
@@ -203,8 +201,7 @@ def sync(root: Path) -> dict[str, Any]:
         "changed_files": 0,
     }
     if old == new:
-        # Repeated-SHA no-op: daemon already serves this head.
-        return _sync_result(old, old, "up-to-date", "skipped-up-to-date", "not-required", **state)
+        return _sync_same_head(root, old, state)
     changed = command(root, "git", "diff", "--name-only", f"{old}..{new}").splitlines()
     command(root, "git", "merge", "--ff-only", "origin/main")
     dependencies_synced = (
@@ -238,9 +235,41 @@ def sync(root: Path) -> dict[str, Any]:
     return _sync_result(old, head, "fast-forwarded", synced, "confirmed", **state)
 
 
+def _dev_health() -> dict[str, Any] | None:
+    try:
+        with urllib.request.urlopen(f"{_LOCAL}/api/dev/health", timeout=5) as response:
+            payload: object = json.load(response)
+    except (OSError, urllib.error.URLError, ValueError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _sync_same_head(root: Path, head: str, state: dict[str, Any]) -> dict[str, Any]:
+    """Repeated-SHA sync: prove the daemon serves `head`, else finish the last sync.
+
+    A previous sync can fast-forward HEAD and then fail in `uv sync`, the fastcore
+    build or the restart; trusting `old == new` alone would then report a stale or
+    dead daemon as up to date. A healthy daemon on `head` stays a no-op.
+    """
+    health = _dev_health()
+    if health is not None and health.get("git_head") == head:
+        state.update(health=health)
+        return _sync_result(head, head, "up-to-date", "skipped-up-to-date", "confirmed", **state)
+    command(root, "uv", "sync", "--frozen")
+    _verify_fastcore(root)
+    command(root, "launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{LABEL}")
+    state.update(
+        dependencies_synced=True,
+        fastcore_verified=True,
+        restarted=True,
+        health=await_readiness(root, head),
+    )
+    return _sync_result(head, head, "up-to-date", "uv-sync", "confirmed", **state)
+
+
 def probe(payload: dict[str, Any]) -> dict[str, Any]:
     request = urllib.request.Request(
-        "http://127.0.0.1:8765/api/dev/probe",
+        f"{_LOCAL}/api/dev/probe",
         data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json"},
     )

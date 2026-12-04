@@ -232,8 +232,15 @@ def test_sync_restarts_and_resyncs_only_when_the_change_requires_it(
         assert any(call[:3] == ("launchctl", "kickstart", "-k") for call in calls) is restart
 
 
+def test_workstation_port_mirrors_the_core_registry():
+    from moex_spread_lab.core.constants import WORKSTATION_PORT
+
+    assert workstation_remote.WORKSTATION_PORT == WORKSTATION_PORT
+
+
 def test_sync_is_a_no_op_when_head_is_already_at_origin(monkeypatch, tmp_path):
     monkeypatch.setattr(workstation_remote, "service", lambda root: {"launchd_loaded": True})
+    monkeypatch.setattr(workstation_remote, "_dev_health", lambda: {"git_head": "a" * 40})
     monkeypatch.setattr(
         workstation_remote,
         "await_readiness",
@@ -255,11 +262,49 @@ def test_sync_is_a_no_op_when_head_is_already_at_origin(monkeypatch, tmp_path):
         assert result["outcomes"] == {
             "published": "up-to-date",
             "synced": "skipped-up-to-date",
-            "health-confirmed": "not-required",
+            "health-confirmed": "confirmed",
         }
         assert result["changed_files"] == 0 and result["restarted"] is False
+        assert result["health"] == {"git_head": "a" * 40}
     assert sum("fetch" in call for call in calls) == 2  # both runs verify, neither restarts
     assert not any("merge" in call or call[:1] in {("uv",), ("launchctl",)} for call in calls)
+
+
+@pytest.mark.parametrize("health", [None, {"git_head": "0" * 40}], ids=["down", "stale-head"])
+def test_repeated_sha_sync_finishes_an_interrupted_previous_sync(monkeypatch, tmp_path, health):
+    """#486: HEAD already at origin but the daemon is down or serves another head."""
+    head = "a" * 40
+    calls = []
+
+    def command(root, *args):
+        calls.append(args)
+        if "status" in args:
+            return ""
+        if "branch" in args:
+            return "main"
+        return head if "rev-parse" in args else ""
+
+    readiness = []
+    monkeypatch.setattr(workstation_remote, "command", command)
+    monkeypatch.setattr(workstation_remote, "service", lambda root: {"launchd_loaded": True})
+    monkeypatch.setattr(workstation_remote, "_dev_health", lambda: health)
+    monkeypatch.setattr(
+        workstation_remote,
+        "await_readiness",
+        lambda root, expected, **_kw: readiness.append(expected) or {"git_head": expected},
+    )
+    result = workstation_remote.sync(tmp_path)
+    assert readiness == [head]
+    assert ("uv", "sync", "--frozen") in calls
+    assert any(call[:3] == ("launchctl", "kickstart", "-k") for call in calls)
+    assert any("-c" in call for call in calls), "the fastcore build must be re-verified"
+    assert not any("merge" in call for call in calls)
+    assert result["outcomes"] == {
+        "published": "up-to-date",
+        "synced": "uv-sync",
+        "health-confirmed": "confirmed",
+    }
+    assert result["restarted"] and result["fastcore_verified"] and result["dependencies_synced"]
 
 
 @pytest.mark.parametrize(

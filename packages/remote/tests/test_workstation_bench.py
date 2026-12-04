@@ -129,6 +129,13 @@ def _post(result, median_ms):
     }
 
 
+def _assert_timing_shape(result, servers):
+    """#486: both modes split worktree setup from per-server startup the same way."""
+    assert isinstance(result["candidate_setup_ms"], float)
+    starts = result["candidate_server_start_ms"]
+    assert len(starts) == servers and all(isinstance(ms, float) for ms in starts)
+
+
 def test_benchmark_reports_exact_match_and_refuses_drift(tmp_path, monkeypatch):
     @contextmanager
     def server(*_args, **_kwargs):
@@ -137,7 +144,9 @@ def test_benchmark_reports_exact_match_and_refuses_drift(tmp_path, monkeypatch):
     _bench_fakes(monkeypatch, tmp_path, server)
     spec = {"suite": "calendar_proof", "revision": "abc"}
     monkeypatch.setattr(bench, "_post", _post(lambda port: {"run_id": "same"}, lambda port: 1))
-    assert bench.benchmark(tmp_path, spec)["exact_match"] is True
+    result = bench.benchmark(tmp_path, spec)
+    assert result["exact_match"] is True
+    _assert_timing_shape(result, servers=1)
     monkeypatch.setattr(bench, "_post", _post(lambda port: {"run_id": str(port)}, lambda port: 1))
     with pytest.raises(RuntimeError, match="differ"):
         bench.benchmark(tmp_path, spec)
@@ -158,6 +167,7 @@ def test_fastcore_comparison_uses_isolated_servers_and_fails_on_drift(tmp_path, 
     )
     result = bench.benchmark(tmp_path, spec)
     assert result["exact_match"] and result["speedup_x"] == [1.5]
+    _assert_timing_shape(result, servers=2)
     assert [m["MOEX_PROOF_DISABLE_C"] for m in modes] == ["0", "1"]
     monkeypatch.setattr(bench, "_post", _post(lambda port: {"sha256": str(port)}, lambda port: 1))
     with pytest.raises(RuntimeError, match="differ"):

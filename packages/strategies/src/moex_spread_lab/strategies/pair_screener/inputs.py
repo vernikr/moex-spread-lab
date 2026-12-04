@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
@@ -20,7 +20,6 @@ from ..mart_sources import active_mart
 from ..pair_data import (
     HISTORY_WINDOWS,
     PAIRS,
-    daily_volumes,
     daily_volumes_from_columns,
     history_cache_dir,
     history_source,
@@ -44,7 +43,6 @@ __all__ = [
     "_leg_summary_through",
     "_make_proof_funding",
     "_pair",
-    "_pair_history_span",
     "_session_volumes",
     "candle_summary_from_columns",
     "fetch_history",
@@ -131,6 +129,8 @@ class ScreenerInputs:
         cached = _CANDLE_SUMMARY_CACHE.get(key)
         if cached is not None:
             return cached
+        # "open" is unused here but kept: the mart memoizes columns per name tuple, and
+        # H1 decoding (calendar/h1_candles.py) reads this exact tuple for the same series.
         columns = mart.candle_columns(target, ("begin", "open", "close", "volume"))
         result = candle_summary_from_columns(
             columns["begin"], columns["close"], columns["volume"], through=through
@@ -154,20 +154,7 @@ def _candle_summary(series: BarSeries) -> CandleSummary:
     cached = _CANDLE_SUMMARY_CACHE.get(series.cache_key)
     if cached is not None:
         return cached
-    timestamps: set[str] = set()
-    closes: dict[str, Any] = {}
-    for row in series.rows:
-        begin = row.get("begin")
-        close = row.get("close")
-        if begin and close is not None:
-            stamp = str(begin)
-            timestamps.add(stamp)
-            closes[stamp.replace(" ", "T")] = close
-    result = CandleSummary(
-        timestamps=frozenset(timestamps),
-        volumes=daily_volumes(series.rows),
-        closes=closes,
-    )
+    result = _rows_summary(series, None)
     _CANDLE_SUMMARY_CACHE.put(series.cache_key, result)
     return result
 
@@ -179,37 +166,32 @@ def _bar_within_through(begin: Any, through: str) -> bool:
     return stamp[:19].replace(" ", "T") <= through[:19].replace(" ", "T")
 
 
-def _leg_summary_through(series: BarSeries, through: str | None) -> CandleSummary:
-    if through is None:
-        return _candle_summary(series)
-    rows = [
-        row
-        for row in series.rows
-        if row.get("begin") and _bar_within_through(row["begin"], through)
-    ]
-    timestamps = {str(row["begin"]) for row in rows if row.get("close") is not None}
-    closes = {
-        str(row["begin"]).replace(" ", "T"): row.get("close")
-        for row in rows
-        if row.get("begin") and row.get("close") is not None
-    }
-    return CandleSummary(
-        timestamps=frozenset(timestamps), volumes=daily_volumes(rows), closes=closes
+def _rows_summary(series: BarSeries, through: str | None) -> CandleSummary:
+    rows = series.rows
+    return candle_summary_from_columns(
+        [row.get("begin") for row in rows],
+        [row.get("close") for row in rows],
+        [row.get("volume") for row in rows],
+        through=through,
     )
 
 
+def _leg_summary_through(series: BarSeries, through: str | None) -> CandleSummary:
+    return _candle_summary(series) if through is None else _rows_summary(series, through)
+
+
 def candle_summary_from_columns(
-    begins: list[str | None],
-    closes: list[Any],
-    volumes: list[int | None],
+    begins: Sequence[Any],
+    closes: Sequence[Any],
+    volumes: Sequence[Any],
     *,
     through: str | None = None,
 ) -> CandleSummary:
-    """Typed mart-column twin of the row-based leg summaries."""
+    """The one summary loop, shared by mart columns and legacy row series."""
     stamps: set[str] = set()
     closes_by_stamp: dict[str, Any] = {}
-    kept_begins: list[str | None] = []
-    kept_volumes: list[int | None] = []
+    kept_begins: list[Any] = []
+    kept_volumes: list[Any] = []
     for begin, close, volume in zip(begins, closes, volumes, strict=True):
         if through is not None and not (begin and _bar_within_through(begin, through)):
             continue
@@ -246,19 +228,6 @@ def _session_volumes(
         return None
     near_sum, far_sum = summaries
     return {pair["near"]: dict(near_sum["volumes"]), pair["far"]: dict(far_sum["volumes"])}
-
-
-def _pair_history_span(
-    inputs: ScreenerInputs, pair: dict[str, str], timeframe: str = DEFAULT_TIMEFRAME
-) -> tuple[str | None, str | None, int, set[str]]:
-    summaries = _leg_summaries(inputs, pair, timeframe)
-    if summaries is None:
-        return None, None, 0, set()
-    near_sum, far_sum = summaries
-    common: frozenset[str] = near_sum["timestamps"] & far_sum["timestamps"]
-    if not common:
-        return None, None, 0, set()
-    return min(common)[:10], max(common)[:10], len(common), {ts[:10] for ts in common}
 
 
 def _history_source(

@@ -143,7 +143,13 @@ def _resolve_day_inputs(
     return result
 
 
-def _h1_row_values(st: _H1BuildState, stamp: str) -> tuple[Any, ...] | None:
+def _h1_row_values(st: _H1BuildState, stamp: str, *, full: bool = True) -> tuple[Any, ...] | None:
+    """Row values, or None for an ineligible stamp; `full=False` only proves eligibility.
+
+    The eligibility path (day inputs, positive notionals, cumulative liquidity state and
+    margin-input validation) is identical in both modes; metadata-only callers skip the
+    implied-RUONIA deviation and the 39-column row tuple.
+    """
     s_day = stamp[:10]
     nr, fr = st.near_rows[stamp], st.far_rows[stamp]
     b, c = float(nr["close"]), float(fr["close"])
@@ -168,6 +174,9 @@ def _h1_row_values(st: _H1BuildState, stamp: str) -> tuple[Any, ...] | None:
     if d <= 0 or g <= 0:
         return None
     j, k, m, t, u, n, v = _step_h1_cum_liquidity(st, s_day, stamp, nr, fr, e, f)
+    if not full:
+        pair_margin(d, g)  # keep the fail-closed margin-input validation, discard the value
+        return ()
     p, q = j * a, k * a
     r = n >= st.gate and m > 0
     return (
@@ -227,7 +236,7 @@ def _collect_h1_rows(
     accepted: list[str] = []
     for stamp in stamps:
         if metadata_only:
-            if _h1_row_values(st, stamp) is None:
+            if _h1_row_values(st, stamp, full=False) is None:
                 continue
         else:
             row = _build_single_h1_row(st, stamp)

@@ -33,33 +33,14 @@ def _offline_only(*_args: Any, **_kwargs: Any) -> Any:
 
 def daily_volumes(rows: Iterable[Mapping[str, Any]]) -> VolumeMap:
     """Sum candle volume per session day; a non-numeric or negative row voids its day."""
-    volumes: VolumeMap = {}
-    invalid_days: set[str] = set()
-    for row in rows:
-        begin = row.get("begin")
-        if not isinstance(begin, str) or len(begin) < 10:
-            continue
-        day = begin[:10]
-        value = row.get("volume")
-        if value is None or isinstance(value, bool):
-            invalid_days.add(day)
-            continue
-        try:
-            number = float(value)
-        except (TypeError, ValueError, OverflowError):
-            invalid_days.add(day)
-            continue
-        if not math.isfinite(number) or number < 0:
-            invalid_days.add(day)
-            continue
-        volumes[day] = float(volumes.get(day) or 0.0) + number
-    for day in invalid_days:
-        volumes[day] = None
-    return volumes
+    materialized = list(rows)
+    return daily_volumes_from_columns(
+        [row.get("begin") for row in materialized], [row.get("volume") for row in materialized]
+    )
 
 
 def daily_volumes_from_columns(begins: Iterable[Any], volumes: Iterable[Any]) -> VolumeMap:
-    """Typed mart-column twin of :func:`daily_volumes` for verified candle columns."""
+    """Sum volume per session day from columns; a non-numeric or negative value voids its day."""
     totals: VolumeMap = {}
     invalid_days: set[str] = set()
     for begin, value in zip(begins, volumes, strict=True):

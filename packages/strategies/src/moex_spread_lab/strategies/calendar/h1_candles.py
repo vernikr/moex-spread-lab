@@ -66,12 +66,8 @@ def _parse_candle_values(
 ) -> dict[str, dict[str, Any]]:
     rows: dict[str, dict[str, Any]] = {}
     for begin, open_, close, volume in values:
-        if not isinstance(begin, str) or len(begin) < 16:
-            continue
-        c = begin[:19].replace(" ", "T")
-        try:
-            datetime.fromisoformat(c)
-        except ValueError:
+        c = candle_timestamp(begin)
+        if c is None:
             continue
         d = finite_num(close)
         if d is None:

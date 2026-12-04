@@ -29,6 +29,7 @@ from moex_spread_lab.data import universe as _universe
 from .history_refresh import required_history
 from .inputs_manifest import load_contracts, pair_window
 from .io import atomic_write_json, writer_lock
+from .mart_sources import FileDigests
 from .refresh_progress import phase
 from .refresh_publication import publish_inputs
 from .refresh_staging import RefreshStaging
@@ -179,9 +180,11 @@ def _fetch_segment(
     return {"id": seg["id"], "obtained": True, "reason_code": "ok", "resumed": resumed}
 
 
-def _prepare_staging(root: Path, plan: dict[str, Any]) -> tuple[Path, dict[str, Any]]:
+def _prepare_staging(
+    root: Path, plan: dict[str, Any], digests: FileDigests
+) -> tuple[Path, dict[str, Any]]:
     baseline = {
-        p.relative_to(root).as_posix(): sha256_bytes(p.read_bytes())
+        p.relative_to(root).as_posix(): digests.sha256(p)
         for p in (root / "data/w1").rglob("*.json")
     }
     scope = sha256_bytes(
@@ -276,8 +279,9 @@ def _collect(
     plan: dict[str, Any],
     progress: ProgressCallback | None,
     cancelled: Callable[[], None] | None,
+    digests: FileDigests,
 ) -> tuple[dict[str, bytes], list[dict[str, Any]]]:
-    staging, cache = _prepare_staging(root, plan)
+    staging, cache = _prepare_staging(root, plan, digests)
     inputs = RefreshStaging(staging, cache)
     reports: list[dict[str, Any]] = []
     total = len(plan["required"])
@@ -369,7 +373,10 @@ def _run(
         as_of=options.as_of,
         trading_days=options.trading_days,
     )
-    staged, reports = _collect(root, fetcher, options, plan, progress, cancelled)
+    # One digest memo per refresh: the staging scope, reuse check and mart build hash
+    # each unchanged file once instead of walking the tree three or four times (#466).
+    digests = FileDigests()
+    staged, reports = _collect(root, fetcher, options, plan, progress, cancelled, digests)
     total = len(plan["required"])
     prepare_contracts = getattr(fetcher, "prepare_contracts", None)
     failed = [s for s in reports if not s["obtained"]]
@@ -417,7 +424,7 @@ def _run(
     }
     try:
         applied, unchanged, message, digest = publish_inputs(
-            root, staged, manifest_options, cancelled, progress
+            root, staged, manifest_options, cancelled, progress, digests
         )
     except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
         raise

@@ -259,3 +259,87 @@ def test_new_refresh_plan_cannot_take_unchanged_fast_path(tmp_path, monkeypatch)
     monkeypatch.setattr(publication, "_refresh_candidate", stop)
     with pytest.raises(DataLakeError, match="changed plan revalidated"):
         publish_inputs(tmp_path, files, {**_refresh_options(), "as_of": "2026-01-03"})
+
+
+def test_candidate_inputs_are_hard_links_and_replaced_files_never_leak(tmp_path, monkeypatch):
+    """#466: unchanged inputs link into the candidate; new bytes replace, never write through."""
+    from moex_spread_lab.data.lake import refresh_publication as publication
+
+    monkeypatch.setitem(universe.HISTORY_WINDOWS, "NEAR/FAR", ("2026-01-01", "2026-01-02"))
+    _fixture(tmp_path)
+    publish_mart(tmp_path)
+    near, far = (tmp_path / f"data/w1/candles/{s}_1d.json" for s in ("NEAR", "FAR"))
+    original = near.read_bytes()
+    candidate = tmp_path / "candidate"
+    publication._copy_inputs(tmp_path, candidate)
+    assert (candidate / "data/w1/candles/FAR_1d.json").stat().st_ino == far.stat().st_ino
+    assert not (candidate / "data/w1/mart").exists()
+
+    updated = json.loads(original)
+    updated["rows"][0]["close"] = 12
+    rel = "data/w1/candles/NEAR_1d.json"
+
+    def refuse(*_args):
+        raise OSError("activation refused")
+
+    monkeypatch.setattr(publication, "_activate", refuse)
+    with pytest.raises(OSError, match="activation refused"):
+        publish_inputs(
+            tmp_path,
+            _verified_files(tmp_path, {rel: json.dumps(updated).encode()}),
+            _refresh_options(),
+        )
+    assert near.read_bytes() == original  # the live link was never written through
+
+
+def test_copy_inputs_falls_back_to_copies_across_filesystems(tmp_path, monkeypatch):
+    from moex_spread_lab.data.lake import refresh_publication as publication
+
+    _fixture(tmp_path)
+
+    def cross_device(*_args):
+        raise OSError(18, "Invalid cross-device link")
+
+    monkeypatch.setattr(publication.os, "link", cross_device)
+    publication._copy_inputs(tmp_path, tmp_path / "candidate")
+    source = tmp_path / "data/w1/candles/FAR_1d.json"
+    copied = tmp_path / "candidate/data/w1/candles/FAR_1d.json"
+    assert copied.read_bytes() == source.read_bytes()
+    assert copied.stat().st_ino != source.stat().st_ino
+
+
+def test_file_digests_hash_each_source_once_and_rehash_any_change(tmp_path, monkeypatch):
+    """#466: one memo per run; a rewrite is re-hashed even with its mtime restored."""
+    import os
+    import time
+
+    from moex_spread_lab.data.lake import mart_sources
+
+    _fixture(tmp_path)
+    hashed: list[str] = []
+    real = mart_sources.sha256_file
+    monkeypatch.setattr(mart_sources, "sha256_file", lambda p: hashed.append(str(p)) or real(p))
+    monkeypatch.setattr(mart_sources, "DIGEST_RACY_WINDOW_NS", -(10**12))  # fixture is fresh
+    publish_mart(tmp_path)  # start + end fingerprints of the candidate share one memo
+    assert hashed and len(hashed) == len(set(hashed))
+
+    # Real window: a file written moments ago is never memoized (racy-clean rule).
+    monkeypatch.setattr(mart_sources, "DIGEST_RACY_WINDOW_NS", 10**12)
+    digests = mart_sources.FileDigests()
+    path = tmp_path / "data/w1/candles/NEAR_1d.json"
+    before = digests.sha256(path)
+    assert digests.sha256(path) == before and not digests._known
+    stat = path.stat()
+    path.write_bytes(path.read_bytes().replace(b'"close": 10', b'"close": 11'))
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    assert path.stat().st_size == stat.st_size
+    assert digests.sha256(path) != before
+
+    # Old enough to memoize: an in-place rewrite still changes ctime, hence the key.
+    monkeypatch.setattr(mart_sources, "DIGEST_RACY_WINDOW_NS", -(10**12))
+    digests = mart_sources.FileDigests()
+    first = digests.sha256(path)
+    time.sleep(0.05)
+    path.write_bytes(path.read_bytes().replace(b'"close": 11', b'"close": 12'))
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    assert digests.sha256(path) != first

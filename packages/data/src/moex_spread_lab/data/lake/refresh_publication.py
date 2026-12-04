@@ -24,10 +24,10 @@ from .bar_types import DataLakeError
 from .contract_refresh import validate_required_terms
 from .history_refresh import HISTORY_GENERATION, validate_required_history
 from .inputs_manifest import build_inputs_manifest, read_inputs_manifest
-from .io import atomic_write_json, dataset_lock
+from .io import atomic_write_bytes, atomic_write_json, dataset_lock
 from .mart_builder import build_mart
 from .mart_manifest import MART_MANIFEST, verify_mart
-from .mart_sources import source_fingerprint
+from .mart_sources import FileDigests, source_fingerprint
 from .refresh_progress import Progress, phase
 
 GENERATION_MANIFEST = "data/w1/inputs-manifest.json"
@@ -47,11 +47,26 @@ def exchange_directories(left: Path, right: Path) -> None:
         raise OSError(error, os.strerror(error))
 
 
+def _link_or_copy(source: str, target: str) -> None:
+    """Hard-link an unchanged input into the candidate; copy across filesystems.
+
+    Safe because nothing in this package rewrites a `data/w1` or history-cache file
+    in place: every writer replaces the path atomically (new inode), so a later
+    write never reaches the other link (#466).
+    """
+    try:
+        os.link(source, target)
+    except OSError:
+        shutil.copy2(source, target)
+
+
 def _copy_inputs(root: Path, candidate: Path) -> None:
     source = root / "data/w1"
     target = candidate / "data/w1"
     if source.exists():
-        shutil.copytree(source, target, ignore=shutil.ignore_patterns("mart"))
+        shutil.copytree(
+            source, target, ignore=shutil.ignore_patterns("mart"), copy_function=_link_or_copy
+        )
     else:
         target.mkdir(parents=True)
     # Promote retained funding evidence into the atomic generation once. Never mutate
@@ -60,7 +75,7 @@ def _copy_inputs(root: Path, candidate: Path) -> None:
         source_cache = root / "data" / folder
         generation_cache = candidate / HISTORY_GENERATION / folder
         if source_cache.is_dir() and not generation_cache.exists():
-            shutil.copytree(source_cache, generation_cache)
+            shutil.copytree(source_cache, generation_cache, copy_function=_link_or_copy)
 
 
 def _build_generation(
@@ -68,9 +83,8 @@ def _build_generation(
 ) -> dict[str, Any]:
     _copy_inputs(root, candidate)
     for rel, raw in files.items():
-        target = candidate / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(raw)
+        # Replace, never write in place: the old path may be a hard link to the live set.
+        atomic_write_bytes(candidate / rel, raw)
     options = dict(manifest_options)
     require_contracts = options.pop("require_contracts", False)
     options.pop("contract_segments", None)
@@ -132,7 +146,11 @@ def _activate(candidate: Path, root: Path) -> None:
 
 
 def _candidate_mart(
-    root: Path, candidate: Path, progress: Progress | None = None, plan: str | None = None
+    root: Path,
+    candidate: Path,
+    progress: Progress | None = None,
+    plan: str | None = None,
+    digests: FileDigests | None = None,
 ) -> dict[str, Any]:
     return build_mart(
         candidate,
@@ -140,6 +158,7 @@ def _candidate_mart(
         shared_root=root,
         progress=progress,
         publication_plan_sha256=plan,
+        digests=digests,
     )
 
 
@@ -198,13 +217,14 @@ def _can_reuse(
     current: dict[str, Any] | None,
     mart: dict[str, Any] | None,
     plan: str,
+    digests: FileDigests | None = None,
 ) -> bool:
     return (
         not changed
         and current is not None
         and mart is not None
         and mart.get("publication_plan_sha256") == plan
-        and mart.get("source_fingerprint") == source_fingerprint(root, root)
+        and mart.get("source_fingerprint") == source_fingerprint(root, root, digests)
     )
 
 
@@ -237,8 +257,10 @@ def publish_inputs(
     manifest_options: dict[str, Any],
     check_cancelled: Callable[[], None] | None = None,
     progress: Progress | None = None,
+    digests: FileDigests | None = None,
 ) -> tuple[bool, bool, str, str | None]:
     plan_digest = _plan_digest(manifest_options)
+    digests = digests or FileDigests()
     with dataset_lock(root, exclusive=True):
         _cancel(check_cancelled)
         with phase(
@@ -254,7 +276,7 @@ def publish_inputs(
             REFRESH_PCT_COMPARE,
             "Сравнение исходных файлов и плана обновления…",
         ):
-            reusable = _can_reuse(root, changed, current, active_mart, plan_digest)
+            reusable = _can_reuse(root, changed, current, active_mart, plan_digest, digests)
         if reusable:
             _cancel(check_cancelled)
             return False, True, "Проверено. Новых данных нет", digest
@@ -283,7 +305,7 @@ def publish_inputs(
                 REFRESH_PCT_MART_CANDLES,
                 "Сборка и проверка расчётного хранилища…",
             ):
-                mart = _candidate_mart(root, candidate, progress, plan_digest)
+                mart = _candidate_mart(root, candidate, progress, plan_digest, digests)
             _cancel(check_cancelled)
             if _same_generation(changed, current, active_mart, mart):
                 return False, True, "Проверено. Новых данных нет", digest

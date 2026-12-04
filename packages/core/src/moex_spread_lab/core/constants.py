@@ -130,6 +130,7 @@ PARQUET_ZSTD_LEVEL = 3  # why: measured on a 100,000-row bar fixture with PyArro
 # Data — lake retention & stores
 # ---------------------------------------------------------------------------
 RAW_TTL_DAYS = 30  # why: how long raw ISS pulls are kept before refresh; covers a full month of re-derivation without re-hitting the network.
+DIGEST_RACY_WINDOW_NS = 2_000_000_000  # why: file timestamps tick coarsely (ms to 1 s by filesystem); a file changed this recently may change again without a visible stat difference, so its hash is not memoized.
 SHA_CACHE_CAP = 4096  # why: in-memory cache of content hashes for change detection; bounds memory across a refresh run.
 MARKET_STORE_CACHE_CAP = 128  # why: per-store LRU cap for hot series; keeps the working set small while covering active contracts.
 

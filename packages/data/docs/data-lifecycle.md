@@ -56,6 +56,12 @@ mart, and publishes atomically. There is no other writer (#462):
   downloaded into `data/w1/candles/1h`;
 - the mart holds one copy of each `{secid}_{timeframe}` series, chosen with the
   readers' precedence: `candles-screen`, then `candles`, then `candles/1h`.
+- the candidate generation hard-links unchanged inputs from the serving
+  `data/w1` and the legacy history caches (it copies only where links are
+  unsupported, e.g. across filesystems). Every write into a candidate or
+  `data/w1` must therefore **replace** the path (`atomic_write_bytes`/`_json`,
+  temp file + `os.replace`, or create-only), never open an existing file for
+  writing: an in-place write would change the serving generation too (#466).
 
 ISS page-cache rules used by the refresh:
 

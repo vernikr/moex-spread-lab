@@ -36,7 +36,7 @@ from .mart_candles import candle_table
 from .mart_history import history_tables
 from .mart_manifest import MART_MANIFEST, MART_SCHEMA, verify_mart
 from .mart_ruonia import RUONIA_TABLE, ruonia_table
-from .mart_sources import source_fingerprint
+from .mart_sources import FileDigests, source_fingerprint
 from .refresh_progress import Progress, phase
 
 HISTORY_DIRS = ("spread-history-cache", "carry-history-cache", "carry-screen-history-cache")
@@ -190,6 +190,7 @@ def build_mart(
     shared_root: Path | None = None,
     progress: Progress | None = None,
     publication_plan_sha256: str | None = None,
+    digests: FileDigests | None = None,
 ) -> dict[str, Any]:
     """Build a new candidate only; the caller controls atomic activation.
 
@@ -197,7 +198,8 @@ def build_mart(
     `verify_mart` checks are exactly the bytes that get published.
     """
     shared = root if shared_root is None else shared_root
-    fingerprint = source_fingerprint(root, shared)
+    digests = digests or FileDigests()
+    fingerprint = source_fingerprint(root, shared, digests)
     manifest = _load_manifest(root)
     contracts, contract_hashes = _contracts(root, manifest)
     validate_required_history(root)
@@ -253,7 +255,7 @@ def build_mart(
     }
     if publication_plan_sha256 is not None:
         body["publication_plan_sha256"] = publication_plan_sha256
-    if fingerprint != source_fingerprint(root, shared):
+    if fingerprint != source_fingerprint(root, shared, digests):
         raise DataLakeError("mart sources changed during build")
     result = {**body, "mart_sha256": sha256_bytes(canonical_bytes(body))}
     atomic_write_json(destination / MART_MANIFEST, result)

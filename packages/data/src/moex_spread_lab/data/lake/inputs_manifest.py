@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Any, cast
 from moex_spread_lab.core.w0 import (
     canonical_bytes,
     sha256_bytes,
-    sha256_file,
     validate_contract_terms,
 )
 from moex_spread_lab.data import universe as _universe
@@ -101,11 +100,7 @@ def resolve_candle_source(root: Path, secid: str, timeframe: str) -> Path | None
     return None
 
 
-def _read_candle_dates(path: Path) -> set[str]:
-    try:
-        payload: object = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return set()
+def _candle_dates(payload: object) -> set[str]:
     if not isinstance(payload, dict):
         return set()
     rows = cast(dict[str, Any], payload).get("rows")
@@ -119,6 +114,64 @@ def _read_candle_dates(path: Path) -> set[str]:
         if row.get("begin") and row.get("close") is not None:
             dates.add(str(row["begin"]))
     return dates
+
+
+_UTF8_BOM = b"\xef\xbb\xbf"
+
+
+class _LegFiles:
+    """Per-build memo: each shared candle file is read, hashed, parsed and proven once.
+
+    A perpetual leg such as `CNYRUBF_1d.json` backs dozens of pairs; re-reading it
+    per pair dominated manifest time (#466). Results equal the uncached helpers'
+    (UTF-8 text parse for dates, SHA-256 of the bytes, `prove_candle_file`).
+    """
+
+    def __init__(self) -> None:
+        self._coverage: dict[Path, tuple[frozenset[str], str]] = {}
+        self._documents: dict[Path, tuple[object, object]] = {}
+        self._proofs: dict[tuple[Path, str, str], CandleProof | None] = {}
+
+    def _document(self, path: Path) -> tuple[object, object]:
+        """`(text_payload, bytes_payload)`; an `Exception` marks a parse failure."""
+        if path not in self._documents:
+            raw = path.read_bytes()
+            try:
+                text: object = json.loads(raw.decode("utf-8"))
+            except ValueError as exc:
+                text = exc
+            # `json.loads(bytes)` also accepts a BOM or UTF-16/32; parse those separately.
+            binary: object = text
+            if isinstance(text, ValueError) or raw.startswith(_UTF8_BOM):
+                try:
+                    binary = json.loads(raw)
+                except ValueError as exc:
+                    binary = exc
+            self._documents[path] = text, binary
+            self._coverage[path] = (
+                frozenset(() if isinstance(text, ValueError) else _candle_dates(text)),
+                sha256_bytes(raw),
+            )
+        return self._documents[path]
+
+    def coverage(self, path: Path) -> tuple[frozenset[str], str]:
+        if path not in self._coverage:
+            self._document(path)
+        return self._coverage[path]
+
+    def proof(self, path: Path, secid: str, timeframe: str) -> CandleProof | None:
+        key = (path, secid, timeframe)
+        if key not in self._proofs:
+            try:
+                payload = self._document(path)[1]
+                if isinstance(payload, ValueError):
+                    raise payload
+                self._proofs[key] = prove_candle_file(payload, secid=secid, timeframe=timeframe)
+            except (OSError, ValueError):
+                self._proofs[key] = None
+            # Coverage and proof are memoized; drop the parsed rows to bound memory.
+            self._documents.pop(path, None)
+        return self._proofs[key]
 
 
 def _missing_pair_entry(
@@ -143,21 +196,11 @@ def _missing_pair_entry(
     }
 
 
-def _leg_coverage(path: Path) -> tuple[set[str], str]:
-    return _read_candle_dates(path), sha256_file(path)
-
-
 def _proof_status(
-    legs: tuple[tuple[str, Path], ...], timeframe: str, start: str, end: str
+    legs: tuple[tuple[str, Path], ...], timeframe: str, start: str, end: str, files: _LegFiles
 ) -> tuple[bool, str]:
     """Retrieval and daily-session status under the shared candle verification rule."""
-    proofs: list[CandleProof | None] = []
-    for secid, path in legs:
-        try:
-            payload: object = json.loads(path.read_bytes())
-            proofs.append(prove_candle_file(payload, secid=secid, timeframe=timeframe))
-        except (OSError, ValueError):
-            proofs.append(None)
+    proofs = [files.proof(path, secid, timeframe) for secid, path in legs]
     retrieved = all(proof is not None and proof.covers(start, end) for proof in proofs)
     if timeframe != "1d":
         return retrieved, "not_assessed"
@@ -171,6 +214,7 @@ def _pair_tf_entry(
     timeframe: str,
     instruments: dict[str, dict[str, Any]],
     *,
+    files: _LegFiles,
     as_of: str | None = None,
     trading_days: set[str] | None = None,
 ) -> dict[str, Any]:
@@ -185,8 +229,8 @@ def _pair_tf_entry(
         code = "h1_outside_known_paths" if timeframe == "1h" else "no_local_file"
         return _missing_pair_entry(pair, timeframe, expiry, status, code)
     try:
-        near_dates, near_sha = _leg_coverage(near_path)
-        far_dates, far_sha = _leg_coverage(far_path)
+        near_dates, near_sha = files.coverage(near_path)
+        far_dates, far_sha = files.coverage(far_path)
     except (OSError, DataLakeError):
         return _missing_pair_entry(pair, timeframe, expiry, "absent", "invalid_data")
     common = {stamp for stamp in near_dates & far_dates if win_from <= stamp[:10] <= win_till}
@@ -195,7 +239,7 @@ def _pair_tf_entry(
     digest = sha256_bytes(canonical_bytes({"near": near_sha, "far": far_sha}))
     usable = len(common) >= 2
     retrieved, sessions = _proof_status(
-        ((near, near_path), (far, far_path)), timeframe, win_from, win_till
+        ((near, near_path), (far, far_path)), timeframe, win_from, win_till, files
     )
     status, code = (
         ("partial", "few_observations")
@@ -262,6 +306,7 @@ def build_inputs_manifest(
     """Build a deterministic, offline coverage manifest from local files and contract book."""
     resolved = root.resolve()
     instruments = load_contracts(resolved)
+    files = _LegFiles()
     pairs_map: dict[str, dict[str, dict[str, Any]]] = {}
     for pair in sorted(registry, key=lambda item: item["pair_id"]):
         pid = pair["pair_id"]
@@ -273,6 +318,7 @@ def build_inputs_manifest(
                 instruments,
                 as_of=as_of,
                 trading_days=trading_days,
+                files=files,
             )
             for tf in timeframes
         }

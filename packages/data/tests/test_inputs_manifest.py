@@ -96,3 +96,44 @@ def test_class_a_and_b_not_applicable_not_counted_as_missing(tmp_path: Path) -> 
     assert health["pairs_total"] == 0
     assert health["missing_by_code"] == {}
     assert health["manifest_sha256"] == manifest["manifest_sha256"]
+
+
+def test_shared_legs_are_read_once_and_the_manifest_bytes_are_unchanged(tmp_path, monkeypatch):
+    """#466: a perpetual leg shared by many pairs is read/hashed/proven once per build."""
+    from moex_spread_lab.data.lake import inputs_manifest
+
+    pairs = tuple(p for p in _universe.PAIRS if p["near"] == "CNYRUBF")[:5]
+    rows = [("2026-06-01 00:00:00", 100.0), ("2026-06-02 00:00:00", 101.0)]
+    candles = tmp_path / "data/w1/candles"
+    _write_candles(candles / "CNYRUBF_1d.json", "CNYRUBF", 24, rows)
+    for pair in pairs[:3]:
+        _write_candles(candles / f"{pair['far']}_1d.json", pair["far"], 24, rows)
+    (candles / f"{pairs[3]['far']}_1d.json").write_text("{not json", encoding="utf-8")
+    bom = b"\xef\xbb\xbf" + json.dumps({"rows": [{"begin": rows[0][0], "close": 1}]}).encode()
+    (candles / f"{pairs[4]['far']}_1d.json").write_bytes(bom)
+
+    reads: dict[str, int] = {}
+    original = Path.read_bytes
+
+    def counting(path: Path) -> bytes:
+        reads[path.name] = reads.get(path.name, 0) + 1
+        return original(path)
+
+    monkeypatch.setattr(Path, "read_bytes", counting)
+    cached = canonical_bytes(build_inputs_manifest(tmp_path, registry=pairs, as_of="2026-07-01"))
+    assert reads["CNYRUBF_1d.json"] == 1
+    assert all(count == 1 for count in reads.values())
+
+    class Uncached(inputs_manifest._LegFiles):
+        def coverage(self, path):
+            self.__init__()
+            return super().coverage(path)
+
+        def proof(self, path, secid, timeframe):
+            self.__init__()
+            return super().proof(path, secid, timeframe)
+
+    monkeypatch.setattr(inputs_manifest, "_LegFiles", Uncached)
+    uncached = canonical_bytes(build_inputs_manifest(tmp_path, registry=pairs, as_of="2026-07-01"))
+    assert cached == uncached
+    assert reads["CNYRUBF_1d.json"] > 1

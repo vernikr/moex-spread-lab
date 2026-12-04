@@ -154,7 +154,7 @@ def check_calendar_observations(
     priced: list[dict[str, Any]] = []
     for row in window.rows:
         value = row.get("spread")
-        if type(value) in (int, float) and math.isfinite(float(value)):
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
             priced.append(row)
     if len(priced) < 2:
         return CompatibilityVerdict(False, "fewer than two priced calendar observations"), []

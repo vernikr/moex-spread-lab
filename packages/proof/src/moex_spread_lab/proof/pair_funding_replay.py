@@ -221,7 +221,7 @@ def replay_daily_pair_funding(
 ) -> _DailyFundingReplay:
     """Resolve existing funding evidence for daily bars, then replay its payments.
 
-    The window must be constructed from the same positive-volume analysis bars.
+    The window must be constructed from the same complete priced daily bars.
     The existing resolver enforces availability and the train/prefix cutoff; this
     function never invents intraday clearing times or fills unresolved gaps.
     """
@@ -298,12 +298,15 @@ def _daily_unit_funding(
         raise W0Error("Неполное покрытие ставок фондирования.")
     rates, no_clearing = _resolved_marks(evidence)
     no_clearing_set = set(no_clearing)
-    rows = [
-        {
-            **_funding_row(day, 1, rates, no_clearing_set, near_lot_size, 1),
-            "rate_kind": evidence.marks[day].kind,
-            "rate": evidence.marks[day].value,
-        }
+    rows: list[_DailyFundingRow] = [
+        cast(
+            _DailyFundingRow,
+            {
+                **_funding_row(day, 1, rates, no_clearing_set, near_lot_size, 1),
+                "rate_kind": evidence.marks[day].kind,
+                "rate": evidence.marks[day].value,
+            },
+        )
         for day in dates
     ]
     return {"daily": rows, "provenance": deepcopy(evidence.provenance)}

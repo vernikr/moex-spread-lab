@@ -727,39 +727,57 @@ static int step_regular_exits(SizingBarStep *st, int funding_only) {
     }
     return 0;
 }
+static int candidate_quantity(
+    const TradeSpec *cand, double available, double initial, Py_ssize_t volume_cap,
+    Py_ssize_t *out_quantity
+) {
+    double budget = (available > SHORTFALL_TOLERANCE) ? fmin(available, initial) : 0.0;
+    if (calc_max_quantity(budget, cand->entry_margin, cand->ec, out_quantity) < 0) return -1;
+    if (*out_quantity > volume_cap) *out_quantity = volume_cap;
+    return 0;
+}
+static int open_candidate(
+    SizingBarStep *st, TradeSpec *cand, Py_ssize_t candidate_index, Py_ssize_t quantity,
+    double *available
+) {
+    double qd = (double)quantity; double entry_fee = 0.0;
+    cand->quantity = quantity; cand->gross_rub = 0.0; cand->pos_mark = cand->entry_spread_fill;
+    if (exact_round2(cand->entry_margin * qd, &cand->margin_rub) < 0 ||
+        scale_cost_triplet(cand->ec, qd, cand->entry_scaled, &entry_fee) < 0 ||
+        append_ssize_item(st->accepted_out, candidate_index) < 0) { return -1;
+    }
+    cand->posted_margin = cand->margin_rub; cand->exit_reserve = entry_fee;
+    st->cost += entry_fee; st->open[st->open_n++] = cand;
+    double active_margin = open_margin(st);
+    if (active_margin > st->peak_margin) st->peak_margin = active_margin;
+    *available -= cand->posted_margin + entry_fee + cand->exit_reserve;
+    return 0;
+}
+static int close_same_day_candidate(
+    SizingBarStep *st, TradeSpec *cand, int funding_only, double *available
+) {
+    double chg = 0.0; double exit_fee = 0.0; double qd = (double)cand->quantity;
+    if (move_trade(cand, cand->exit_spread_fill, st->point_i, &chg) < 0 ||
+        apply_trade_exit_costs(cand, qd, funding_only, &exit_fee) < 0) { return -1;
+    }
+    st->daily += chg; st->cost += exit_fee;
+    *available += cand->posted_margin + cand->exit_reserve + chg - exit_fee;
+    remove_open_at(st, st->open_n - 1);
+    return 0;
+}
 static int try_open_candidates(
     SizingBarStep *st, TradeSpec *specs, Py_ssize_t start, Py_ssize_t end,
     const SizingRules *rules, const int32_t *vol_cap, double *avail
 ) {
     Py_ssize_t vcap = vol_cap[st->i];
     for (Py_ssize_t c = start; c < end; c++) {
-        TradeSpec *cand = &specs[c];
-        double budget = (*avail > SHORTFALL_TOLERANCE) ? fmin(*avail, rules->initial) : 0.0;
-        Py_ssize_t q = 0;
-        if (calc_max_quantity(budget, cand->entry_margin, cand->ec, &q) < 0) return -1;
-        if (q > vcap) q = vcap;
-        if (q <= 0) continue;
-        if (st->open_n >= MOEX_MAX_OPEN_TRADES) continue;
-        double qd = (double)q; cand->quantity = q; cand->gross_rub = 0.0;
-        cand->pos_mark = cand->entry_spread_fill; double entry_fee = 0.0;
-        if (exact_round2(cand->entry_margin * qd, &cand->margin_rub) < 0 ||
-            scale_cost_triplet(cand->ec, qd, cand->entry_scaled, &entry_fee) < 0 ||
-            append_ssize_item(st->accepted_out, c) < 0) { return -1;
+        TradeSpec *cand = &specs[c]; Py_ssize_t q = 0;
+        if (candidate_quantity(cand, *avail, rules->initial, vcap, &q) < 0) return -1;
+        if (q <= 0 || st->open_n >= MOEX_MAX_OPEN_TRADES) continue;
+        if (open_candidate(st, cand, c, q, avail) < 0) return -1;
+        if (cand->exit_idx == st->i &&
+            close_same_day_candidate(st, cand, rules->funding_only, avail) < 0) { return -1;
         }
-        cand->posted_margin = cand->margin_rub; cand->exit_reserve = entry_fee;
-        st->cost += entry_fee; st->open[st->open_n++] = cand;
-        double active_margin = open_margin(st); if (active_margin > st->peak_margin) st->peak_margin = active_margin;
-        *avail -= cand->posted_margin + entry_fee + cand->exit_reserve;
-        int same_day_exit = (cand->exit_idx == st->i);
-        if (!same_day_exit) continue;
-        double chg = 0.0;
-        if (move_trade(cand, cand->exit_spread_fill, st->point_i, &chg) < 0) return -1;
-        cand->gross_rub += 0.0; st->daily += chg;
-        double exit_fee = 0.0;
-        if (apply_trade_exit_costs(cand, qd, rules->funding_only, &exit_fee) < 0) return -1;
-        st->cost += exit_fee;
-        *avail += cand->posted_margin + cand->exit_reserve + chg - exit_fee;
-        remove_open_at(st, st->open_n - 1);
     }
     return 0;
 }
@@ -789,26 +807,22 @@ static int step_marks_and_terminals(SizingBarStep *st, int funding_only) {
 typedef struct { double cumulative, wealth, posted, free_cash, peak_margin; int shortfall; } LedgerRowValues;
 static int emit_ledger_row(
     PyObject *ledger, Py_ssize_t i, PyObject *date_obj, const LedgerRowValues *rv
-) { PyObject *entry = _PyDict_NewPresized(7); PyObject *cum_obj = PyFloat_FromDouble(rv->cumulative);
-    PyObject *w_obj = PyFloat_FromDouble(rv->wealth); PyObject *pm_obj = PyFloat_FromDouble(rv->posted);
-    PyObject *fc_obj = PyFloat_FromDouble(rv->free_cash); PyObject *peak_obj = PyFloat_FromDouble(rv->peak_margin);
-    PyObject *sf_obj = rv->shortfall ? Py_True : Py_False;
-    if (!entry || !cum_obj || !w_obj || !pm_obj || !fc_obj || !peak_obj) {
-        Py_XDECREF(entry); Py_XDECREF(cum_obj); Py_XDECREF(w_obj); Py_XDECREF(pm_obj); Py_XDECREF(fc_obj);
-        Py_XDECREF(peak_obj);
-        return -1;
+) { PyObject *entry = _PyDict_NewPresized(7); if (!entry) return -1;
+    Py_INCREF(date_obj);
+    PyObject *keys[7] = {
+        k_date, k_cumulative_net_rub, k_account_value_rub, k_cash_shortfall,
+        k_posted_margin_rub, k_free_cash_rub, k_peak_margin_rub
+    };
+    PyObject *values[7] = {
+        date_obj, PyFloat_FromDouble(rv->cumulative), PyFloat_FromDouble(rv->wealth),
+        PyBool_FromLong(rv->shortfall), PyFloat_FromDouble(rv->posted),
+        PyFloat_FromDouble(rv->free_cash), PyFloat_FromDouble(rv->peak_margin)
+    };
+    int rc = 0;
+    for (int k = 0; k < 7; k++) {
+        if (!values[k] || PyDict_SetItem(entry, keys[k], values[k]) < 0) { rc = -1; break; }
     }
-    Py_INCREF(sf_obj); int rc = (PyDict_SetItem(entry, k_date, date_obj) < 0 ||
-              PyDict_SetItem(entry, k_cumulative_net_rub, cum_obj) < 0 ||
-              PyDict_SetItem(entry, k_account_value_rub, w_obj) < 0 ||
-              PyDict_SetItem(entry, k_cash_shortfall, sf_obj) < 0 ||
-              PyDict_SetItem(entry, k_posted_margin_rub, pm_obj) < 0 ||
-              PyDict_SetItem(entry, k_free_cash_rub, fc_obj) < 0 ||
-              PyDict_SetItem(entry, k_peak_margin_rub, peak_obj) < 0)
-                 ? -1
-                 : 0;
-    Py_DECREF(cum_obj); Py_DECREF(w_obj); Py_DECREF(sf_obj); Py_DECREF(pm_obj); Py_DECREF(fc_obj);
-    Py_DECREF(peak_obj);
+    for (int k = 0; k < 7; k++) Py_XDECREF(values[k]);
     if (rc < 0) { Py_DECREF(entry); return -1; }
     PyList_SET_ITEM(ledger, i, entry); return 0;
 }

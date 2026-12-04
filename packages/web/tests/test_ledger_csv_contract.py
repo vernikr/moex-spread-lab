@@ -143,15 +143,21 @@ def test_ledger_and_trade_columns_still_read_their_fields(payloads: dict[str, di
         ledger, trade = data["ledger"], data["trades"][0]
         absent = {f for f in FROM_LEDGER.values() if not any(f in row for row in ledger)}
         assert absent == set(), (label, absent)
-        assert all(
-            "quantity" in row
-            and type(row["quantity"]) is int
-            and row["quantity"] >= 0
-            and (row["position"] == 0) == (row["quantity"] == 0)
-            for row in ledger
-        ), label
-        held = {row["quantity"] for row in ledger if row["position"] != 0}
-        assert held and held <= {t["quantity"] for t in data["trades"]}, (label, held)
+        for row in ledger:
+            day = row["date"]
+            active = [
+                item
+                for item in data["trades"]
+                if item["entry"]["date"] <= day < item["exit"]["date"]
+            ]
+            gross = sum(item["quantity"] for item in active)
+            net = sum(
+                item["quantity"] * (1 if item["side"] == "long_spread" else -1) for item in active
+            )
+            assert type(row["quantity"]) is int and row["quantity"] == gross, (label, row)
+            assert row["gross_quantity"] == gross and row["net_quantity"] == net, (label, row)
+            assert row["open_trades"] == len(active), (label, row)
+            assert row["position"] == (1 if net > 0 else -1 if net < 0 else 0), (label, row)
         assert any(row["position"] == 0 and row["quantity"] == 0 for row in ledger), label
         broken = sorted(c for c, side in FROM_TRADES.items() if "date" not in trade[side])
         assert broken == [] and "quantity" in trade, (label, broken)

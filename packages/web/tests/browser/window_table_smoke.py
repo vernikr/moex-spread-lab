@@ -264,14 +264,28 @@ def run_funding(page, url, root):
     publish_fixture_mart(root)
     page.reload()
     ready(page)
-    for key in ("pair_screen|CNYRUBF", "pair_screen|GAZPF"):
-        page.locator(f'[data-branch="{key}"] input').check()
-    with expect_api_json(page, "/api/proof/optimize") as result:
-        page.locator("#auto-tune").click()
-    assert result["data"]["status"] == "selection_requires_confirmation"
-    expect(page.locator("#compatibility-list")).to_contain_text("без ставки: 4")
-    page.keyboard.press("Escape")
-    expect(page.locator('[data-branch="pair_screen|GAZPF"] input')).to_be_checked()
+    _check_unbridgeable_rate_gap(page)
+
+
+def _check_unbridgeable_rate_gap(page):
+    """#505: a SWAPRATE gap the midpoint rule cannot bridge disables the window up front.
+
+    The catalog marks every strategy unavailable with the gap as the reason, so the
+    picker never offers the window; the server-side exclusion of the same gap stays
+    as defence in depth for API callers (covered by `test_proof_funding.py`).
+    """
+    cny = page.locator('[data-branch="pair_screen|CNYRUBF"] .pick-check')
+    expect(cny).to_be_disabled()
+    expect(cny).not_to_be_checked()
+    page.locator('[data-branch="pair_screen|CNYRUBF"] .pick-name').click()
+    gap = row(page, "pair_screen||CNYRUBF/CRZ6")
+    expect(gap).to_have_class(re.compile(r"\bunavailable\b"))
+    expect(gap.locator(".pick-check")).to_have_count(0)
+    expect(gap.locator(".window-download")).to_have_attribute("title", re.compile("без ставки: 4"))
+    gazp = page.locator('[data-branch="pair_screen|GAZPF"] .pick-check')
+    gazp.check()
+    expect(gazp).to_be_checked()
+    expect(cny).not_to_be_checked()
 
 
 def shortfall_fixture(root):

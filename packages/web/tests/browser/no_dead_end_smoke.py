@@ -54,10 +54,38 @@ def scenario(browser):
               m.REASON_DICTIONARY.no_local_file.short;
         }""")
 
+        # Current selections suppress hover targets without disabling their checkboxes.
+        current = page.locator(".picker-row.current").first
+        assert current.evaluate("el => getComputedStyle(el).pointerEvents") == "none"
+        assert (
+            current.locator(".pick-check").evaluate("el => getComputedStyle(el).pointerEvents")
+            == "auto"
+        )
+        assert page.locator('[title=""], th[scope=""]').count() == 0
+        assert page.locator("#global-timeframe [role=radio][title]").count() == 0
+
+        # Escape aborts the active search fetch and resets the visible controls.
+        page.evaluate("""() => {
+          window.realFetch = window.fetch;
+          window.fetch = (url, options) => {
+            if (!String(url).endsWith('/api/proof/optimize')) return window.realFetch(url, options);
+            window.searchSignal = options.signal;
+            return new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))));
+          };
+        }""")
+        page.locator("#auto-tune").click()
+        page.wait_for_function("() => Boolean(window.searchSignal)")
+        page.keyboard.press("Escape")
+        assert page.evaluate("window.searchSignal.aborted")
+        expect(page.locator("#tune-state")).to_contain_text("остановлен")
+        page.evaluate("() => { window.fetch = window.realFetch; }")
+
         # 2. Timeframe 1d -> 1h -> 1d: shortfall banner + actions, no .json
-        open_settings_modal(page)
+        # The interval is a header control and persists on click.
         page.locator('#global-timeframe [role=radio][data-value="1h"]').click()
-        page.locator("#apply-settings").click()
+        page.wait_for_function(
+            'async()=> (await (await fetch("/api/settings")).json()).timeframe==="1h"'
+        )
         banner = page.locator('#charts .shortfall-banner[role="status"]')
         expect(banner).to_be_visible()
         _assert_no_filenames(page)
@@ -71,14 +99,15 @@ def scenario(browser):
         dlg.locator("#close-how-to-load").click()
         expect(dlg).not_to_be_visible()
 
-        # Switch back to 1d (via button if daily history exists, else via settings)
+        # Switch back to 1d (via button if daily history exists, else via the header)
         switch_btn = banner.locator('[data-action="switch-1d"]')
         if switch_btn.count() > 0:
             switch_btn.click()
         else:
-            open_settings_modal(page)
             page.locator('#global-timeframe [role=radio][data-value="1d"]').click()
-            page.locator("#apply-settings").click()
+            page.wait_for_function(
+                'async()=> (await (await fetch("/api/settings")).json()).timeframe==="1d"'
+            )
         ready(page)
         _assert_no_filenames(page)
 

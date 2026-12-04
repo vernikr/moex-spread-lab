@@ -2,6 +2,9 @@ import {
   DEFAULT_VALIDATION_PERCENT_MAX,
   DEFAULT_OPTUNA_TRIALS,
   DEFAULT_OPTUNA_STARTUP_TRIALS,
+  HEADER_OPTUNA_TRIALS_LABEL,
+  HEADER_OPTUNA_TRIAL_CHOICES,
+  HEADER_TIMEFRAME_LABELS,
   PARAM_INPUT_DECIMALS,
   PERCENT_BASE,
 } from './constants.js';
@@ -16,8 +19,9 @@ import { stopWindowReadings } from './window-table.js';
 
 const SETTINGS_EVENT_KEY = 'moex-proof-settings-updated';
 
-function setSegmentedTimeframe(id) {
+function setSegmentedTimeframe(id, silent = false) {
   const valid = state.timeframeOptions.some(item => item.id === id) ? id : state.timeframeOptions[0]?.id || '1d';
+  const changed = state.selectedTimeframe !== valid;
   state.selectedTimeframe = valid;
   const group = $('global-timeframe');
   if (!group) return;
@@ -27,6 +31,9 @@ function setSegmentedTimeframe(id) {
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-checked', String(active));
   }
+  /* Review gen.1: the header switch is always visible, so a click must persist
+   * the interval right away instead of waiting for the settings dialog. */
+  if (changed && !silent) emit('moex:switch-timeframe', valid);
 }
 
 export function installTimeframeOptions(items) {
@@ -35,8 +42,11 @@ export function installTimeframeOptions(items) {
   const group = $('global-timeframe');
   group.replaceChildren(
     ...items.map((item, idx) => {
-      const btn = Object.assign(el('button', 'seg-option', item.label), { type: 'button' });
+      /* Review gen.1: the header switch is compact ("1Ч" / "1Д"); the full name
+       * stays in the settings badge, so the header needs no extra hint. */
+      const btn = Object.assign(el('button', 'seg-option', HEADER_TIMEFRAME_LABELS[item.id] || item.label), { type: 'button' });
       btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-label', item.label);
       btn.dataset.value = item.id;
       btn.addEventListener('click', () => setSegmentedTimeframe(item.id));
       btn.addEventListener('keydown', e => {
@@ -51,7 +61,19 @@ export function installTimeframeOptions(items) {
       return btn;
     }),
   );
-  setSegmentedTimeframe(state.preferences.timeframe);
+  setSegmentedTimeframe(state.preferences.timeframe, true);
+}
+
+/* The trial budget lives in the header as a fixed choice list: a combobox of
+ * the four budget steps the review asked for, not a free number field. */
+export function installOptunaTrialChoices() {
+  const select = $('global-optuna-trials');
+  if (!select) return;
+  select.replaceChildren(
+    ...HEADER_OPTUNA_TRIAL_CHOICES.map(value => Object.assign(el('option', '', String(value)), { value: String(value) })),
+  );
+  const label = $('global-optuna-trials-label');
+  if (label) label.textContent = HEADER_OPTUNA_TRIALS_LABEL;
 }
 
 function fallbackPair() {
@@ -82,7 +104,19 @@ export function setPreferences(x) {
     search_parameter_bounds: structuredClone(x.search_parameter_bounds || {}),
     margin_method: x.margin_method || 'constant_10pct_larger_leg',
   };
-  setSegmentedTimeframe(state.preferences.timeframe);
+  setSegmentedTimeframe(state.preferences.timeframe, true);
+  const trials = $('global-optuna-trials');
+  if (trials) {
+    const wanted = String(state.preferences.optuna_trials ?? DEFAULT_OPTUNA_TRIALS);
+    trials.querySelector('[data-previous]')?.remove();
+    if (![...trials.options].some(o => o.value === wanted)) {
+      const previous = new Option(wanted, wanted, true, true);
+      previous.disabled = true;
+      previous.dataset.previous = 'true';
+      trials.add(previous, 0);
+    }
+    trials.value = wanted;
+  }
   $('global-margin-method').value = state.preferences.margin_method;
   const fillSel = $('global-fill');
   if (fillSel && [...fillSel.options].some(o => o.value === state.preferences.price_fill)) {
@@ -191,6 +225,12 @@ export function bindSettings(runShow) {
   const fill = $('global-fill');
   const seed = $('global-seed');
   const submit = $('apply-settings');
+  installOptunaTrialChoices();
+  const trials = $('global-optuna-trials');
+  trials.value = String(state.preferences.optuna_trials ?? DEFAULT_OPTUNA_TRIALS);
+  trials.addEventListener('change', () => {
+    emit('moex:switch-optuna-trials', Number(trials.value));
+  });
   fill.replaceChildren(
     ...[
       ['reference_same_bar', 'Справочное закрытие (тот же бар)'],
@@ -206,7 +246,6 @@ export function bindSettings(runShow) {
     vol.value = p.entry_volume_cap_percent;
     capital.value = p.initial_capital_rub;
     seed.value = p.random_seed;
-    $('global-optuna-trials').value = p.optuna_trials;
     $('global-optuna-startup-trials').value = p.optuna_startup_trials;
     const starts = $('search-start-parameters');
     starts.replaceChildren();
@@ -268,7 +307,7 @@ export function bindSettings(runShow) {
   n.addEventListener('input', previewSplit);
   $('settings-form').addEventListener('submit', async e => {
     e.preventDefault();
-    if (state.savingSettings || ![n, slip, vol, capital, fill, seed, $('global-optuna-trials'), $('global-optuna-startup-trials'), ...$('search-start-parameters').querySelectorAll('input')].every(x => x.reportValidity())) return;
+    if (state.savingSettings || ![n, slip, vol, capital, fill, seed, $('global-optuna-startup-trials'), ...$('search-start-parameters').querySelectorAll('input')].every(x => x.reportValidity())) return;
     for (const group of $('search-start-parameters').children) {
       const entry = group.querySelector('input[data-parameter="entry_z"][data-role="start"]');
       const exit = group.querySelector('input[data-parameter="exit_z"][data-role="start"]');
@@ -302,7 +341,7 @@ export function bindSettings(runShow) {
         timeframe: state.selectedTimeframe,
         price_fill: fill.value,
         random_seed: seed.valueAsNumber,
-        optuna_trials: $('global-optuna-trials').valueAsNumber,
+        optuna_trials: state.preferences.optuna_trials,
         optuna_startup_trials: $('global-optuna-startup-trials').valueAsNumber,
         search_parameter_bounds: [...$('search-start-parameters').querySelectorAll('input[data-role="low"],input[data-role="high"]')].reduce((all, input) => {
           (((all[input.dataset.strategy] ||= {})[input.dataset.parameter]) ||= {})[input.dataset.role] = input.valueAsNumber;
@@ -339,26 +378,37 @@ export function bindSettings(runShow) {
     if (e.key === SETTINGS_EVENT_KEY) void refreshGlobalSettings();
   });
   document.addEventListener('moex:switch-timeframe', async e => {
-    const nextTf = e.detail || '1d';
-    if (state.savingSettings) return;
-    state.savingSettings = true;
-    try {
-      const x = await api('/api/settings', { ...state.preferences, timeframe: nextTf });
-      setPreferences(x);
-      try {
-        localStorage.setItem(SETTINGS_EVENT_KEY, JSON.stringify([Date.now(), settingsKey()]));
-      } catch (_) {}
-      if (state.catalog) {
-        const hasAvailable = await refreshCatalog();
-        if (hasAvailable) void runShow();
-      }
-    } catch (err) {
-      status(err.message);
-    } finally {
-      state.savingSettings = false;
-    }
+    await persistPreferences({ timeframe: e.detail || '1d' }, runShow);
+  });
+  document.addEventListener('moex:switch-optuna-trials', async e => {
+    await persistPreferences({ optuna_trials: Number(e.detail) || DEFAULT_OPTUNA_TRIALS }, runShow);
   });
   document.addEventListener('visibilitychange', () => {
     if (state.catalog && !document.hidden) void refreshGlobalSettings();
   });
+}
+
+/* Persist a change of the header controls and refresh what depends on it. */
+async function persistPreferences(patch, runShow) {
+  if (state.savingSettings) return;
+  state.savingSettings = true;
+  const controls = [$('global-optuna-trials'), ...$('global-timeframe').querySelectorAll('button')];
+  controls.forEach(control => { control.disabled = true; });
+  try {
+    const x = await api('/api/settings', { ...state.preferences, ...patch });
+    setPreferences(x);
+    try {
+      localStorage.setItem(SETTINGS_EVENT_KEY, JSON.stringify([Date.now(), settingsKey()]));
+    } catch (_) {}
+    if (state.catalog) {
+      const hasAvailable = await refreshCatalog();
+      if (hasAvailable) void runShow();
+    }
+  } catch (err) {
+    setPreferences(state.preferences);
+    status(err.message);
+  } finally {
+    controls.forEach(control => { control.disabled = false; });
+    state.savingSettings = false;
+  }
 }

@@ -36,9 +36,19 @@ function fixedFormatter(d) {
 }
 const percentFormatter = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: PCT_MAX_FRACTION_DIGITS });
 
-export const fmt = (v, d = 0) => v == null ? '—' : fixedFormatter(d).format(Number(v));
+export const fmt = (v, d = 0) => {
+  if (v == null) return '—';
+  const formatter = fixedFormatter(d);
+  const formatted = formatter.format(Number(v));
+  return formatted === `-${formatter.format(0)}` ? formatter.format(0) : formatted;
+};
 
-export const rub = (v, d = 0) => (v == null ? '—' : `${v > 0 ? '+' : ''}${fmt(v, d)} ₽`);
+/* Negative zero is a display artefact, never a business value: a drawdown of
+ * exactly zero must read "0,00", not "-0,00". Every formatter that renders a
+ * signed amount normalises it away before handing the number to Intl. */
+export const normalizeZero = v => (Number.isFinite(v) && v === 0 ? 0 : v);
+
+export const rub = (v, d = 0) => (v == null ? '—' : `${v > 0 ? '+' : ''}${fmt(normalizeZero(v), d)} ₽`);
 export const px = v =>
   v == null
     ? '—'
@@ -51,7 +61,20 @@ export const px = v =>
             : PRICE_DECIMALS_COARSE,
       );
 export const cls = v => (v > 0 ? 'pos' : v < 0 ? 'neg' : '');
-export const signed = v => (v == null ? '—' : `${v > 0 ? '+' : ''}${fmt(v, 2)}`);
+export const signed = v => (v == null ? '—' : `${v > 0 ? '+' : ''}${fmt(normalizeZero(v), 2)}`);
+
+/* A magnitude rendered as a subtraction: the minus sign is written once, in
+ * front of the absolute value. Values that are already negative (a drawdown,
+ * a cash deficit) are shown with their own sign instead of a doubled one, and
+ * an exact zero never becomes a negative zero. */
+export const minus = (v, d = 0) => {
+  if (v == null) return '—';
+  const n = Number(v);
+  if (!Number.isFinite(n)) return '—';
+  const magnitude = fmt(Math.abs(n), d);
+  return magnitude === fmt(0, d) ? magnitude : `−${magnitude}`;
+};
+
 export const pct = v => percentFormatter.format(Number(v)) + '%';
 export const pp = v => (v == null ? 'нет оценки' : `${signed(v)} п.п./год`);
 // Shared account_checks wording: the window table (tooltip) and the period

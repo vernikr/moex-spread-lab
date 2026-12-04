@@ -13,7 +13,7 @@ import {
   TIP_EDGE_MARGIN_PX,
   TIP_EDGE_MARGIN_Y_PX,
 } from './constants.js';
-import { $, apiStream, el, emit, finishProgress, fmt, pct, signed, startProgress, updateProgressChannel } from './dom.js';
+import { $, apiStream, el, emit, finishProgress, fmt, signed, startProgress, updateProgressChannel } from './dom.js';
 import { settingsKey, state } from './state.js';
 import { activeInputs, groupSpec, pointError, sharedInputs, sharedRequest } from './strategy-plans.js';
 
@@ -25,11 +25,30 @@ export function hidePlateauTip() {
   $('plateau-tip').hidden = true;
 }
 
+/* The tooltip body is a list of rows so that the current value can be marked
+ * with its own colour inside the neighbours list. A row is either plain text
+ * or the highlighted current value. */
+function tipRows(lamp) {
+  const raw = lamp.dataset.rows;
+  if (!raw) return [{ text: lamp.dataset.detail || 'Нет оценки.' }];
+  try {
+    const rows = JSON.parse(raw);
+    return Array.isArray(rows) && rows.length ? rows : [{ text: lamp.dataset.detail || 'Нет оценки.' }];
+  } catch (_) {
+    return [{ text: lamp.dataset.detail || 'Нет оценки.' }];
+  }
+}
+
 function showPlateauTip(lamp) {
   hidePlateauTip();
   state.openLamp = lamp;
   const tip = $('plateau-tip');
-  tip.replaceChildren(el('strong', '', lamp.dataset.heading), document.createTextNode(lamp.dataset.detail || 'Нет оценки.'));
+  const body = document.createDocumentFragment();
+  for (const row of tipRows(lamp)) {
+    const line = el('div', row.current ? 'tip-row tip-current' : 'tip-row', row.text);
+    body.append(line);
+  }
+  tip.replaceChildren(el('strong', '', lamp.dataset.heading), body);
   tip.hidden = false;
   lamp.setAttribute('aria-describedby', 'plateau-tip');
   const r = lamp.getBoundingClientRect();
@@ -58,42 +77,41 @@ function drawLamps(inputs, plateau, empty, group) {
     lamp.dataset.level = level;
     lamp.dataset.score = score ?? '';
     lamp.dataset.heading = `${input.labels[0].textContent} · ${score == null ? 'нет оценки' : fmt(score, 2) + ' / 100 · ' + verdict}`;
-    const lines = group
+    /* Review gen.1: the tooltip keeps only what the reader needs to act on the
+     * traffic light. The train/test period block and the same-bar reference
+     * hint are gone, the neighbours heading is gone, and the current value
+     * became the highlighted first row of the neighbours list. */
+    const rows = group
       ? [
-          `Отмеченные окна: ${group.count} · равные веса. Обучение: свой период для каждого окна.`,
-          group.percent ? `Проверка ${pct(group.percent)} не входит в светофор.` : 'Проверка отключена (0%).',
+          { text: `Отмеченные окна: ${group.count} · равные веса.` },
         ]
       : [];
-    if (group ? group.reference : state.payload?.execution_reference) {
-      lines.push('Справочный same-bar расчёт, не проверка исполнимой доходности.');
-    }
     if (field) {
       const fmtAxis = v => fmt(v, Number.isInteger(v) ? AXIS_DECIMALS_INTEGRAL : AXIS_DECIMALS_FRACTIONAL);
-      lines.push(`Текущее значение: ${fmtAxis(field.value)}`);
-      const e = !group && state.payload?.evaluation;
-      const reportReason = e?.result?.reason;
-      if (e) {
-        lines.push(
-          `Обучение: ${e.periods.training.join(' — ')}`,
-          e.periods.validation ? `Проверка: ${e.periods.validation.join(' — ')}` : 'Проверка отключена (0%).',
-        );
-        if (reportReason) lines.push(reportReason);
-      }
-      if (field.reason && field.reason !== reportReason) lines.push(`На обучении: ${field.reason}`);
+      const reportReason = !group ? state.payload?.evaluation?.result?.reason : null;
+      if (reportReason) rows.push({ text: reportReason });
+      if (field.reason && field.reason !== reportReason) rows.push({ text: `На обучении: ${field.reason}` });
       if (field.center?.utility != null) {
-        lines.push(`${group ? 'Среднее в центре' : 'Центр на обучении'}: ${signed(field.center.utility)} п.п./год сверх LQDT.`);
+        rows.push({
+          text: `${group ? 'Среднее в центре' : 'Центр на обучении'}: ${signed(field.center.utility)} п.п./год сверх LQDT.`,
+        });
       }
-      if (field.neighbors.length) {
-        lines.push(group ? 'Средние у соседей на обучении:' : 'Соседи на обучении, остальные параметры неизменны:');
-        for (const n of field.neighbors) {
-          lines.push(`${fmtAxis(n.value)} → ${n.utility == null ? 'нет оценки: ' + n.reason : signed(n.utility) + ' п.п./год'}`);
-        }
+      const currentUtility = field.center?.utility;
+      rows.push({
+        text: `Текущее значение: ${fmtAxis(field.value)}${currentUtility == null ? '' : ' → ' + signed(currentUtility) + ' п.п./год'}`,
+        current: true,
+      });
+      for (const n of field.neighbors) {
+        rows.push({
+          text: `${fmtAxis(n.value)} → ${n.utility == null ? 'нет оценки: ' + n.reason : signed(n.utility) + ' п.п./год'}`,
+        });
       }
-      if (!field.reason && score != null) lines.push('Балл — доля результата центра, сохранённая худшим соседом (0–100).');
+      if (!field.reason && score != null) rows.push({ text: 'Балл — доля результата центра, сохранённая худшим соседом (0–100).' });
     } else {
-      lines.push(empty);
+      rows.push({ text: empty });
     }
-    lamp.dataset.detail = lines.join('\n');
+    lamp.dataset.rows = JSON.stringify(rows);
+    lamp.dataset.detail = rows.map(r => r.text).join('\n');
     lamp.setAttribute('aria-label', lamp.dataset.heading);
     if (lamp === state.openLamp) showPlateauTip(lamp);
   }
@@ -118,7 +136,8 @@ function setGroupState(st, message) {
   const n = $('group-profile-state');
   n.dataset.state = st;
   n.textContent = message;
-  n.title = message;
+  if (message) n.title = message;
+  else n.removeAttribute('title');
   n.setAttribute('aria-busy', String(st === 'loading'));
 }
 

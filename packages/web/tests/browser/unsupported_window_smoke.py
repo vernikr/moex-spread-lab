@@ -29,7 +29,7 @@ def scenario(browser):
           renderWindowTable({children:[leaf]},()=>{},()=>{});
         }""")
         row = page.locator("#window-list tbody tr")
-        expect(row).to_contain_text("2022.06")
+        expect(row).to_contain_text("06.2022")
         # The unsupported note is appended, so the period/coverage details survive (#483).
         expect(row).to_have_attribute(
             "title",

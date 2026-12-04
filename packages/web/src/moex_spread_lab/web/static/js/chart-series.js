@@ -265,7 +265,6 @@ export function buildSeries({
       lineStyle: CHART_LINE_STYLE_SOLID,
       lineWidth: CHART_LINE_WIDTH_REFERENCE,
       axisLabelVisible: false,
-      title: '',
     });
   }
 
@@ -287,7 +286,6 @@ export function buildSeries({
     lineStyle: CHART_LINE_STYLE_SOLID,
     lineWidth: CHART_LINE_WIDTH_REFERENCE,
     axisLabelVisible: false,
-    title: '',
   });
 
   let peak = -Infinity;

@@ -30,7 +30,14 @@ export function windowMonths(from, to) {
   const days = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0)).getUTCDate();
   return String(Math.round((end.getUTCFullYear() - start.getUTCFullYear()) * CALENDAR_MONTHS_PER_YEAR + end.getUTCMonth() - start.getUTCMonth() + (end.getUTCDate() - start.getUTCDate()) / days));
 }
-const periodMonth = d => (d ? d.slice(0, ISO_MONTH_LEN).replace('-', '.') : '');
+/* Review gen.1: a window is labelled by its month as "mm.yyyy" (03.2026), so the
+ * list reads as a calendar rather than as ISO year prefixes. */
+const periodMonth = d => {
+  if (!d) return '';
+  const token = d.slice(0, ISO_MONTH_LEN);
+  const [year, month] = token.split('-');
+  return month && year ? `${month}.${year}` : '';
+};
 
 function windowRow(l, onOpen, onCheck) {
   const row = el('tr', 'picker-row window-row' + (!l.enabled ? ' unavailable' : ''));

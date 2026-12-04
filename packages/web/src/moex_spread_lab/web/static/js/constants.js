@@ -221,3 +221,10 @@ export const CALENDAR_MONTHS_PER_YEAR = 12; // why: calendar duration converts y
 export const DEFAULT_OPTUNA_TRIALS = 80; // why: matches the default per-strategy trial budget in core settings.
 
 export const DEFAULT_OPTUNA_STARTUP_TRIALS = 10; // why: matches the standard configurable TPE warmup within total trial budget.
+
+// ---------------------------------------------------------------------------
+// Header controls
+// ---------------------------------------------------------------------------
+export const HEADER_TIMEFRAME_LABELS = { '1h': '1Ч', '1d': '1Д' }; // why: the header carries the bar interval as a compact segmented switch; the full name stays in the settings badge.
+export const HEADER_OPTUNA_TRIAL_CHOICES = [80, 160, 240, 320]; // why: the header offers the trial budget as four steps of one search length, from the default budget to a thorough one.
+export const HEADER_OPTUNA_TRIALS_LABEL = 'Испытаний'; // why: the header control names the budget it sets; a bare number would be ambiguous next to the interval switch.

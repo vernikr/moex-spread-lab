@@ -10,7 +10,7 @@ import {
 } from './constants.js';
 /** Lightweight-charts orchestration: panes, chart creation, series wiring and crosshair binding. */
 
-import { $, cls, COLORS, chartTime, displayTime, escapeHtml, fmt, humanCost, rub, signed } from './dom.js';
+import { $, cls, COLORS, chartTime, displayTime, escapeHtml, fmt, humanCost, minus, rub, signed } from './dom.js';
 import { buildFreeSeries, indexUnderwaterEpisodes } from './free-capital.js';
 import { NORM_PANEL, applyNormHint, spreadDisplayValues } from './normalizations.js';
 import { isIntraday, legPrice, state } from './state.js';
@@ -98,7 +98,9 @@ export function buildCharts() {
       ),
     true,
   );
-  rawSpreadPane.previousElementSibling.title = state.payload.signal_levels?.note || '';
+  const signalNote = state.payload.signal_levels?.note || '';
+  if (signalNote) rawSpreadPane.previousElementSibling.title = signalNote;
+  else rawSpreadPane.previousElementSibling.removeAttribute('title');
   const spreadPane = makePane(
     root,
     'h-spread',
@@ -349,15 +351,15 @@ function tipHtml(s, l, i, dayEvents) {
   if (s.dev_pp != null) h += `<br><span class=\"k\">имплицитная ставка − RUONIA</span> ${fmt(s.dev_pp, 2)} pp`;
   if (s.ruonia_rate_date) h += `<br><span class=\"k\">RUONIA as-of</span> ${s.ruonia_rate_date} · ${fmt(s.ruonia_rate_pct, 2)}%`;
   if (l) {
-    h += `<hr><span class=\"k\">позиция</span> ${l.position > 0 ? 'лонг' : l.position < 0 ? 'шорт' : 'флэт'}${l.quantity ? ` · ${l.quantity} контр.` : ''} · <span class=\"k\">${isIntraday(s.timeframe) ? 'результат бара' : 'результат дня'}</span> ${rub(l.mark_pnl_rub, 2)} · <span class=\"k\">издержки</span> −${fmt(l.costs_rub, 2)} ₽${l.funding_rub != null ? ` · <span class=\"k\">фондирование</span> ${signed(l.funding_rub)} ₽` : ''} · <span class=\"k\">кумулятивно</span> <b class=\"${cls(l.cumulative_net_rub)}\">${rub(l.cumulative_net_rub, 2)}</b>${state.drawdownByDate[s.date] != null ? ` · <span class=\"k\">просадка</span> <b class=\"warn\">−${fmt(-state.drawdownByDate[s.date], 2)} ₽</b>` : ''}`;
+    h += `<hr><span class=\"k\">позиция</span> ${l.position > 0 ? 'лонг' : l.position < 0 ? 'шорт' : 'флэт'}${l.quantity ? ` · ${l.quantity} контр.` : ''} · <span class=\"k\">${isIntraday(s.timeframe) ? 'результат бара' : 'результат дня'}</span> ${rub(l.mark_pnl_rub, 2)} · <span class=\"k\">издержки</span> ${minus(l.costs_rub, 2)} ₽${l.funding_rub != null ? ` · <span class=\"k\">фондирование</span> ${signed(l.funding_rub)} ₽` : ''} · <span class=\"k\">кумулятивно</span> <b class=\"${cls(l.cumulative_net_rub)}\">${rub(l.cumulative_net_rub, 2)}</b>${state.drawdownByDate[s.date] != null ? ` · <span class=\"k\">просадка</span> <b class=\"warn\">${minus(state.drawdownByDate[s.date], 2)} ₽</b>` : ''}`;
   }
   if (l?.free_cash_rub != null) {
-    h += `<br><span class=\\"k\\">свободный капитал</span> <b class=\\"${cls(l.free_cash_rub)}\\">${rub(l.free_cash_rub, 2)}</b>`;
+    h += `<br><span class=\"k\">свободный капитал</span> <b class=\"${cls(l.free_cash_rub)}\">${rub(l.free_cash_rub, 2)}</b>`;
     const ep = state.underwaterByDate?.[s.date];
     if (ep) {
       const unit = isIntraday(state.payload.selection?.timeframe) ? 'бар.' : 'сесс.';
       const until = ep.ongoing ? 'конец окна' : displayTime(ep.end);
-      h += `<br><span class=\\"k\\">дефицит средств</span> эпизод с ${displayTime(ep.start)} по ${until} · ${ep.dates.length} ${unit}${ep.spanDays > 0 ? ` · ${ep.spanDays} дн. календ.` : ''}${ep.recovery ? ` · восстановлено ${displayTime(ep.recovery)}` : ''}<br><span class=\\"k\\">минимум эпизода</span> <b class=\\"loss\\">−${fmt(-ep.minFreeRub, 2)} ₽</b> · ${displayTime(ep.minFreeDate)}`;
+      h += `<br><span class=\"k\">дефицит средств</span> эпизод с ${displayTime(ep.start)} по ${until} · ${ep.dates.length} ${unit}${ep.spanDays > 0 ? ` · ${ep.spanDays} дн. календ.` : ''}${ep.recovery ? ` · восстановлено ${displayTime(ep.recovery)}` : ''}<br><span class=\"k\">минимум эпизода</span> <b class=\"loss\">${minus(ep.minFreeRub, 2)} ₽</b> · ${displayTime(ep.minFreeDate)}`;
     }
   }
   for (const { kind, t } of dayEvents) {

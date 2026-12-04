@@ -220,7 +220,14 @@ def compatibility_steps(page, searches):
     ):
         expect(page.locator("#batch-result")).to_contain_text(text)
     page.locator("#group-lookback + .plateau-dot").hover()
-    expect(page.locator("#plateau-tip")).to_contain_text("Справочный same-bar расчёт")
+    # Review gen.1: the tooltip carries the current value in the neighbours
+    # list, highlighted; the same-bar reference hint is gone.
+    tip = page.locator("#plateau-tip")
+    expect(tip).to_contain_text("Текущее значение")
+    expect(tip).not_to_contain_text("Справочный same-bar расчёт")
+    expect(tip).not_to_contain_text("Соседи на обучении")
+    expect(page.locator("#plateau-tip .tip-current")).to_have_count(1)
+    expect(page.locator("#plateau-tip .tip-current")).to_contain_text("Текущее значение")
     assert all(r["selection"]["fill"] == "reference_same_bar" for r in result["group"]["members"])
     open_branch(page, CAL_B)
     expect(page.locator("#clookback")).to_have_value(str(result["selected_parameters"]["lookback"]))

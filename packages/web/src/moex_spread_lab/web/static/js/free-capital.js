@@ -85,7 +85,6 @@ export function buildFreeSeries({ LWC, cFree }) {
     lineStyle: CHART_LINE_STYLE_SOLID,
     lineWidth: CHART_LINE_WIDTH_REFERENCE,
     axisLabelVisible: false,
-    title: '',
   });
   return series;
 }

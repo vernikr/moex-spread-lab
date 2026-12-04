@@ -9,7 +9,7 @@ import {
   OBJECT_URL_REVOKE_MS,
 } from './constants.js';
 import { applySelectionToRows, ledgerIndex, refreshSelection } from './charts.js';
-import { $, FILL_RU, GROUP_RU, cls, displayTime, el, escapeHtml, fmt, humanCost, humanReason, pct, pp, px, rub, signed, status, underwaterDiagnostics } from './dom.js';
+import { $, FILL_RU, GROUP_RU, cls, displayTime, el, escapeHtml, fmt, humanCost, humanReason, minus, pct, pp, px, rub, signed, status, underwaterDiagnostics } from './dom.js';
 import { isIntraday, proofLabel, rowPeriod, state, strategyLabel, timeframeLabel } from './state.js';
 
 const HR = '<hr style="border:0;border-top:1px solid #233648;margin:6px 0">';
@@ -77,7 +77,7 @@ function fillCard(t, side) {
     : '';
   const pnl = isEntry
     ? ''
-    : `<div><span class="k">причина выхода</span> ${escapeHtml(humanReason(t.exit_reason))}</div>${HR}<div><span class="k">гросс</span> <b>${rub(t.gross_rub, 2)}</b>${t.gross_pts != null ? ` (${fmt(t.gross_pts, 3)} п.)` : ''}</div><div><span class="k">нетто</span> <b class="${cls(t.net_rub)}">${rub(t.net_rub, 2)}</b> · <span class="${chipCls}">${chipTxt}</span></div><div><span class="k">LQDT на маржу</span> −${fmt(t.lqdt_on_margin_rub, 2)} ₽ · <span class="k">сверх LQDT</span> <b class="${cls(t.excess_rub)}">${rub(t.excess_rub, 2)}</b></div><div><span class="k">маржа</span> <b>${fmt(t.margin_rub)} ₽</b></div>`;
+    : `<div><span class="k">причина выхода</span> ${escapeHtml(humanReason(t.exit_reason))}</div>${HR}<div><span class="k">гросс</span> <b>${rub(t.gross_rub, 2)}</b>${t.gross_pts != null ? ` (${fmt(t.gross_pts, 3)} п.)` : ''}</div><div><span class="k">нетто</span> <b class="${cls(t.net_rub)}">${rub(t.net_rub, 2)}</b> · <span class="${chipCls}">${chipTxt}</span></div><div><span class="k">LQDT на маржу</span> ${minus(t.lqdt_on_margin_rub, 2)} ₽ · <span class="k">сверх LQDT</span> <b class="${cls(t.excess_rub)}">${rub(t.excess_rub, 2)}</b></div><div><span class="k">маржа</span> <b>${fmt(t.margin_rub)} ₽</b></div>`;
   const fees = Object.entries(b.costs || {});
   g.innerHTML =
     `<h4>${isEntry ? 'Вход' : 'Выход'} #${t.number} — ${t.side === 'long_spread' ? 'лонг спред' : 'шорт спред'} · контрактов: ${t.quantity}</h4>` +
@@ -123,7 +123,9 @@ export function renderEvidence() {
   const provKeys = Object.keys(prov);
   const provEl = $('ev-provenance');
   provEl.textContent = provKeys.length ? `происхождение: ${provKeys.length} хэшей входных данных` : 'происхождение: не записано';
-  provEl.title = provKeys.map(k => `${k}: ${String(prov[k])}`).join('\n');
+  const provenanceNote = provKeys.map(k => `${k}: ${String(prov[k])}`).join('\n');
+  if (provenanceNote) provEl.title = provenanceNote;
+  else provEl.removeAttribute('title');
   const recon = p.summary.ledger_reconciliation_rub;
   const reconOk = Math.abs(recon) < LEDGER_RECONCILIATION_TOLERANCE_RUB;
   $('ev-recon').replaceChildren(el('span', reconOk ? 'pos' : 'warn', reconOk ? `✓ сверяется (${fmt(recon, 2)} ₽)` : `⚠ расхождение ${fmt(recon, 2)} ₽`));
@@ -166,7 +168,7 @@ function ledgerRow(r, L, events, showSpreadVolume) {
   );
   td(tr, rub(l.mark_pnl_rub, 2), true, cls(l.mark_pnl_rub));
   td(tr, fundingCell(r, l), true, cls(l.funding_rub));
-  td(tr, l.costs_rub ? `−${fmt(l.costs_rub, 2)}` : '', true);
+  td(tr, l.costs_rub ? `${minus(l.costs_rub, 2)}` : '', true);
   td(tr, rub(l.cumulative_net_rub, 2), true, cls(l.cumulative_net_rub));
   return tr;
 }
@@ -208,7 +210,7 @@ export function renderTable() {
   td(tot, rub(s.gross_rub, 2), true, cls(s.gross_rub));
   const totalFunding = state.payload.ledger.reduce((sum, row) => sum + (row.funding_rub ?? 0), 0);
   td(tot, signed(totalFunding), true, cls(totalFunding));
-  td(tot, `−${fmt(s.costs_rub, 2)}`, true);
+  td(tot, `${minus(s.costs_rub, 2)}`, true);
   td(tot, rub(s.net_rub, 2), true, cls(s.net_rub));
   tbody.append(tot);
 
@@ -390,9 +392,9 @@ export function renderSummary() {
   t.replaceChildren(
     tile('Сделки', `${s.trades}`, '', `${s.closed_trades} закрыто · ${s.winners} в плюсе`),
     tile('Гросс P&L', rub(s.gross_rub), cls(s.gross_rub)),
-    tile('Издержки', `−${fmt(s.costs_rub, 2)} ₽`, '', `бирж ${fmt(s.cost_totals.exchange_clearing, 2)} · брок ${fmt(s.cost_totals.broker, 2)} · проск ${fmt(s.cost_totals.slippage, 2)}`),
+    tile('Издержки', `${minus(s.costs_rub, 2)} ₽`, '', `бирж ${fmt(s.cost_totals.exchange_clearing, 2)} · брок ${fmt(s.cost_totals.broker, 2)} · проск ${fmt(s.cost_totals.slippage, 2)}`),
     tile('Нетто P&L', rub(s.net_rub), cls(s.net_rub)),
-    tile('LQDT на маржу', `−${fmt(s.lqdt_on_margin_rub)} ₽`),
+    tile('LQDT на маржу', `${minus(s.lqdt_on_margin_rub)} ₽`),
     tile(
       'Сверх LQDT (сумма сделок)',
       rub(s.excess_over_lqdt_rub),
@@ -403,7 +405,7 @@ export function renderSummary() {
   if (s.displayed_trade_net_rounding_delta_rub != null) {
     t.append(tile('Округление сделок', rub(s.displayed_trade_net_rounding_delta_rub, 2), '', 'сумма показанных сделок − нетто без промежуточного округления'));
   }
-  if (s.max_excess_drawdown_rub != null) t.append(tile('Макс. изб. просадка', `−${fmt(s.max_excess_drawdown_rub, 2)} ₽`, 'warn'));
+  if (s.max_excess_drawdown_rub != null) t.append(tile('Макс. изб. просадка', `${minus(s.max_excess_drawdown_rub, 2)} ₽`, 'warn'));
   const reconOk = Math.abs(s.ledger_reconciliation_rub) < LEDGER_RECONCILIATION_TOLERANCE_RUB;
   t.append(tile('Сверка журнала', rub(s.ledger_reconciliation_rub, 2), reconOk ? 'pos' : 'warn', 'нетто − кумулятив'));
   if (

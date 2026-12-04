@@ -33,6 +33,8 @@
     <div class="brand"><div class="mark">M</div><div><div class="eyebrow">Исследовательская среда</div><h1>MOEX Spread Lab</h1></div></div>
     <div class="nav-links">
       <span id="progress-pill" class="progress-pill" hidden aria-live="polite"></span>
+      <div id="global-timeframe" class="segmented header-segmented" role="radiogroup" aria-label="Таймфрейм свечей"></div>
+      <label class="header-field" for="global-optuna-trials"><span id="global-optuna-trials-label">Испытаний</span><select id="global-optuna-trials"></select></label>
       <button class="ghost settings-trigger" id="open-settings" type="button" disabled aria-haspopup="dialog" aria-controls="global-settings">Настройки <small id="settings-badge">Проверка: —</small></button>
       <button class="ghost" id="toggle-summary" type="button" aria-expanded="false" aria-controls="summary-block">Показать сводку</button>
     </div>
@@ -44,9 +46,6 @@
         <div class="eyebrow">Глобальные настройки</div><h2 id="settings-title">Настройки расчёта</h2>
         <label for="global-capital">Размер капитала · ₽</label>
         <div class="settings-value"><input id="global-capital" type="number" min="0.01" max="1000000000" step="0.01" required autofocus title="Одинаковый стартовый капитал независимого расчёта каждого окна. Не подбирается Optuna."><span>на каждое окно</span></div>
-        <span class="settings-label" id="global-timeframe-label">Таймфрейм свечей</span>
-        <div class="settings-value"><div id="global-timeframe" class="segmented" role="radiogroup" aria-labelledby="global-timeframe-label" aria-describedby="timeframe-help"></div></div>
-        <p id="timeframe-help">Интервал применяется к свечам, pair-proof и графикам. Календарь на 1h использует нативный spread H1, если он доступен; иначе явно помеченный far − near proxy по синхронным H1 ногам. Дневные цены не подставляются.</p>
         <label for="global-margin-method">Расчёт ГО</label>
         <div class="settings-value"><select id="global-margin-method" required aria-describedby="margin-help"><option value="constant_10pct_larger_leg">Константа 10%</option></select></div>
         <p class="help" id="margin-help">Временное допущение: 10% от большего абсолютного рублёвого номинала ног с учётом количества контрактов. Не фактическое ГО ВТБ или биржи; резерв под вариационную маржу считается отдельно.</p>
@@ -65,11 +64,8 @@
         <label for="global-seed">Сид случайности</label>
         <div class="settings-value"><input id="global-seed" type="number" min="0" max="2147483647" step="1" required aria-describedby="seed-help"><span>0 — новый при каждом запуске</span></div>
         <p id="seed-help">От него считаются все случайные величины проекта: подбор параметров Optuna. Ненулевое значение делает каждый запуск воспроизводимым — при одинаковых данных, настройках, стартовых константах и бюджете результат повторяется. При 0 каждый запуск берёт новый сид, и повторный запуск может дать другой результат.</p>
-        <label for="global-optuna-trials">Испытаний Optuna на каждую стратегию</label>
-        <input id="global-optuna-trials" type="number" min="1" max="10000" step="1" required>
-        <p>Общий бюджет — число подготовленных стратегий × это значение. Стартовая точка входит в бюджет.</p>
         <label for="global-optuna-startup-trials">Разогрев Optuna · испытаний</label>
-        <input id="global-optuna-startup-trials" type="number" min="0" max="10000" step="1" required>
+        <div class="settings-value"><input id="global-optuna-startup-trials" type="number" min="0" max="10000" step="1" required><span>входит в общий бюджет</span></div>
         <p>По умолчанию 10. Входит в общий бюджет, не добавляется к нему. Если разогрев не меньше бюджета, адаптивная фаза TPE не начнётся; фиксированная стартовая точка тоже входит в бюджет.</p>
         <details><summary>Начальные параметры и границы поиска</summary>
           <p>low/high ограничивают только поиск внутри допустимого диапазона и шага стратегии. Требуется low ≤ начальная точка ≤ high. Ограничения обучающей выборки могут дополнительно сузить диапазон окна.</p>
@@ -206,7 +202,7 @@
           <span id="ev-period"></span>
           <span id="ev-selection"></span>
           <span id="ev-role" class="price-role"></span>
-          <span id="ev-provenance" title=""></span>
+          <span id="ev-provenance"></span>
           <span id="ev-recon"></span>
         </div>
         <div id="flags" class="flags"></div>

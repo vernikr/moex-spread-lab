@@ -60,7 +60,7 @@ def presentation(page):
     )
     dates = [(r["to"], r["from"]) for r in rows]
     assert dates == sorted(dates, reverse=True)
-    assert all(re.fullmatch(r"\d{4}\.\d{2}", r["text"]) and r["wrap"] == "nowrap" for r in rows)
+    assert all(re.fullmatch(r"\d{2}\.\d{4}", r["text"]) and r["wrap"] == "nowrap" for r in rows)
 
 
 def metric_columns_fit(page):
@@ -338,8 +338,13 @@ def run_shortfall(page, url, root):
     assert_free_pane_and_underwater_tooltip(page, checks)
     apply_settings(page, validation_percent=25)
     page.locator("#lookback + .plateau-dot").hover()
-    expect(page.locator("#plateau-tip")).to_contain_text("Проверка:")
-    expect(page.locator("#plateau-tip")).to_contain_text("Соседи на обучении")
+    # Review gen.1: the train/test period block and the neighbours heading are
+    # gone; the current value heads the neighbours list and is highlighted.
+    tip = page.locator("#plateau-tip")
+    expect(tip).not_to_contain_text("Проверка:")
+    expect(tip).not_to_contain_text("Соседи на обучении")
+    expect(tip).to_contain_text("Текущее значение")
+    expect(page.locator("#plateau-tip .tip-current")).to_have_count(1)
 
 
 def assert_free_pane_and_underwater_tooltip(page, checks) -> None:
@@ -419,6 +424,11 @@ def assert_free_pane_and_underwater_tooltip(page, checks) -> None:
         expect(tip).to_contain_text("по конец окна")
     expect(tip).to_contain_text(f"{episode['bars']} сесс.")
     expect(tip).to_contain_text("минимум эпизода")
+    expect(tip.locator("span.k", has_text="свободный капитал")).to_have_count(1)
+    expect(tip.locator("span.k", has_text="дефицит средств")).to_have_count(1)
+    expect(tip.locator("span.k", has_text="минимум эпизода")).to_have_count(1)
+    expect(tip.locator("b.loss")).to_have_count(1)
+    assert "−-" not in (tip.text_content() or "")
     expect(tip).to_contain_text(page.evaluate("x=>fmt(x,2)", episode["min"]))
     hover_bar(2)
     expect(tip).to_contain_text("свободный капитал")

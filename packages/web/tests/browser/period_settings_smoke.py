@@ -36,10 +36,13 @@ def validate_dialog(page):
     expect(page.locator("#global-margin-method")).to_have_value("constant_10pct_larger_leg")
     expect(page.locator("#global-margin-method option")).to_have_count(1)
     expect(page.locator("#margin-help")).to_contain_text("Не фактическое ГО ВТБ")
+    # The bar interval is a header control, not a dialog field.
     expect(page.locator('#global-timeframe[role="radiogroup"]')).to_be_visible()
     expect(page.locator('#global-timeframe [role=radio][data-value="1d"]')).to_have_attribute(
         "aria-checked", "true"
     )
+    assert page.locator("#global-timeframe").evaluate("n=>!n.closest('#global-settings')")
+    assert page.locator("#global-timeframe [role=radio]").all_text_contents() == ["1Ч", "1Д"]
     assert (
         dialog.locator(".settings-footer").evaluate("n=>getComputedStyle(n).position") == "sticky"
     )

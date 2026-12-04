@@ -21,8 +21,16 @@ def scenario(browser):
         page_session(browser, url + "/?universe=pair_screen") as page,
     ):
         ready(page)
+        # The trial budget is a header combobox with a fixed choice list.
+        trials = page.locator("#global-optuna-trials")
+        expect(trials).to_be_visible()
+        assert trials.locator("option").all_text_contents() == ["80", "160", "240", "320"]
+        trials.select_option("160")
+        page.wait_for_function(
+            'async()=> (await (await fetch("/api/settings")).json()).optuna_trials===160'
+        )
+        expect(trials).to_have_value("160")
         open_settings_modal(page)
-        page.locator("#global-optuna-trials").fill("3")
         page.locator("details:has(#search-start-parameters) summary").click()
         lookback = page.locator(
             '#search-start-parameters input[data-strategy="mean_reversion"][data-parameter="lookback"][data-role="start"]'
@@ -40,10 +48,10 @@ def scenario(browser):
         page.locator("#apply-settings").click()
         expect(page.locator("#global-settings")).not_to_be_visible()
         page.wait_for_function(
-            'async()=> (await (await fetch("/api/settings")).json()).optuna_trials===3'
+            'async()=> (await (await fetch("/api/settings")).json()).optuna_trials===160'
         )
         open_settings_modal(page)
-        expect(page.locator("#global-optuna-trials")).to_have_value("3")
+        expect(page.locator("#global-optuna-trials")).to_have_value("160")
         expect(lookback).to_have_value("7")
         expect(page.locator("#global-optuna-startup-trials")).to_have_value("0")
         expect(low).to_have_value("6")
@@ -68,8 +76,9 @@ def scenario(browser):
         page.locator("#cancel-settings").click()
         page.reload()
         ready(page)
+        expect(page.locator("#global-optuna-trials")).to_have_value("160")
         open_settings_modal(page)
-        expect(page.locator("#global-optuna-trials")).to_have_value("3")
+        expect(page.locator("#global-optuna-trials")).to_have_value("160")
         expect(lookback).to_have_value("7")
         expect(page.locator("#global-optuna-startup-trials")).to_have_value("0")
         expect(low).to_have_value("6")

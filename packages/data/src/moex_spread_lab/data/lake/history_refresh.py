@@ -16,6 +16,7 @@ from moex_spread_lab.data import universe
 from moex_spread_lab.data.iss.iss_http import (
     HISTORY_FIELDS,
     IssHistoryError,
+    IssHistoryStructureError,
     fetch_history,
     history_rows,
     history_url,
@@ -148,6 +149,7 @@ def _obtain(
     query: dict[str, Any],
     opener: Callable[..., Any],
     cancelled: Callable[[], None],
+    rejections: list[dict[str, str]],
 ) -> tuple[dict[str, Any], dict[str, Any] | None, dict[str, bytes]]:
     _seed(root, directory, query)
     try:
@@ -156,7 +158,7 @@ def _obtain(
     except (OSError, ValueError):
         pass
     cancelled()
-    reused = find_equivalent_history(root, query)
+    reused = find_equivalent_history(root, query, rejections)
     if reused is not None:
         return reused
     cancelled()
@@ -167,10 +169,11 @@ def _obtain(
         result = _read(directory, query, opener=opener)
         _validate_rows(result, query)
         return result, None, _query_files(directory, query, result)
-    except IssHistoryError as exc:
-        if any(word in str(exc).lower() for word in ("cursor", "неполная", "invalid", "columns")):
-            for page in directory.glob(f"{_prefix(query)}*.json"):
-                page.unlink()
+    except IssHistoryStructureError:
+        # Only a malformed or incomplete response condemns the retained pages;
+        # a transport failure keeps them for the next attempt.
+        for page in directory.glob(f"{_prefix(query)}*.json"):
+            page.unlink()
         raise
 
 
@@ -198,9 +201,12 @@ def prepare_history(
             )
         directory = staging / HISTORY_GENERATION / query["folder"]
         report: dict[str, Any] = {"id": f"history:{query['folder']}:{_prefix(query)}", **query}
+        rejections: list[dict[str, str]] = []
         try:
             _validate_query(query)
-            result, view, query_files = _obtain(root, directory, query, opener, cancelled)
+            result, view, query_files = _obtain(
+                root, directory, query, opener, cancelled, rejections
+            )
             cancelled()
             files.update(query_files)
             if view is not None:
@@ -230,6 +236,8 @@ def prepare_history(
             reports.append({**report, "obtained": False, "reason_code": failure(exc)})
         except (OSError, ValueError, KeyError, TypeError):
             reports.append({**report, "obtained": False, "reason_code": "invalid_data"})
+        if rejections:
+            reports[-1]["equivalent_rejections"] = rejections
     if reports and all(report["obtained"] for report in reports):
         body = {
             "schema_version": "msl.history-requirements.v1",

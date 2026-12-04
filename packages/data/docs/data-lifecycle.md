@@ -260,6 +260,17 @@ unchanged under their original query names in generation-owned history. All thre
 legacy history namespaces are promoted on first migration so that adding calendar
 source pages cannot shadow or drop the rest of the calendar snapshot.
 
+Every rejected reuse candidate is recorded in that query's refresh report as
+`equivalent_rejections` (candidate page and exception reason), and the key is
+present only when a candidate was rejected. Retained raw pages are purged only
+on a typed `IssHistoryStructureError`: a malformed block, a short, long or
+non-list row (ISS history rows are decoded strictly and never truncated or
+skipped), a bad or changing cursor, an incomplete row count, or a non-JSON body.
+A transport failure keeps them, whatever its message text. Before any manifest
+has been published, `coverage_health` reports a local preview with
+`published: false` and `manifest_sha256: null`, not a digest of a document that
+was never written.
+
 The final candidate rechecks each view's exact target, lifetime evidence and bound
 source-page checksums; the mart binds the descriptors in its canonical manifest.
 Runtime individual and batched history readers read the original mart pages,

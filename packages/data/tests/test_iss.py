@@ -907,18 +907,22 @@ class IssHttpContractTests(unittest.TestCase):
 
 
 class IssHistoryContractTests(unittest.TestCase):
-    def test_history_decoder_preserves_tolerant_rows(self):
-        from moex_spread_lab.data.iss.catalog import IssHistoryError, _history_rows
+    def test_history_decoder_rejects_short_long_and_non_list_rows(self):
+        from moex_spread_lab.data.iss.catalog import _history_rows
+        from moex_spread_lab.data.iss.iss_http import IssHistoryStructureError
 
-        block = {
-            "columns": ["TRADEDATE", "CLOSE"],
-            "data": [["2026-01-01"], "bad", ["2026-01-02", 2, 3]],
-        }
+        columns = ["TRADEDATE", "CLOSE"]
         self.assertEqual(
-            _history_rows(block, "history"),
-            [{"TRADEDATE": "2026-01-01"}, {"TRADEDATE": "2026-01-02", "CLOSE": 2}],
+            _history_rows({"columns": columns, "data": [["2026-01-01", 1]]}, "history"),
+            [{"TRADEDATE": "2026-01-01", "CLOSE": 1}],
         )
-        with self.assertRaisesRegex(IssHistoryError, "malformed ISS block"):
+        for index, bad in enumerate((["2026-01-01"], "bad", ["2026-01-02", 2, 3])):
+            data = [["2026-01-03", 3]] * index + [bad]
+            with self.assertRaisesRegex(
+                IssHistoryStructureError, rf"invalid width: history\[{index}\]"
+            ):
+                _history_rows({"columns": columns, "data": data}, "history")
+        with self.assertRaisesRegex(IssHistoryStructureError, "ISS block is malformed"):
             _history_rows({}, "history")
 
     def test_history_pagination_cache_deduplication_and_empty(self):

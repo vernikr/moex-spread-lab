@@ -193,25 +193,21 @@ def _candles_url(
 
 
 def decode_rows(
-    block: Any, name: str, *, error: type[W0Error] = IssIntakeError, strict: bool = True
+    block: Any, name: str, *, error: type[W0Error] = IssIntakeError
 ) -> list[dict[str, Any]]:
+    """Decode one ISS block; a non-list or wrong-width row rejects the whole block."""
     if (
         not isinstance(block, dict)
         or not isinstance(cast(dict[str, Any], block).get("columns"), list)
         or not isinstance(cast(dict[str, Any], block).get("data"), list)
     ):
-        message = f"ISS block is malformed: {name}" if strict else f"malformed ISS block: {name}"
-        raise error(message)
+        raise error(f"ISS block is malformed: {name}")
     columns = cast(list[str], block["columns"])
     result: list[dict[str, Any]] = []
     for index, values in enumerate(cast(list[Any], block["data"])):
-        if not isinstance(values, list) or (
-            strict and len(cast(list[Any], values)) != len(columns)
-        ):
-            if strict:
-                raise error(f"ISS row has invalid width: {name}[{index}]")
-            continue
-        result.append(dict(zip(columns, cast(list[Any], values), strict=strict)))
+        if not isinstance(values, list) or len(cast(list[Any], values)) != len(columns):
+            raise error(f"ISS row has invalid width: {name}[{index}]")
+        result.append(dict(zip(columns, cast(list[Any], values), strict=True)))
     return result
 
 
@@ -316,6 +312,18 @@ class IssHistoryError(W0Error):
     """Raised when an ISS EOD history request or response fails validation."""
 
 
+class IssHistoryStructureError(IssHistoryError):
+    """A history response arrived but is malformed or incomplete; its pages are not reusable.
+
+    Transport failures stay plain `IssHistoryError`: retained good pages survive them.
+    """
+
+
+def _structural(error: type[W0Error]) -> type[W0Error]:
+    """Use the structural subtype whenever it still satisfies the caller's error type."""
+    return IssHistoryStructureError if issubclass(IssHistoryStructureError, error) else error
+
+
 HISTORY_JSON_CACHE: _HashedJSONCache[tuple[str, int, int, int, int], tuple[dict[str, Any], str]] = (
     _HashedJSONCache(HTTP_CACHE_ENTRIES)
 )
@@ -357,7 +365,7 @@ def fetch_history_json(
             time.sleep(min(ISS_BACKOFF_CAP_S, ISS_BACKOFF_BASE_S * attempt))
     value = decode_json(
         raw,
-        error=error,
+        error=_structural(error),
         invalid=f"history response is not JSON: {url}",
         not_object=f"history response is not an object: {url}",
     )
@@ -367,7 +375,7 @@ def fetch_history_json(
 def history_rows(
     block: Any, name: str, *, error: type[W0Error] = IssHistoryError
 ) -> list[dict[str, Any]]:
-    return decode_rows(block, name, error=error, strict=False)
+    return decode_rows(block, name, error=_structural(error))
 
 
 def history_url(
@@ -461,10 +469,10 @@ def parse_history_total(payload: dict[str, Any], error: type[W0Error], start: in
     cursor_rows = history_rows(payload.get("history.cursor"), "history.cursor", error=error)
     total = cursor_rows[0].get("TOTAL") if len(cursor_rows) == 1 else None
     if type(total) is not int or total < 0:
-        raise error("ISS history cursor has no valid total")
+        raise _structural(error)("ISS history cursor has no valid total")
     index = cursor_rows[0].get("INDEX", start)
     if type(index) is not int or index != start:
-        raise error(f"ISS history cursor index does not match start {start}")
+        raise _structural(error)(f"ISS history cursor index does not match start {start}")
     return total
 
 
@@ -473,7 +481,7 @@ def _consistent_history_total(
 ) -> int | None:
     current = parse_history_total(payload, cfg.error, start)
     if previous is not None and current != previous:
-        raise cfg.error(f"ISS history cursor total changed for {cfg.secid} at {start}")
+        raise _structural(cfg.error)(f"ISS history cursor total changed for {cfg.secid} at {start}")
     return current
 
 
@@ -501,7 +509,7 @@ def _paginate_history_pages(
         if len(block_rows) < HISTORY_PAGE_SIZE:
             break
     if total is not None and len(all_rows) != total:
-        raise cfg.error(
+        raise _structural(cfg.error)(
             f"Неполная история ISS {cfg.secid}: получено строк {len(all_rows)} из {total}."
         )
     return all_rows, hashes, page, page_cache

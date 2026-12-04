@@ -139,8 +139,11 @@ def _candidate(path: Path, folder: str, secid: str) -> dict[str, Any]:
 
 
 def find_equivalent_history(
-    root: Path, target: dict[str, Any]
+    root: Path,
+    target: dict[str, Any],
+    rejections: list[dict[str, str]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, bytes]] | None:
+    """Reuse the first verifiable superset history; record why other candidates failed."""
     for folder in HISTORY_FOLDERS:
         for path in sorted(history_directory(root, folder).glob(f"{target['secid']}-*-0.json")):
             try:
@@ -149,8 +152,14 @@ def find_equivalent_history(
                 _, pages, files = _read_source(root, target, source)
                 view = {"target": target, "source": source, "instrument_life": life, "pages": pages}
                 return validate_view(root, view), view, files
-            except (OSError, ValueError, KeyError, TypeError):
-                continue
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                if rejections is not None:
+                    rejections.append(
+                        {
+                            "candidate": f"{folder}/{path.name}",
+                            "reason": f"{type(exc).__name__}: {exc}",
+                        }
+                    )
     return None
 
 

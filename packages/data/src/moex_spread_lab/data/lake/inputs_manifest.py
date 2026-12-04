@@ -366,16 +366,24 @@ def coverage_health_from_mart(
     terms = {row["secid"]: row for row in mart.contracts()}
     return {
         **_summarize_manifest(manifest.get("pairs", {}), timeframe=timeframe),
+        "published": True,
         "manifest_sha256": digest,
         "contracts_missing": _missing_terms_for(manifest, terms),
     }
 
 
 def coverage_health(root: Path, *, timeframe: str = "1d") -> dict[str, Any]:
-    manifest = read_inputs_manifest(root) or build_inputs_manifest(root)
+    """Summarize the published manifest, or a local preview marked as unpublished.
+
+    A preview has no published identity, so it reports `manifest_sha256: None`
+    instead of the digest of a document that was never written.
+    """
+    published = read_inputs_manifest(root)
+    manifest = published or build_inputs_manifest(root)
     summary = _summarize_manifest(manifest.get("pairs", {}), timeframe=timeframe)
     return {
         **summary,
-        "manifest_sha256": manifest.get("manifest_sha256"),
+        "published": published is not None,
+        "manifest_sha256": published.get("manifest_sha256") if published else None,
         "contracts_missing": _missing_terms(root, manifest),
     }

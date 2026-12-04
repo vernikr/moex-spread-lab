@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -95,7 +96,11 @@ def test_h1_mirror_is_mutable_and_cached_reads_follow_replacement(tmp_path: Path
     assert reader.read(path).backend == "parquet"
     payload = json.loads(path.read_text())
     payload["rows"][0]["close"] = 105.0
+    before = path.stat().st_mtime_ns
     path.write_text(json.dumps(payload))
+    # The read cache is keyed by (mtime_ns, size) by design; a same-size rewrite inside one
+    # coarse filesystem timestamp tick is indistinguishable, so make the edit observable.
+    os.utime(path, ns=(before + 1_000_000, before + 1_000_000))
     assert reader.read(path).backend == "legacy_json"
     assert reader.read(path).rows[0]["close"] == 105.0
     with pytest.raises(DataLakeError, match="SHA-256"):

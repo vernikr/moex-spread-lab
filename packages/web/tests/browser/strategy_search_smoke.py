@@ -158,16 +158,16 @@ def hierarchy_steps(page, runs):
         )
     initial, count = page.evaluate("payload.run_id"), len(runs)
     leaf(page, PAIR).locator("input").check()
-    for control in (
-        branch(page, PAIR_B).locator("input"),
-        page.locator("#all-assets"),
-        page.locator("#all-windows"),
-    ):
-        expect(control).to_have_attribute("aria-checked", "mixed")
-    assert page.locator("#all-windows").evaluate("n=>n.indeterminate")
+    # The pair is the branch's only selectable window: integrals count enabled
+    # leaves only, so the branch and its window list are fully checked while the
+    # global asset integral stays mixed.
+    for control in (branch(page, PAIR_B).locator("input"), page.locator("#all-windows")):
+        expect(control).to_have_attribute("aria-checked", "true")
+    expect(page.locator("#all-assets")).to_have_attribute("aria-checked", "mixed")
+    assert page.locator("#all-assets").evaluate("n=>n.indeterminate")
     assert len(runs) == count and page.evaluate("payload.run_id") == initial
     page.locator("#all-assets").check()
-    assert page.evaluate("checked.size===leaves.size")
+    assert page.evaluate("checked.size===[...leaves.values()].filter(l=>l.enabled).length")
     page.locator("#all-windows").uncheck()
     expect(branch(page, CAL_B).locator("input")).to_be_checked()
     expect(branch(page, PAIR_B).locator("input")).not_to_be_checked()

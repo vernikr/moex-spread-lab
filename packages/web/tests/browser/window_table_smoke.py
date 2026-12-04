@@ -148,7 +148,7 @@ def ledger_steps(page):
     ):
         assert metadata in text
     assert any(r["period"] == "validation" for r in rows)
-    expect(page.locator("#ev-selection")).to_contain_text("размер: авто")
+    expect(page.locator("#ev-selection")).to_contain_text("размер: по свободному капиталу")
     assert {r["date"]: int(r["entry_contracts"]) for r in rows if int(r["entry_contracts"])} == {
         t["entry"]["date"]: t["quantity"] for t in page.evaluate("payload.trades")
     }

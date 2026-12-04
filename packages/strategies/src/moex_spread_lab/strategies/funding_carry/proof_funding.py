@@ -21,6 +21,7 @@ from moex_spread_lab.core.history_support import (
 from moex_spread_lab.core.settings import EvaluationSplit
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.data import universe as _catalog
+from moex_spread_lab.data.lake.history_windows import published_windows
 
 from ..pair_data import (
     history_source,
@@ -72,9 +73,16 @@ class ProofFunding:
         self._timelines: dict[tuple[Path, str, str, str], FundingTimeline] = {}
         self._sessions: dict[tuple[Path, str, str, str], frozenset[str]] = {}
         self._market_dates: set[str] | None = None
+        self._windows: dict[str, tuple[str, str]] | None = None
+
+    def window(self, pair_id: str) -> tuple[str, str]:
+        """Funding-history query window published with the active generation (#459)."""
+        if self._windows is None:
+            self._windows = published_windows(self.inputs.root)
+        return self._windows.get(pair_id) or HISTORY_WINDOWS[pair_id]
 
     def source(self, pair_id: str, secid: str) -> dict[str, Any]:
-        first, last = HISTORY_WINDOWS[pair_id]
+        first, last = self.window(pair_id)
         directory = self.inputs.history_cache(pair_id)
         key = (directory, secid, first, last)
         if key not in self._sources:
@@ -83,7 +91,7 @@ class ProofFunding:
 
     def session_days(self, pair: Mapping[str, str]) -> frozenset[str]:
         pid, near = pair["pair_id"], pair["near"]
-        start, end = HISTORY_WINDOWS[pid]
+        start, end = self.window(pid)
         key = (self.inputs.history_cache(pid), near, start, end)
         if key not in self._sessions:
             candles = self.inputs.bars(pid, near, columns=("begin",)).rows
@@ -120,7 +128,7 @@ class ProofFunding:
 
     def timeline(self, pair: Mapping[str, str]) -> FundingTimeline:
         pid, near = pair["pair_id"], pair["near"]
-        start, end = HISTORY_WINDOWS[pid]
+        start, end = self.window(pid)
         key = (self.inputs.history_cache(pid), near, start, end)
         if key not in self._timelines:
             published = published_rates(near, self.source(pid, near)["rows"])
@@ -157,7 +165,7 @@ class ProofFunding:
             seen: set[tuple[Path, str, str, str]] = set()
             for p in PAIRS:
                 pid = p["pair_id"]
-                a, b = HISTORY_WINDOWS[pid]
+                a, b = self.window(pid)
                 for secid in (p["near"], p["far"]):
                     directory = self.inputs.history_cache(pid)
                     key = (directory, secid, a, b)

@@ -18,6 +18,7 @@ from moex_spread_lab.core.timeframes import DEFAULT_TIMEFRAME, TimeframeSpec, ge
 from moex_spread_lab.core.w0 import W0Error, validate_contract_terms
 from moex_spread_lab.data import universe as _catalog
 from moex_spread_lab.data.lake.bar_types import DataLakeError
+from moex_spread_lab.data.lake.history_windows import history_window
 from moex_spread_lab.data.lake.inputs_manifest import read_inputs_manifest
 from moex_spread_lab.strategies.registry import builtin_pair_strategies
 
@@ -294,7 +295,7 @@ def _catalog_pair_entry(
             inputs.benchmark,
             inputs.contracts,
         )
-    start, end = HISTORY_WINDOWS[pair_id]
+    start, end = history_window(inputs.root, pair_id)
     funding_files = (
         inputs.history_cache(pair_id) / f"{near}-{start}-{end}-0.json",
         inputs.history_cache(pair_id) / f"{far}-{start}-{end}-0.json",

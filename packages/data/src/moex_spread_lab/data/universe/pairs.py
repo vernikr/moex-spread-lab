@@ -35,6 +35,8 @@ PERPETUAL_HISTORY_STARTS: dict[str, str] = {
     "EURRUBF": "2022-04-26",
     "BTCUSDF": "2026-09-22",
 }
+# Static window end: a floor for funding-history query windows, not a ceiling (#459).
+# Refresh extends active pairs to its `as_of` horizon (`lake.history_windows`).
 PERPETUAL_HISTORY_TILL = "2026-10-27"
 HISTORICAL_FAR_BY_NEAR: dict[str, tuple[str, ...]] = {
     "CNYRUBF": _codes(

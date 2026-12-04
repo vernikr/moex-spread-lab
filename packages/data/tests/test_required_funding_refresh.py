@@ -35,7 +35,7 @@ def options(tmp_path, monkeypatch):
     monkeypatch.setitem(universe.HISTORY_WINDOWS, PAIR["pair_id"], (FIRST, LAST))
     monkeypatch.setattr(iss_http.time, "sleep", lambda _: None)
     add_mart_support(tmp_path, (PAIR["near"], PAIR["far"]))
-    return RefreshOptions(registry=(PAIR,), timeframes=("1d",), sleep_fn=lambda _: None)
+    return RefreshOptions(registry=(PAIR,), timeframes=("1d",), sleep_fn=lambda _: None, as_of=LAST)
 
 
 def _transport(calls, *, fail=None, rate=0.25, total=2, missing_field=False):

@@ -13,6 +13,7 @@ from typing import Any
 
 from moex_spread_lab.data import universe as _catalog
 from moex_spread_lab.data.iss.catalog import IssHistoryError, fetch_history
+from moex_spread_lab.data.lake.history_windows import history_window
 
 from .mart_sources import (
     mart_benchmark_rows_for,
@@ -77,7 +78,7 @@ def history_source(
     fetch_fn: Callable[..., dict[str, Any]] = fetch_history,
 ) -> dict[str, Any]:
     """Read one leg's ISS history pages from the pair's offline cache only."""
-    start, end = HISTORY_WINDOWS[pair_id]
+    start, end = history_window(root, pair_id)
     cache_dir = history_cache_dir(root, pair_id)
     if fetch_fn is fetch_history:
         mart_res = mart_fetch_history(root, cache_dir, secid, start, end, error=IssHistoryError)

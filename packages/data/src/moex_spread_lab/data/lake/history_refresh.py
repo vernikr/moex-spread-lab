@@ -33,22 +33,24 @@ from .history_reuse import (
     read_views,
     validate_view,
 )
+from .history_windows import (
+    HISTORY_REQUIREMENTS,
+    REQUIREMENTS_SCHEMA,
+    document_windows,
+    planned_windows,
+)
 
 HISTORY_GENERATION = "data/w1/history"
-HISTORY_REQUIREMENTS = "data/w1/history-requirements.json"
 
 
 def required_history(segments: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Keep exact consumer query windows; candle/lifetime clipping is not query identity."""
+    windows = planned_windows(segments)
     queries: dict[tuple[str, str, str, str], dict[str, Any]] = {}
     for seg in segments:
-        if seg["near"] not in universe.PERPETUAL_HISTORY_STARTS:
+        if seg["pair_id"] not in windows:
             continue
-        # Raw prices may still be retained, but a wholly unsupported pair must
-        # not require an otherwise unused funding-history query for refresh.
-        if seg.get("window_till") and not supported_day(seg["near"], seg["window_till"]):
-            continue
-        first, last = universe.HISTORY_WINDOWS[seg["pair_id"]]
+        first, last = windows[seg["pair_id"]]
         folder = universe.pair_history_folder(seg["pair_id"])
         for leg in ("near", "far"):
             key = folder, seg[leg], first, last
@@ -240,8 +242,9 @@ def prepare_history(
             reports[-1]["equivalent_rejections"] = rejections
     if reports and all(report["obtained"] for report in reports):
         body = {
-            "schema_version": "msl.history-requirements.v1",
+            "schema_version": REQUIREMENTS_SCHEMA,
             "queries": queries,
+            "windows": {pid: list(w) for pid, w in sorted(planned_windows(segments).items())},
         }
         files[HISTORY_REQUIREMENTS] = canonical_bytes(body)
         files[VIEWS_PATH] = canonical_bytes(
@@ -286,11 +289,12 @@ def validate_required_history(root: Path, expected: list[dict[str, Any]] | None 
     if not isinstance(value, dict):
         raise DataLakeError("invalid history requirements")
     document = cast(dict[str, Any], value)
-    if document.get("schema_version") != "msl.history-requirements.v1":
+    if document.get("schema_version") != REQUIREMENTS_SCHEMA:
         raise DataLakeError("invalid history requirements")
     queries: object = document.get("queries")
     if not isinstance(queries, list) or (expected is not None and queries != expected):
         raise DataLakeError("required history inventory differs from refresh plan")
+    document_windows(document)
     views = {query_key(v["target"]): v for v in read_views(root)}
     for raw_query in cast(list[Any], queries):
         if not isinstance(raw_query, dict):

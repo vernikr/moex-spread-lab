@@ -81,7 +81,9 @@ def options(monkeypatch, tmp_path):
     )
     add_mart_support(tmp_path)
     monkeypatch.setitem(universe.HISTORY_WINDOWS, PAIR["pair_id"], ("2026-06-01", "2026-06-02"))
-    return RefreshOptions(registry=(PAIR,), timeframes=("1h",), sleep_fn=lambda _: None)
+    return RefreshOptions(
+        registry=(PAIR,), timeframes=("1h",), sleep_fn=lambda _: None, as_of="2026-06-02"
+    )
 
 
 def refresh(root, options, calls, **transport_options):
@@ -281,9 +283,8 @@ def test_request_read_lock_delays_global_switch(tmp_path, options):
 
 def test_incremental_request_reuses_watermark_and_overlap(tmp_path, options, monkeypatch):
     assert refresh(tmp_path, options, [])["applied"]
-    monkeypatch.setitem(universe.HISTORY_WINDOWS, PAIR["pair_id"], ("2026-06-01", "2026-06-03"))
     calls = []
-    result = refresh(tmp_path, options, calls)
+    result = refresh(tmp_path, replace(options, as_of="2026-06-03"), calls)  # horizon moves
     assert result["applied"]
     assert len(calls) == 2
     assert all(parse_qs(urlsplit(url).query)["from"] == ["2026-06-01"] for url in calls)

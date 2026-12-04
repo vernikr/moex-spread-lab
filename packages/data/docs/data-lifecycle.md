@@ -222,10 +222,31 @@ online intake is required; no runtime reader repairs them silently.
 ### Required published funding history in global refresh
 
 The explicit live provider derives exact history queries for both legs of funded
-perpetual pairs from `universe.HISTORY_WINDOWS` and `pair_history_folder`, the same
-query identity used by carry and proof readers. It deduplicates across pairs and
-timeframes; a candle lifetime intersection does not silently change the history
-URL expected by a consumer. This does not extend the frozen research horizon.
+perpetual pairs, in the `pair_history_folder` namespace, and deduplicates them
+across pairs and timeframes. Each refresh has one explicit horizon: its `as_of`,
+which defaults to the refresh date and is resolved once per run. A pair's
+coverage window (`pair_window`) ends at `min(as_of, leg expiries)`. The static
+end in `universe.HISTORY_WINDOWS` (`PERPETUAL_HISTORY_TILL`) is no longer a
+ceiling (#459). It remains one only when the contract book knows no expiry for
+either leg. The funding-history query window
+(`history_windows.planned_windows`) keeps the static start, and its end is
+`max(static end, coverage end)`:
+
+- an active pair includes every session up to the horizon;
+- once a leg expires, the end freezes at that expiry;
+- a pair that expired before the static end keeps its historical query
+  identity and cached pages.
+
+The refresh publishes these windows in `data/w1/history-requirements.json`
+(`windows`, checked against the published `queries`). Offline carry and proof
+readers resolve their query window from that file
+(`history_windows.history_window`), never from the wall clock, and fall back to
+the static window for generations that predate it. An offline rebuild is
+therefore bounded by the verified active generation. A candle lifetime
+intersection does not change the history URL a consumer expects. The unchanged
+fast path still applies within one horizon. A later horizon is a new plan, and
+its active-pair queries are fetched again, because an older, narrower response
+cannot cover them.
 Calendar-only history requirements remain a separate universe and are not inferred
 from this funding list.
 

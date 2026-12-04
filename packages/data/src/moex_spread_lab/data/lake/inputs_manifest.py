@@ -60,13 +60,17 @@ def load_contracts(root: Path) -> dict[str, dict[str, Any]]:
 def pair_window(
     pair: dict[str, str], instruments: dict[str, dict[str, Any]], as_of: str | None
 ) -> tuple[str, str, str | None]:
-    start, end = _universe.HISTORY_WINDOWS.get(pair["pair_id"], ("", ""))
+    # With a known leg expiry the static window end is not a ceiling (#459): the
+    # pair is bounded by its expiries and the explicit `as_of` horizon (default
+    # today). Without one, the static end keeps the window deterministic.
+    start, static_end = _universe.HISTORY_WINDOWS.get(pair["pair_id"], ("", ""))
     expiries = [str(instruments.get(pair[leg], {}).get("expiry") or "") for leg in ("near", "far")]
     starts = [
         str(instruments.get(pair[leg], {}).get("start_date") or "") for leg in ("near", "far")
     ]
     start = max([start, *starts])
-    ends = [value for value in (end, *expiries, as_of or date.today().isoformat()) if value]
+    ceiling = "" if any(expiries) else static_end
+    ends = [value for value in (ceiling, *expiries, as_of or date.today().isoformat()) if value]
     return start, min(ends) if ends else "", min(filter(None, expiries), default=None)
 
 

@@ -6,6 +6,7 @@ import io
 import json
 import threading
 import urllib.request
+from datetime import date
 from functools import partial
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
@@ -13,6 +14,7 @@ from typing import ClassVar
 
 from candle_evidence_fixtures import session_response
 from moex_spread_lab.data import universe
+from moex_spread_lab.data.lake import refresh_orchestrator
 from moex_spread_lab.strategies.pair_screener import ScreenerInputs
 from moex_spread_lab.web.server import ScreenerStore, make_handler
 
@@ -97,6 +99,13 @@ def test_production_http_route_reaches_iss_and_publishes(tmp_path, monkeypatch):
     monkeypatch.delenv("MOEX_OFFLINE_ONLY", raising=False)
     for pair in universe.PAIRS:
         monkeypatch.setitem(universe.HISTORY_WINDOWS, pair["pair_id"], ("2026-06-01", "2026-06-02"))
+
+    class RefreshDay(date):
+        @classmethod
+        def today(cls):  # the route refreshes "as of today"; pin the horizon (#459)
+            return cls(2026, 6, 2)
+
+    monkeypatch.setattr(refresh_orchestrator, "date", RefreshDay)
     calls = []
     for name in ("spread-history-cache", "carry-history-cache", "carry-screen-history-cache"):
         (tmp_path / "data" / name).mkdir(parents=True, exist_ok=True)

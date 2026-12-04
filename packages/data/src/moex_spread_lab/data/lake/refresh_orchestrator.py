@@ -7,7 +7,7 @@ import os
 import shutil
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -494,5 +494,8 @@ def run_refresh(
             if on_progress:
                 on_progress(event)
 
-        report = _run(resolved, fetcher, options, measured, check_cancelled)
+        # One explicit horizon per refresh (#459): plan, history queries and manifest
+        # share it, even if the refresh crosses midnight.
+        horizon = replace(options, as_of=options.as_of or date.today().isoformat())
+        report = _run(resolved, fetcher, horizon, measured, check_cancelled)
         return _save_report(resolved, {**report, "phase_timings_seconds": timings})

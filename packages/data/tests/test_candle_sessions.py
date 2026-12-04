@@ -173,7 +173,9 @@ def test_global_refresh_rejects_missing_daily_evidence_and_preserves_generation(
     pair = {"pair_id": "NEAR/FAR", "near": "NEAR", "far": "FAR"}
     monkeypatch.setitem(universe.HISTORY_WINDOWS, pair["pair_id"], ("2022-11-16", "2022-11-30"))
     add_mart_support(tmp_path, ("NEAR", "FAR"))
-    options = RefreshOptions(registry=(pair,), timeframes=("1d",), rate_limit_sec=0)
+    options = RefreshOptions(
+        registry=(pair,), timeframes=("1d",), rate_limit_sec=0, as_of="2022-11-30"
+    )
 
     def provider(seg, *, omit=False):
         files = {}

@@ -193,6 +193,14 @@ class FundedSizingTests(unittest.TestCase):
         second = _get_or_build_scan_columns(rows_b, terms, marks, cache, "cut")
         self.assertEqual(list(second[2]), [0.0, 10.0])
         self.assertIs(_get_or_build_scan_columns(rows_b, terms, marks, cache, "cut"), second)
+        for row in rows_b:
+            row.update(spread_volume=100, near_volume=100, far_volume=100)
+        five = _get_or_build_scan_columns(rows_b, terms, marks, cache, "volume")
+        ten_terms = Terms(unit, contracts, ResearchSettings(entry_volume_cap_percent=10))
+        ten = _get_or_build_scan_columns(rows_b, ten_terms, marks, cache, "volume")
+        self.assertIsNot(five, ten)
+        self.assertEqual(list(five[8]), [5, 5])
+        self.assertEqual(list(ten[8]), [10, 10])
 
     def test_a_native_contract_without_a_known_tariff_group_fails_closed(self):
         cases = (
@@ -216,6 +224,9 @@ class FundedSizingTests(unittest.TestCase):
             all("VM-буфер" not in note and "3×ГО" not in note for note in sized["notes"])
         )
         self.assertTrue(all("stress_reserve_enforced" not in t["sizing"] for t in sized["trades"]))
+        self.assertEqual(sized["sizing"]["entry_volume_cap_percent"], 5.0)
+        self.assertTrue(all(not any(key.startswith("_") for key in t) for t in sized["trades"]))
+        self.assertTrue(all(t["sizing"]["reference_volume"] == 1_000_000 for t in sized["trades"]))
 
     def test_a_missing_exit_mark_fails_closed(self):
         for metrics_only in (False, True):
@@ -581,7 +592,6 @@ class SameBarRoundTripTests(unittest.TestCase):
                 array("B", [1, 1, 1, 1, 1, 1]),
                 array("B", [1, 1, 1, 1, 1, 1]),
                 array("B", [1, 1, 1, 0, 1, 1]),
-                array("d", [1000.0] * 6),
                 array("i", [100000] * 6),
                 rows,
                 specs,
@@ -662,7 +672,6 @@ class BoundedQuantitySearchTests(unittest.TestCase):
             array("B", [1] * 6),
             array("B", [1] * 6),
             array("B", [1, 1, 1, 1, 1, 1]),
-            array("d", [1000.0] * 6),
             array("i", [10_000_000] * 6),
             rows,
             specs,

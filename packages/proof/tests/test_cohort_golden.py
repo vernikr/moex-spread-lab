@@ -64,7 +64,7 @@ from proof_fixtures import fixture
 # Re-recorded for #508: entry_volume_cap_percent (5% default) caps every entry quantity
 # to 5% of the fill bar's reference volume. Trade sizes, cash paths and aggregates moved
 # wholesale in both the legacy (annual-excess.v1 projection) and current modes.
-LEGACY_NUMERIC_DIGEST = "290a1b8442048d0bea59b5dd0b8c5fa2cf52c14eedfbf53cace280b37526cfde"
+LEGACY_NUMERIC_DIGEST = "b9ebff1a2b7c8962cdccd29a22221c5a78f2a53e2b0f3b45da5e2baad309423f"
 # Platform-independent: floats rounded to 9 decimals, generated ids replaced.
 # Re-recorded for #499: every proof now sizes from free capital, so this cohort's
 # quantities, cash paths and aggregates moved wholesale; the fixed-quantity mode and
@@ -75,7 +75,7 @@ LEGACY_NUMERIC_DIGEST = "290a1b8442048d0bea59b5dd0b8c5fa2cf52c14eedfbf53cace280b
 # Re-recorded for #508 (with LEGACY_NUMERIC_DIGEST): entry_volume_cap_percent caps every
 # entry quantity to 5% of the fill bar's reference volume, so quantities, cash paths and
 # aggregates moved wholesale in both modes.
-NUMERIC_DIGEST = "a418c20c22c58f8a42d838454aafd7ccd8b6666722c9bde1fc13b9bb0e071fae"
+NUMERIC_DIGEST = "0b6ce4e2db360e43e5d6e98c78e7d8c9f89c76c7ded36af71ef6fc07ac7bdf0f"
 ROUND_DIGITS = 9
 
 

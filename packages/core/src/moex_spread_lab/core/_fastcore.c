@@ -488,11 +488,9 @@ static PyObject *fast_mean_reversion_scan(PyObject *Py_UNUSED(self), PyObject *a
 /* 6. Max-affordable sizing — zero-copy buffers/lists; scalar_only=1 returns the scalar summary (Optuna path). */
 typedef struct TradeSpec { Py_ssize_t orig_idx; Py_ssize_t entry_idx; Py_ssize_t exit_idx; int sign; int open_at_end;
     double entry_spread_fill; double exit_spread_fill; double entry_margin; double ec[3]; double xc[3];
-    double exit_point; Py_ssize_t quantity; double margin_rub; double gross_rub; double pos_mark; double entry_scaled[3];
-    double exit_scaled[3]; int has_exit_costs;
-} TradeSpec; static Py_ssize_t funding_quantity(const TradeSpec *owner, int unit_funding_contracts) {
-    return (owner != NULL && unit_funding_contracts) ? owner->quantity : 0;
-}
+    double exit_point; Py_ssize_t quantity; double margin_rub; double posted_margin; double exit_reserve;
+    double gross_rub; double pos_mark; double entry_scaled[3]; double exit_scaled[3]; int has_exit_costs;
+} TradeSpec;
 static int check_trade_specs(const TradeSpec *specs, Py_ssize_t n_trades, Py_ssize_t n) {
     for (Py_ssize_t t = 0; t < n_trades; t++) { const TradeSpec *sp = &specs[t];
         if (sp->orig_idx < 0 || sp->orig_idx >= n_trades || sp->entry_idx < 0 ||
@@ -545,9 +543,8 @@ static int parse_double_item(PyObject *obj, double *out) {
 }
 typedef struct { int funding_only; double initial; } SizingRules;
 typedef struct { Py_ssize_t i; int is_elig, is_exit_elig, unit_funding_contracts;
-    double spread_i, point_i, daily, cost, fill_wealth;
-    TradeSpec *open[MOEX_MAX_OPEN_TRADES]; int open_n;
-    TradeSpec *funding[2 * MOEX_MAX_OPEN_TRADES]; int funding_n;
+    double spread_i, point_i, daily, cost, fill_wealth, peak_margin;
+    TradeSpec *open[MOEX_MAX_OPEN_TRADES]; int open_n; PyObject *accepted_out;
 } SizingBarStep; static int parse_one_trade_spec(PyObject *tup, TradeSpec *sp) {
     if (!PyTuple_Check(tup) || PyTuple_GET_SIZE(tup) != 15) {
         PyErr_SetString(PyExc_ValueError, "invalid trade spec tuple"); return -1;
@@ -608,78 +605,97 @@ static int apply_trade_exit_costs(TradeSpec *tr, double qd, int funding_only, do
 static int append_ssize_item(PyObject *lst, Py_ssize_t val) { PyObject *obj = PyLong_FromSsize_t(val);
     if (!obj) return -1; int rc = PyList_Append(lst, obj); Py_DECREF(obj); return rc;
 }
-static int step_open_position(SizingBarStep *st, int funding_only) {
+static double trade_exit_reserve(const TradeSpec *tr) {
+    return tr->exit_reserve;
+}
+static double open_margin(const SizingBarStep *st) {
+    double total = 0.0; for (int k = 0; k < st->open_n; k++) total += st->open[k]->posted_margin;
+    return total;
+}
+static double open_reservations(const SizingBarStep *st) {
+    double total = 0.0; for (int k = 0; k < st->open_n; k++) {
+        total += st->open[k]->posted_margin + trade_exit_reserve(st->open[k]);
+    }
+    return total;
+}
+static void remove_open_at(SizingBarStep *st, int index) {
+    for (int k = index + 1; k < st->open_n; k++) st->open[k - 1] = st->open[k];
+    st->open_n--;
+}
+static int move_trade(TradeSpec *tr, double end_val, double point, double *out_change) {
+    double qd = (double)tr->quantity;
+    if (exact_round2(tr->sign * (end_val - tr->pos_mark) * point * qd, out_change) < 0) return -1;
+    tr->gross_rub += *out_change; tr->pos_mark = end_val; return 0;
+}
+static int step_regular_exits(SizingBarStep *st, int funding_only) {
     for (int k = 0; k < st->open_n; k++) { TradeSpec *tr = st->open[k];
-        int exiting = (st->i == tr->exit_idx);
-        if (exiting && !st->is_exit_elig && !tr->open_at_end) {
+        int exiting = (st->i == tr->exit_idx) && !tr->open_at_end;
+        if (!exiting) continue;
+        if (!st->is_exit_elig) {
             PyErr_SetString(PyExc_ValueError, "exit bar is not exit-eligible"); return -1;
         }
-        int should_exit = exiting && (st->is_exit_elig || tr->open_at_end);
-        int should_mark = should_exit || st->is_elig;
-        if (!should_mark) continue;
-        double end_val = st->spread_i, pt = st->point_i;
-        if (should_exit) { end_val = tr->exit_spread_fill; pt = tr->exit_point; }
-        double qd = (double)tr->quantity, chg = 0.0;
-        if (exact_round2(tr->sign * (end_val - tr->pos_mark) * pt * qd, &chg) < 0) return -1;
-        tr->gross_rub += chg; tr->pos_mark = end_val; st->daily += chg;
-        if (!should_exit) continue;
-        if (st->unit_funding_contracts) { /* funding accrues via the funding set below */ }
-        double fee = 0.0;
-        if (apply_trade_exit_costs(tr, qd, funding_only, &fee) < 0) return -1;
-        st->cost += fee; st->fill_wealth += chg - fee;
-        /* remove from the open list (swap-remove) */
-        st->open[k] = st->open[st->open_n - 1]; st->open_n--; k--;
+        double chg = 0.0; if (move_trade(tr, tr->exit_spread_fill, tr->exit_point, &chg) < 0) return -1;
+        double fee = 0.0; if (apply_trade_exit_costs(tr, (double)tr->quantity, funding_only, &fee) < 0) return -1;
+        st->daily += chg; st->cost += fee; remove_open_at(st, k); k--;
     }
     return 0;
 }
 static int try_open_candidates(
-    SizingBarStep *st, const TradeSpec *specs, Py_ssize_t start, Py_ssize_t end,
-    const SizingRules *rules, const int32_t *vol_cap, double *avail, double *m_cand,
-    PyObject *accepted_out
+    SizingBarStep *st, TradeSpec *specs, Py_ssize_t start, Py_ssize_t end,
+    const SizingRules *rules, const int32_t *vol_cap, double *avail
 ) {
-    /* Money-availability convention: the budget is valued per the fill family —
-     * close-family fills already accrued the day's LQDT growth on the settled
-     * free cash (applied in the bar step); next_open values the account at the
-     * last settled mark. The ledger books the day's growth after the bar's
-     * fills, mirroring the Python replay's enter()/append_row() order. Each entry
-     * on the bar sizes against the wealth remaining after the trades already
-     * opened on it, and is capped by the bar's volume ceiling. */
     Py_ssize_t vcap = vol_cap[st->i];
     for (Py_ssize_t c = start; c < end; c++) {
         TradeSpec *cand = &specs[c];
-        if (st->open_n >= MOEX_MAX_OPEN_TRADES) {
-            PyErr_SetString(PyExc_ValueError, "too many concurrently open trades");
-            return -1;
-        }
         double budget = (*avail > SHORTFALL_TOLERANCE) ? fmin(*avail, rules->initial) : 0.0;
         Py_ssize_t q = 0;
         if (calc_max_quantity(budget, cand->entry_margin, cand->ec, &q) < 0) return -1;
         if (q > vcap) q = vcap;
-        if (q <= 0) continue; /* skip: capital or volume cap */
+        if (q <= 0) continue;
+        if (st->open_n >= MOEX_MAX_OPEN_TRADES) continue;
         double qd = (double)q; cand->quantity = q; cand->gross_rub = 0.0;
         cand->pos_mark = cand->entry_spread_fill; double entry_fee = 0.0;
         if (exact_round2(cand->entry_margin * qd, &cand->margin_rub) < 0 ||
             scale_cost_triplet(cand->ec, qd, cand->entry_scaled, &entry_fee) < 0 ||
-            append_ssize_item(accepted_out, c) < 0) { return -1;
+            append_ssize_item(st->accepted_out, c) < 0) { return -1;
         }
-        st->cost += entry_fee;
-        st->open[st->open_n++] = cand;
-        if (st->funding_n < 2 * MOEX_MAX_OPEN_TRADES) st->funding[st->funding_n++] = cand;
-        if (cand->margin_rub > *m_cand) *m_cand = cand->margin_rub;
-        *avail -= cand->margin_rub + entry_fee;
+        cand->posted_margin = cand->margin_rub; cand->exit_reserve = entry_fee;
+        st->cost += entry_fee; st->open[st->open_n++] = cand;
+        double active_margin = open_margin(st); if (active_margin > st->peak_margin) st->peak_margin = active_margin;
+        *avail -= cand->posted_margin + entry_fee + cand->exit_reserve;
         int same_day_exit = (cand->exit_idx == st->i);
-        if (st->is_elig || same_day_exit) {
-            double end_val = same_day_exit ? cand->exit_spread_fill : st->spread_i; double chg = 0.0;
-            if (exact_round2(cand->sign * (end_val - cand->pos_mark) * st->point_i * qd, &chg) < 0) return -1;
-            cand->gross_rub += chg; cand->pos_mark = end_val; st->daily += chg;
-        }
         if (!same_day_exit) continue;
+        double chg = 0.0;
+        if (move_trade(cand, cand->exit_spread_fill, st->point_i, &chg) < 0) return -1;
+        cand->gross_rub += 0.0; st->daily += chg;
         double exit_fee = 0.0;
         if (apply_trade_exit_costs(cand, qd, rules->funding_only, &exit_fee) < 0) return -1;
         st->cost += exit_fee;
-        for (int k = 0; k < st->open_n; k++) {
-            if (st->open[k] == cand) { st->open[k] = st->open[st->open_n - 1]; st->open_n--; break; }
-        }
+        *avail += cand->posted_margin + cand->exit_reserve + chg - exit_fee;
+        remove_open_at(st, st->open_n - 1);
+    }
+    return 0;
+}
+static int step_funding(SizingBarStep *st, double unit_funding, double *out_funding) {
+    *out_funding = 0.0; if (!st->unit_funding_contracts) return 0;
+    for (int k = 0; k < st->open_n; k++) {
+        TradeSpec *tr = st->open[k]; double payment = 0.0;
+        if (exact_round2(unit_funding * (double)tr->quantity, &payment) < 0) return -1;
+        tr->gross_rub += payment; *out_funding += payment;
+    }
+    return exact_round2(*out_funding, out_funding);
+}
+static int step_marks_and_terminals(SizingBarStep *st, int funding_only) {
+    for (int k = 0; k < st->open_n; k++) { TradeSpec *tr = st->open[k];
+        int terminal = tr->open_at_end && st->i == tr->exit_idx;
+        if (!terminal && !st->is_elig) continue;
+        double end_val = terminal ? tr->exit_spread_fill : st->spread_i;
+        double point = terminal ? tr->exit_point : st->point_i; double chg = 0.0;
+        if (move_trade(tr, end_val, point, &chg) < 0) return -1;
+        st->daily += chg; if (!terminal) continue;
+        double fee = 0.0;
+        if (apply_trade_exit_costs(tr, (double)tr->quantity, funding_only, &fee) < 0) return -1;
+        st->cost += fee; remove_open_at(st, k); k--;
     }
     return 0;
 }
@@ -713,6 +729,17 @@ static int read_bar_funding(
     PyObject *row = PyList_GET_ITEM(rows_lst, i);
     if (!PyDict_Check(row)) { PyErr_SetString(PyExc_TypeError, "rows entries must be dicts"); return -1; }
     return extract_row_funding(row, out_unit_funding, out_contracts);
+}
+static double persist_open_positions(
+    SizingBarStep *step, TradeSpec **open_list, int *open_n, double posted_unit, int revalue
+) {
+    *open_n = step->open_n; double posted = 0.0;
+    for (int k = 0; k < *open_n; k++) {
+        TradeSpec *trade = step->open[k]; open_list[k] = trade;
+        if (revalue) trade->posted_margin = posted_unit * (double)trade->quantity;
+        posted += trade->posted_margin;
+    }
+    return posted;
 }
 static double advance_topup_hurdle(double topup_h, double prev_free, double growth) {
     double prev_def = (prev_free < -SHORTFALL_TOLERANCE) ? (-prev_free) : 0.0;
@@ -767,13 +794,13 @@ static PyObject *pack_sizing_output(
 // NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
 static PyObject *fast_size_proof_metrics(PyObject *Py_UNUSED(self), PyObject *args) { PyObject *dates_lst;
     PyObject *prices_obj, *spreads_obj, *points_obj, *posted_obj;
-    PyObject *elig_obj, *entry_elig_obj, *exit_elig_obj, *ref_vol_obj, *vol_cap_obj;
+    PyObject *elig_obj, *entry_elig_obj, *exit_elig_obj, *vol_cap_obj;
     PyObject *rows_lst, *specs_lst; double initial;
     int funding_only, has_funding; int scalar_only = 0; Py_ssize_t start_idx = 0, end_idx = -1;
     if (!PyArg_ParseTuple(
-            args, "O!OOOOOOOOOO!O!dpp|pnn", &PyList_Type, &dates_lst,
+            args, "O!OOOOOOOOO!O!dpp|pnn", &PyList_Type, &dates_lst,
             &prices_obj, &spreads_obj, &points_obj, &posted_obj, &elig_obj, &entry_elig_obj, &exit_elig_obj,
-            &ref_vol_obj, &vol_cap_obj,
+            &vol_cap_obj,
             &PyList_Type, &rows_lst, &PyList_Type, &specs_lst,
             &initial, &funding_only, &has_funding,
             &scalar_only, &start_idx, &end_idx)) { return NULL;
@@ -783,8 +810,8 @@ static PyObject *fast_size_proof_metrics(PyObject *Py_UNUSED(self), PyObject *ar
         PyErr_SetString(PyExc_ValueError, "rows must match dates"); return NULL;
     }
     if (end_idx < 0 || end_idx >= n) end_idx = n - 1; if (start_idx < 0) start_idx = 0;
-    Py_ssize_t n_trades = PyList_GET_SIZE(specs_lst); BufArg buffers[9] = {0};
-    const double *prices = NULL, *spreads = NULL, *points = NULL, *posted_units = NULL, *ref_vol = NULL;
+    Py_ssize_t n_trades = PyList_GET_SIZE(specs_lst); BufArg buffers[8] = {0};
+    const double *prices = NULL, *spreads = NULL, *points = NULL, *posted_units = NULL;
     const unsigned char *elig = NULL, *entry_elig = NULL, *exit_elig = NULL;
     const int32_t *vol_cap = NULL;
     TradeSpec *specs = NULL; PyObject *ledger = NULL; PyObject *accepted_out = NULL; PyObject *ret_obj = NULL;
@@ -795,14 +822,13 @@ static PyObject *fast_size_proof_metrics(PyObject *Py_UNUSED(self), PyObject *ar
         buf_get(elig_obj, n, &buffers[4], BUF_BYTE) < 0 ||
         buf_get(entry_elig_obj, n, &buffers[5], BUF_BYTE) < 0 ||
         buf_get(exit_elig_obj, n, &buffers[6], BUF_BYTE) < 0 ||
-        buf_get(ref_vol_obj, n, &buffers[7], BUF_DOUBLE) < 0 ||
-        buf_get(vol_cap_obj, n, &buffers[8], BUF_INT32) < 0 ||
+        buf_get(vol_cap_obj, n, &buffers[7], BUF_INT32) < 0 ||
         parse_trade_specs(specs_lst, n_trades, &specs) < 0) { goto cleanup;
     }
     if (check_trade_specs(specs, n_trades, n) < 0) goto cleanup;
     prices = buf_data(&buffers[0]); spreads = buf_data(&buffers[1]); points = buf_data(&buffers[2]);
     posted_units = buf_data(&buffers[3]); elig = buf_data(&buffers[4]); entry_elig = buf_data(&buffers[5]);
-    exit_elig = buf_data(&buffers[6]); ref_vol = buf_data(&buffers[7]); vol_cap = (const int32_t *)buf_data(&buffers[8]);
+    exit_elig = buf_data(&buffers[6]); vol_cap = (const int32_t *)buf_data(&buffers[7]);
     if (!scalar_only) { ledger = PyList_New(n); if (!ledger) goto cleanup;
     }
     accepted_out = PyList_New(0); if (!accepted_out) goto cleanup;
@@ -814,54 +840,38 @@ static PyObject *fast_size_proof_metrics(PyObject *Py_UNUSED(self), PyObject *ar
         double unit_funding = 0.0; int unit_funding_contracts = 0;
         if (read_bar_funding(rows_lst, i, has_funding, &unit_funding, &unit_funding_contracts) < 0) goto cleanup;
         int is_elig = elig[i]; int is_entry_elig = entry_elig[i]; int is_exit_elig = exit_elig[i];
-        double prev_wealth = wealth, prev_free = free_cash, prev_posted = posted, m_cand = 0.0;
+        double prev_wealth = wealth, prev_free = free_cash, prev_posted = posted;
         double growth = (i > 0) ? (prices[i] / prices[i - 1]) : 1.0;
         SizingBarStep step = {
-            .i = i, .is_elig = is_elig, .is_exit_elig = is_exit_elig, .unit_funding_contracts = unit_funding_contracts,
-            .spread_i = spreads[i], .point_i = points[i], .fill_wealth = wealth, .open_n = open_n
+            .i = i, .is_elig = is_elig, .is_exit_elig = is_exit_elig,
+            .unit_funding_contracts = unit_funding_contracts, .spread_i = spreads[i],
+            .point_i = points[i], .fill_wealth = wealth, .open_n = open_n,
+            .accepted_out = accepted_out
         };
-        for (int k = 0; k < open_n; k++) { step.open[k] = open_list[k]; step.funding[k] = open_list[k]; }
-        step.funding_n = open_n;
-        /* Money-availability convention (#468, owner decision): every fill,
-         * next_open included, values the settled free cash at this day's LQDT
-         * close mark before sizing. For next_open this is a formal look-ahead
-         * the owner accepts because LQDT barely moves within a day. Posted
-         * margin stays nominal (not in LQDT), and a negative free balance
-         * never accrues growth. */
+        for (int k = 0; k < open_n; k++) step.open[k] = open_list[k];
+        step.peak_margin = open_margin(&step);
         step.fill_wealth += fmax(prev_free, 0.0) * (growth - 1.0);
-        if (step_open_position(&step, funding_only) < 0) { goto cleanup; }
-        while (next_trade_cursor < n_trades && specs[next_trade_cursor].entry_idx < i) { next_trade_cursor++; }
+        if (step_regular_exits(&step, funding_only) < 0) goto cleanup;
+        double available = step.fill_wealth + step.daily - step.cost - open_reservations(&step);
+        while (next_trade_cursor < n_trades && specs[next_trade_cursor].entry_idx < i) next_trade_cursor++;
         Py_ssize_t cstart = next_trade_cursor;
-        while (next_trade_cursor < n_trades && specs[next_trade_cursor].entry_idx == i) { next_trade_cursor++; }
+        while (next_trade_cursor < n_trades && specs[next_trade_cursor].entry_idx == i) next_trade_cursor++;
         if (is_entry_elig && cstart < next_trade_cursor) {
             if (try_open_candidates(&step, specs, cstart, next_trade_cursor, &rules, vol_cap,
-                    &step.fill_wealth, &m_cand, accepted_out) < 0) goto cleanup;
+                    &available) < 0) goto cleanup;
         }
-        open_n = step.open_n;
-        for (int k = 0; k < open_n; k++) open_list[k] = step.open[k];
         double funding = 0.0;
-        if (unit_funding_contracts) {
-            for (int k = 0; k < step.funding_n; k++) {
-                TradeSpec *ft = step.funding[k]; double f = 0.0;
-                if (exact_round2(unit_funding * (double)ft->quantity, &f) < 0) goto cleanup;
-                ft->gross_rub += f; funding += f;
-            }
-            if (exact_round2(funding, &funding) < 0) goto cleanup;
-        }
+        if (step_funding(&step, unit_funding, &funding) < 0) goto cleanup;
+        if (step_marks_and_terminals(&step, funding_only) < 0) goto cleanup;
+        posted = persist_open_positions(&step, open_list, &open_n, posted_units[i], is_elig || is_entry_elig);
         double prev_cum = cumulative;
         if (exact_round2(step.daily + funding, &step.daily) < 0 ||
             exact_round2(step.cost, &step.cost) < 0 ||
-            exact_round2(cumulative + step.daily - step.cost, &cumulative) < 0) { goto cleanup; }
+            exact_round2(cumulative + step.daily - step.cost, &cumulative) < 0) goto cleanup;
         topup_h = advance_topup_hurdle(topup_h, prev_free, growth);
-        double open_w = fmax(free_cash, 0.0) * growth + fmin(free_cash, 0.0) + posted; wealth = open_w + step.daily - step.cost;
-        if (open_n == 0) posted = 0.0;
-        else if (is_elig || is_entry_elig) {
-            double p = 0.0;
-            for (int k = 0; k < open_n; k++) p += posted_units[i] * (double)open_list[k]->quantity;
-            posted = p;
-        }
+        double open_w = step.fill_wealth; wealth = open_w + step.daily - step.cost;
         free_cash = wealth - posted; int shortfall = (free_cash < -SHORTFALL_TOLERANCE);
-        double m_active = fmax(fmax(prev_posted, posted), m_cand);
+        double m_active = fmax(fmax(prev_posted, posted), step.peak_margin);
         if (scalar_only) {
             ScalarStep st = {i, start_idx, end_idx, shortfall, prev_wealth, wealth, prev_free, free_cash, m_active, open_w, topup_h, prices[i], cumulative, prev_cum};
             scalar_window_step(&sw, &st);
@@ -871,7 +881,7 @@ static PyObject *fast_size_proof_metrics(PyObject *Py_UNUSED(self), PyObject *ar
         }
     }
     ret_obj = pack_sizing_output(accepted_out, specs, ledger, &sw, p0, scalar_only);
-cleanup: Py_XDECREF(ledger); Py_XDECREF(accepted_out); buf_release_all(buffers, 9); FASTCORE_FREE(specs);
+cleanup: Py_XDECREF(ledger); Py_XDECREF(accepted_out); buf_release_all(buffers, 8); FASTCORE_FREE(specs);
     return ret_obj;
 }
 static PyMethodDef FastCoreMethods[] = {

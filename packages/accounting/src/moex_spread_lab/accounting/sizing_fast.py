@@ -8,14 +8,13 @@ from typing import Any, cast
 
 from moex_spread_lab.core.constants import (
     ALLOCATION_EPSILON,
-    MAX_OPEN_TRADES,
     SIZING_QUANTITY_CEILING,
 )
 from moex_spread_lab.core.margin import contracts_margin, pair_margin
 from moex_spread_lab.core.w0 import W0Error
 
 from .costs import TAKER_RATE_PERCENT, side_cost, tariff_profile
-from .volume_cap import reference_volume, volume_cap_quantity
+from .volume_cap import volume_cap_quantity
 
 _COST_KEYS = ("exchange_clearing", "broker", "slippage")
 
@@ -31,7 +30,6 @@ type ScanColumns = tuple[
     array[int],
     array[int],
     array[int],
-    array[float],
     array[int],
     dict[str, int],
 ]
@@ -67,7 +65,10 @@ def maximum_quantity(
     _validate_costs(unit_costs)
 
     def requirement(qty: int) -> float:
-        return margin * qty + 2 * sum(round(v * qty, 2) for v in unit_costs.values())
+        costs = 0.0
+        for value in unit_costs.values():
+            costs += round(value * qty, 2)
+        return margin * qty + 2 * costs
 
     # Requirement is non-decreasing in quantity, so the exact boundary is found by bisection
     # inside a bound that an extreme budget-to-margin ratio cannot blow up.
@@ -196,6 +197,7 @@ def _scan_terms_shape(terms: Terms) -> tuple[Any, ...]:
     return (
         terms.native,
         terms.settings.margin_method,
+        float(terms.settings.entry_volume_cap_percent),
         tuple((c["tick_value"], c["tick_size"]) for c in terms.legs),
     )
 
@@ -230,10 +232,7 @@ def _get_or_build_scan_columns(
         for key in ("volume_eligible", "entry_eligible", "exit_eligible")
     )
     cap_percent = float(terms.settings.entry_volume_cap_percent)
-    ref_volumes = array("d", (reference_volume(r) or 0.0 for r in rows))
-    volume_caps = array(
-        "i", (volume_cap_quantity(r, cap_percent) for r in rows)
-    )
+    volume_caps = array("i", (volume_cap_quantity(r, cap_percent) for r in rows))
     date_to_idx = {d: i for i, d in enumerate(dates)}
     cols: ScanColumns = (
         dates,
@@ -244,7 +243,6 @@ def _get_or_build_scan_columns(
         elig,
         entry_elig,
         exit_elig,
-        ref_volumes,
         volume_caps,
         date_to_idx,
     )

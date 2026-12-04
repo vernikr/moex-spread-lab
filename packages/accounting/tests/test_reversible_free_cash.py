@@ -14,6 +14,7 @@ from moex_spread_lab.accounting.costs import lqdt_overlay_values
 from moex_spread_lab.accounting.position_sizing import SIZING_POLICY, maximum_quantity, size_proof
 from moex_spread_lab.accounting.sizing_fast import Terms, size_proof_fast_c
 from moex_spread_lab.core import _fastcore_loader as loader
+from moex_spread_lab.core.constants import MAX_OPEN_TRADES
 from moex_spread_lab.core.settings import ResearchSettings
 
 
@@ -114,7 +115,14 @@ def _assert_three_way_parity(
     for r_full, r_c, r_py in zip(
         full["ledger"], c_metrics["ledger"], py_metrics["ledger"], strict=True
     ):
-        for key in ("date", "cumulative_net_rub", "account_value_rub", "cash_shortfall"):
+        for key in (
+            "date",
+            "cumulative_net_rub",
+            "account_value_rub",
+            "posted_margin_rub",
+            "free_cash_rub",
+            "cash_shortfall",
+        ):
             assert r_full[key] == r_c[key] == r_py[key]
         assert r_full["free_cash_rub"] == pytest.approx(
             r_full["account_value_rub"] - r_full["posted_margin_rub"]
@@ -202,67 +210,36 @@ def test_multiple_dip_and_recovery_cycles_match_python_c99_and_scalar_window() -
     assert summary[6] is True
 
 
-def test_c99_unconditional_fill_wealth_update_when_exit_has_no_costs() -> None:
+def test_c99_terminal_close_mark_cannot_finance_an_earlier_entry() -> None:
     fastcore = loader.load_fastcore()
     assert fastcore is not None
     dates = [f"2026-01-0{i + 1}" for i in range(4)]
-    rows = [{"funding_rub": None, "funding_contracts": 0} for _ in range(4)]
-    # Trade 0 is funding_only + open_at_end on bar 1 (so has_exit_costs == 0 in C99) with +6000 gain,
-    # followed by same-bar candidate 1 on bar 1 requiring 34000 (initial=35000, start wealth=29000 -> 35000).
+    rows = [{"funding_rub": None, "funding_contracts": 0} for _ in dates]
     specs = [
         (0, 0, 1, 1, True, 0.0, 6000.0, 5000.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
         (1, 1, 3, 1, False, 0.0, 100.0, 34000.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
     ]
     _ledger, accepted = fastcore.size_proof_metrics(
         dates,
-        array("d", [1.0, 1.0, 1.0, 1.0]),
+        array("d", [1.0] * 4),
         array("d", [0.0, 6000.0, 0.0, 100.0]),
-        array("d", [1.0, 1.0, 1.0, 1.0]),
+        array("d", [1.0] * 4),
         array("d", [5000.0, 34000.0, 34000.0, 34000.0]),
-        array("B", [1, 1, 1, 1]),
-        array("B", [1, 1, 1, 1]),
-        array("B", [1, 1, 1, 1]),
-        array("d", [1_000_000.0] * 4),
+        array("B", [1] * 4),
+        array("B", [1] * 4),
+        array("B", [1] * 4),
         array("i", [1_000_000] * 4),
         rows,
         specs,
-        35000.0,
-        True,  # funding_only=True -> open_at_end trade has_exit_costs == 0
-        False,
-        0,
-        3,
-    )
-    # Trade 0 (7 spreads) loses -1000/spread = -7000 -> wealth = 28000 (< 34000).
-    # Trade 1 (5 spreads, open_at_end=True under funding_only=True -> has_exit_costs == 0)
-    # gains +1500/spread = +7500 on bar 2 -> fill_wealth = 35500 -> capped at 35000 >= 34000,
-    # so same-bar Trade 2 on bar 2 opens 1 spread!
-    specs_loss_then_gain = [
-        (0, 0, 1, 1, False, 0.0, -1000.0, 5000.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
-        (1, 1, 2, 1, True, 0.0, 1500.0, 5000.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
-        (2, 2, 3, 1, False, 0.0, 0.0, 34000.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
-    ]
-    _ledger2, accepted2 = fastcore.size_proof_metrics(
-        dates,
-        array("d", [1.0, 1.0, 1.0, 1.0]),
-        array("d", [0.0, -1000.0, 1500.0, 0.0]),
-        array("d", [1.0, 1.0, 1.0, 1.0]),
-        array("d", [5000.0, 5000.0, 34000.0, 34000.0]),
-        array("B", [1, 1, 1, 1]),
-        array("B", [1, 1, 1, 1]),
-        array("B", [1, 1, 1, 1]),
-        array("d", [1_000_000.0] * 4),
-        array("i", [1_000_000] * 4),
-        rows,
-        specs_loss_then_gain,
         35000.0,
         True,
         False,
         0,
         3,
     )
-    assert len(accepted) == 2
-    assert len(accepted2) == 3
-    assert accepted2[2][1] == 1
+    # The +6000 terminal close mark happens after entries on bar 1 and cannot
+    # make the RUB 34k candidate affordable at that bar's earlier fill.
+    assert len(accepted) == 1
 
 
 def test_lqdt_overlay_exposes_per_step_free_values() -> None:
@@ -289,14 +266,104 @@ def test_concurrent_entry_dates_are_sized_against_one_shared_budget() -> None:
     full = size_proof(deepcopy(unit), marks, settings, contracts, metrics_only=False)
     assert len(full["trades"]) == 2
     # The second same-day trade sizes against the wealth left after the first.
-    assert full["trades"][1]["sizing"]["available_capital_rub"] <= (
-        full["trades"][0]["sizing"]["available_capital_rub"]
+    assert (
+        full["trades"][1]["sizing"]["available_capital_rub"]
+        <= (full["trades"][0]["sizing"]["available_capital_rub"])
     )
     # Metrics-only and the Python fallback agree with the full replay.
     c_metrics = size_proof(deepcopy(unit), marks, settings, contracts, metrics_only=True)
     with patch("moex_spread_lab.accounting.position_sizing.load_fastcore", return_value=None):
         py_metrics = size_proof(deepcopy(unit), marks, settings, contracts, metrics_only=True)
     assert len(c_metrics["trades"]) == len(py_metrics["trades"]) == 2
+
+
+def test_prior_bar_margin_and_exit_cost_reserve_cannot_be_reused() -> None:
+    unit, marks, contracts = _make_unit(
+        near=(50000.0,) * 6,
+        entries=((0, 3), (1, 4), (2, 5)),
+        margin=5000.0,
+    )
+    for row in unit["series"]:
+        row.update(spread_volume=40.0, near_volume=40.0, far_volume=40.0)
+    settings = ResearchSettings(initial_capital_rub=12000.0, entry_volume_cap_percent=5.0)
+    proof = _assert_three_way_parity(unit, marks, contracts, settings)
+    assert [trade["quantity"] for trade in proof["trades"]] == [2]
+    assert proof["summary"]["cash_shortfall_rows"] == 0
+    assert len(proof["skipped_entries"]) == 2
+
+
+def test_partial_exit_releases_its_stored_margin_on_an_unmarkable_row() -> None:
+    unit, marks, contracts = _make_unit(
+        near=(50000.0,) * 3,
+        entries=((0, 1), (0, 2)),
+        margin=5000.0,
+    )
+    for row in unit["series"]:
+        row.update(spread_volume=20.0, near_volume=20.0, far_volume=20.0)
+    unit["series"][1].update(volume_eligible=False, entry_eligible=False, exit_eligible=True)
+    proof = _assert_three_way_parity(unit, marks, contracts)
+    assert [row["posted_margin_rub"] for row in proof["ledger"]] == [10000.0, 5000.0, 0.0]
+
+
+def test_remaining_trade_close_mark_cannot_finance_an_earlier_reentry() -> None:
+    unit, marks, contracts = _make_unit(
+        near=(50000.0, 47000.0, 47000.0),
+        entries=((0, 1), (0, 2), (1, 2)),
+        margin=4000.0,
+    )
+    unit["trades"][1]["side"] = "short_spread"
+    for row in unit["series"]:
+        row.update(spread_volume=20.0, near_volume=20.0, far_volume=20.0)
+    settings = ResearchSettings(initial_capital_rub=10000.0, entry_volume_cap_percent=5.0)
+    proof = _assert_three_way_parity(unit, marks, contracts, settings)
+    assert len(proof["trades"]) == 2
+    assert len(proof["skipped_entries"]) == 1
+    assert proof["skipped_entries"][0]["available_capital_rub"] < 4000.0
+    row = proof["ledger"][0]
+    assert (row["position"], row["gross_quantity"], row["net_quantity"], row["open_trades"]) == (
+        0,
+        2,
+        0,
+        2,
+    )
+    assert proof["ledger"][1]["event"].startswith("EXIT #1 + SKIP:")
+
+
+def test_funding_applies_to_every_trade_live_at_clearing() -> None:
+    unit, marks, contracts = _make_unit(
+        near=(50000.0,) * 4,
+        entries=((0, 3), (1, 3)),
+        margin=5000.0,
+    )
+    for row in unit["series"]:
+        row.update(spread_volume=20.0, near_volume=20.0, far_volume=20.0)
+    unit["series"][2].update(funding_rub=10.0, funding_contracts=1)
+    proof = _assert_three_way_parity(unit, marks, contracts)
+    assert [(trade["quantity"], trade["funding_rub"]) for trade in proof["trades"]] == [
+        (1, 10.0),
+        (1, 10.0),
+    ]
+    assert proof["ledger"][2]["funding_rub"] == 20.0
+    assert proof["series"][2]["funding_contracts"] == 2
+
+
+def test_open_trade_capacity_is_identical_in_python_and_c99() -> None:
+    unit, marks, contracts = _make_unit(
+        near=(50000.0,) * 3,
+        entries=tuple((0, 2) for _ in range(MAX_OPEN_TRADES + 1)),
+        margin=100.0,
+    )
+    for row in unit["series"]:
+        row.update(spread_volume=1.0, near_volume=1.0, far_volume=1.0)
+    settings = ResearchSettings(
+        initial_capital_rub=1_000_000.0,
+        entry_volume_cap_percent=100.0,
+        slippage_ticks=0.0,
+    )
+    proof = _assert_three_way_parity(unit, marks, contracts, settings)
+    assert len(proof["trades"]) == MAX_OPEN_TRADES
+    assert len(proof["skipped_entries"]) == 1
+    assert "лимит одновременно открытых сделок" in proof["skipped_entries"][0]["reason"]
 
 
 def test_summary_excess_over_lqdt_rub_is_the_trade_sum_estimate() -> None:

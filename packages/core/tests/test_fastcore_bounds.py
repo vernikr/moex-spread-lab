@@ -32,7 +32,6 @@ def _metrics(specs, rows=ROWS):
         array("B", [1] * 6),
         array("B", [1] * 6),
         array("B", [1] * 6),
-        array("d", [1000.0] * 6),
         array("i", [100000] * 6),
         rows,
         specs,

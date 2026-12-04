@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import dataclass
 from typing import Any, cast
 
 from moex_spread_lab.core._fastcore_loader import load_fastcore
-from moex_spread_lab.core.constants import (
-    DATE_ISO_LEN,
-)
+from moex_spread_lab.core.constants import DATE_ISO_LEN, MAX_OPEN_TRADES
 from moex_spread_lab.core.margin import margin_metadata
 from moex_spread_lab.core.w0 import W0Error, run_id
 
@@ -21,10 +20,21 @@ from .sizing_fast import (
     positive,
     size_proof_fast_c,
 )
-from .volume_cap import volume_cap_quantity
+from .volume_cap import reference_volume_and_source, volume_cap_quantity
 
 AUTO_SIZING = "max_affordable"
 SIZING_POLICY = "max-affordable-volume-capped.v1"
+
+
+@dataclass(slots=True)
+class _TradeState:
+    trade: dict[str, Any]
+    sign: int
+    mark: float
+    margin: float
+    exit_reserve: float
+    gross: float = 0.0
+    funding: float = 0.0
 
 
 class _Replay:
@@ -34,86 +44,81 @@ class _Replay:
         self.posted = self.cumulative = self.peak = self.drawdown = self.topup_hurdle = 0.0
         self.shortfalls = 0
         self.metrics_only = metrics_only
-        self.open_trades: list[dict[str, Any]] = []
+        self.open_trades: list[_TradeState] = []
         self.accepted: list[dict[str, Any]] = []
+        self.states: list[_TradeState] = []
         self.rejected: list[dict[str, Any]] = []
         self.ledger: list[dict[str, Any]] = []
 
-    def move(self, trade: dict[str, Any], end_mark: float, point: float) -> float:
-        change = round(trade["_sign"] * (end_mark - trade["_mark"]) * point * trade["quantity"], 2)
-        trade["_gross"] += change
-        trade["_mark"] = end_mark
+    def _move(self, state: _TradeState, end_mark: float, point: float) -> float:
+        quantity = state.trade["quantity"]
+        change = round(state.sign * (end_mark - state.mark) * point * quantity, 2)
+        state.gross += change
+        state.mark = end_mark
         return change
 
-    def close(self, trade: dict[str, Any], *, at_open: bool) -> float:
+    def _exit_cost(self, state: _TradeState, *, at_open: bool) -> float:
+        trade = state.trade
         _, costs = self.terms.at_fill(trade["exit"], self.index, at_open=at_open)
         trade["exit"]["costs"] = (
             {}
             if trade.get("open_at_end") and self.carry
             else {key: round(value * trade["quantity"], 2) for key, value in costs.items()}
         )
-        self.events.append(f"EXIT #{trade['number']}")
-        if trade in self.open_trades:
-            self.open_trades.remove(trade)
-        return sum(trade["exit"]["costs"].values())
+        total = 0.0
+        for value in trade["exit"]["costs"].values():
+            total += value
+        return total
 
-    def _fill_wealth(self, base: float) -> float:
-        """Money available at this bar's fill: free cash at this day's LQDT close mark.
+    def _close(self, state: _TradeState, *, at_open: bool) -> float:
+        cost = self._exit_cost(state, at_open=at_open)
+        self.events.append(f"EXIT #{state.trade['number']}")
+        self.open_trades.remove(state)
+        return cost
 
-        Every fill family, next_open included, sizes against the settled free
-        cash grown by the day's LQDT move (#468, owner decision). For next_open
-        that close is not yet published at the fill — a formal look-ahead the
-        owner accepts because LQDT barely moves within a day (decisions.md).
-        Growth is still booked once, in append_row(). Posted margin stays
-        nominal: it is not invested in LQDT (A-11), and a negative free balance
-        never accrues growth.
-        """
+    def _fill_wealth(self) -> float:
+        """Value positive free cash at the day's LQDT close under decision #468."""
         if self.index <= 0 or self.free <= 0:
-            return base
-        return base + self.free * (self.prices[self.index] / self.prices[self.index - 1] - 1.0)
+            return self.wealth
+        growth = self.prices[self.index] / self.prices[self.index - 1]
+        return self.wealth + self.free * (growth - 1.0)
 
-    def exit(self) -> tuple[float, float, float, list[dict[str, Any]]]:
-        fill_wealth = self._fill_wealth(self.wealth)
+    def _regular_exits(self) -> tuple[float, float]:
         daily = cost = 0.0
-        exited: list[dict[str, Any]] = []
-        for trade in list(self.open_trades):
-            exiting = self.row["date"] == trade["exit"]["date"]
-            if exiting and not self.exit_eligible and not trade.get("open_at_end"):
+        for state in tuple(self.open_trades):
+            trade = state.trade
+            if self.row["date"] != trade["exit"]["date"] or trade.get("open_at_end"):
+                continue
+            if not self.exit_eligible:
                 raise W0Error("exit bar is not exit-eligible")
-            should_exit = exiting and (self.exit_eligible or bool(trade.get("open_at_end")))
-            if not should_exit:
-                if not (self.eligible and not exiting):
-                    continue
-                at_open = False
-                point = self.terms.point(self.index)
-                end_mark = self.row["spread"]
-            else:
-                at_open = self.terms.open_fill and not trade.get("open_at_end")
-                point = self.terms.fill_point(self.index, at_open=at_open)
-                end_mark = trade["exit"]["spread_fill"]
-            daily += self.move(trade, end_mark, point)
-            if should_exit:
-                cost += self.close(trade, at_open=at_open)
-                exited.append(trade)
-        return daily, cost, fill_wealth, exited
+            at_open = self.terms.open_fill
+            point = self.terms.fill_point(self.index, at_open=at_open)
+            daily += self._move(state, trade["exit"]["spread_fill"], point)
+            cost += self._close(state, at_open=at_open)
+        return daily, cost
 
-    def skip(
+    def _skip_reason(self, available: float, volume_cap: int, capacity: bool) -> str:
+        if volume_cap == 0:
+            return "Лимит объёма входа: объём свечи недостаточен для одного спреда."
+        if capacity:
+            return "Достигнут лимит одновременно открытых сделок."
+        if available < -SHORTFALL_TOLERANCE:
+            return "Свободный капитал отрицателен; новые входы временно заблокированы до восстановления баланса."
+        return "Недостаточно средств на один спред, издержки и обязательный резерв."
+
+    def _skip(
         self,
         candidate: dict[str, Any],
-        fill_wealth: float,
+        available: float,
         budget: float,
         margin: float,
+        volume_cap: int,
         *,
-        volume_cap: int = 0,
+        capacity: bool = False,
     ) -> None:
         if self.metrics_only:
             return
-        if volume_cap == 0:
-            why = "Лимит объёма входа: объём свечи недостаточен для одного спреда."
-        elif fill_wealth < -SHORTFALL_TOLERANCE:
-            why = "Свободный капитал отрицателен; новые входы временно заблокированы до восстановления баланса."
-        else:
-            why = "Недостаточно средств на один спред, издержки и обязательный резерв."
+        why = self._skip_reason(available, volume_cap, capacity)
         self.rejected.append(
             {
                 "date": self.row["date"],
@@ -127,132 +132,169 @@ class _Replay:
         )
         self.events.append("SKIP: " + why)
 
-    def enter(
+    def _accept(
         self,
-        candidates: list[dict[str, Any]],
-        fill_wealth: float,
-    ) -> tuple[float, float, list[dict[str, Any]]]:
-        if not candidates or not self.entry_eligible:
-            return 0.0, 0.0, []
-        cap_percent = float(self.terms.settings.entry_volume_cap_percent)
-        volume_cap = volume_cap_quantity(self.row, cap_percent)
-        daily = cost = 0.0
-        entered: list[dict[str, Any]] = []
-        avail = fill_wealth
-        for candidate in candidates:
-            margin, costs = self.terms.at_fill(
-                candidate["entry"], self.index, at_open=self.terms.open_fill
-            )
-            # Money-availability convention: `fill_wealth` is valued per the fill
-            # family (_fill_wealth) — next_open at the last settled LQDT mark,
-            # close-family fills with the day's LQDT growth accrued on the settled
-            # free cash. append_row() books the day's growth after the bar's fills
-            # (the C99 replay keeps the same order). Each entry on the bar sizes
-            # against the wealth remaining after the trades already opened on it.
-            budget = min(self.initial, avail) if avail > SHORTFALL_TOLERANCE else 0.0
-            qty = maximum_quantity(budget, margin, costs)
-            qty = min(qty, volume_cap)
-            if not qty:
-                self.skip(candidate, fill_wealth, budget, margin, volume_cap=volume_cap)
-                continue
-            candidate.update(
-                number=len(self.accepted) + 1,
-                quantity=qty,
-                margin_rub=round(margin * qty, 2),
-                _gross=0.0,
-                _funding=0.0,
-                _sign=1 if candidate["side"] == "long_spread" else -1,
-                _mark=candidate["entry"]["spread_fill"],
-            )
-            if not self.metrics_only:
-                candidate["sizing"] = {
-                    "mode": AUTO_SIZING,
-                    "available_capital_rub": round(budget, 2),
-                    "margin_per_pair_rub": margin,
-                    "entry_cost_per_pair_rub": sum(costs.values()),
-                    "volume_cap": volume_cap,
-                }
-                candidate["entry"]["margin_rub"] = candidate["margin_rub"]
-            candidate["entry"]["costs"] = {
-                key: round(value * qty, 2) for key, value in costs.items()
+        candidate: dict[str, Any],
+        margin: float,
+        costs: dict[str, float],
+        quantity: int,
+        budget: float,
+        volume: tuple[float | None, str | None, int],
+    ) -> tuple[_TradeState, float]:
+        reference_volume, volume_source, volume_cap = volume
+        candidate.update(
+            number=len(self.accepted) + 1,
+            quantity=quantity,
+            margin_rub=round(margin * quantity, 2),
+        )
+        scaled_costs = {key: round(value * quantity, 2) for key, value in costs.items()}
+        candidate["entry"]["costs"] = scaled_costs
+        entry_cost = 0.0
+        for value in scaled_costs.values():
+            entry_cost += value
+        if not self.metrics_only:
+            candidate["sizing"] = {
+                "mode": AUTO_SIZING,
+                "available_capital_rub": round(budget, 2),
+                "margin_per_pair_rub": margin,
+                "entry_cost_per_pair_rub": sum(costs.values()),
+                "reference_volume": reference_volume,
+                "reference_volume_source": volume_source,
+                "volume_cap": volume_cap,
             }
-            entry_cost = sum(candidate["entry"]["costs"].values())
-            self.accepted.append(candidate)
-            self.events.append(f"ENTRY #{candidate['number']}")
-            self.open_trades.append(candidate)
-            avail -= margin * qty + entry_cost
-            same_day = candidate["exit"]["date"] == self.row["date"]
-            end_mark = candidate["exit"]["spread_fill"] if same_day else self.row["spread"]
-            daily += (
-                self.move(candidate, end_mark, self.terms.point(self.index))
-                if (self.eligible or same_day)
-                else 0.0
-            )
-            if same_day:
-                cost += self.close(candidate, at_open=False)
-                cost += entry_cost
-            else:
-                cost += entry_cost
-            entered.append(candidate)
-        return daily, cost, entered
+            candidate["entry"]["margin_rub"] = candidate["margin_rub"]
+        state = _TradeState(
+            trade=candidate,
+            sign=1 if candidate["side"] == "long_spread" else -1,
+            mark=candidate["entry"]["spread_fill"],
+            margin=candidate["margin_rub"],
+            exit_reserve=entry_cost,
+        )
+        self.accepted.append(candidate)
+        self.states.append(state)
+        self.open_trades.append(state)
+        self.events.append(f"ENTRY #{candidate['number']}")
+        return state, entry_cost
 
-    def append_row(
-        self, daily: float, cost: float, funding_set: list[dict[str, Any]]
-    ) -> None:
-        row, idx = self.row, self.index
-        unit_funding = float(row.get("funding_rub") or 0.0)
-        contracts = row.get("funding_contracts", 0)
-        funding = 0.0
-        if contracts:
-            for trade in funding_set:
-                payment = round(unit_funding * trade["quantity"], 2)
-                trade["_gross"] += payment
-                trade["_funding"] += payment
-                funding += payment
-        funding = round(funding, 2)
-        daily, cost = round(daily + funding, 2), round(cost, 2)
-        self.cumulative = round(self.cumulative + daily - cost, 2)
-        # The day's LQDT growth lands here, after the bar's fills. For
-        # next_open fills this is the first time the day's mark affects the
-        # account; close-family fills already accrued it in the fill valuation
-        # (_fill_wealth) — the accrual itself is booked exactly once, here.
+    def _try_enter(
+        self,
+        candidate: dict[str, Any],
+        available: float,
+        volume: tuple[float | None, str | None, int],
+    ) -> tuple[float, float, float]:
+        margin, costs = self.terms.at_fill(
+            candidate["entry"], self.index, at_open=self.terms.open_fill
+        )
+        budget = min(self.initial, available) if available > SHORTFALL_TOLERANCE else 0.0
+        quantity = min(maximum_quantity(budget, margin, costs), volume[2])
+        if not quantity:
+            self._skip(candidate, available, budget, margin, volume[2])
+            return 0.0, 0.0, available
+        if len(self.open_trades) >= MAX_OPEN_TRADES:
+            self._skip(candidate, available, budget, margin, volume[2], capacity=True)
+            return 0.0, 0.0, available
+        state, entry_cost = self._accept(candidate, margin, costs, quantity, budget, volume)
+        available -= state.margin + entry_cost + state.exit_reserve
+        if candidate["exit"]["date"] != self.row["date"]:
+            return 0.0, entry_cost, available
+        daily = self._move(state, candidate["exit"]["spread_fill"], self.terms.point(self.index))
+        exit_cost = self._close(state, at_open=False)
+        available += state.margin + state.exit_reserve + daily - exit_cost
+        return daily, entry_cost + exit_cost, available
+
+    def _entries(self, candidates: list[dict[str, Any]], available: float) -> tuple[float, float]:
+        if not candidates or not self.entry_eligible:
+            return 0.0, 0.0
+        cap_percent = float(self.terms.settings.entry_volume_cap_percent)
+        reference_volume, source = reference_volume_and_source(self.row)
+        volume = (reference_volume, source, volume_cap_quantity(self.row, cap_percent))
+        daily = cost = 0.0
+        for candidate in candidates:
+            increment, fees, available = self._try_enter(candidate, available, volume)
+            daily += increment
+            cost += fees
+        return daily, cost
+
+    def _funding(self) -> tuple[float, int]:
+        if not self.row.get("funding_contracts", 0):
+            return 0.0, 0
+        unit = float(self.row.get("funding_rub") or 0.0)
+        total = 0.0
+        quantity = 0
+        for state in self.open_trades:
+            payment = round(unit * state.trade["quantity"], 2)
+            state.gross += payment
+            state.funding += payment
+            total += payment
+            quantity += state.trade["quantity"]
+        return round(total, 2), quantity
+
+    def _marks_and_terminals(self) -> tuple[float, float]:
+        daily = cost = 0.0
+        for state in tuple(self.open_trades):
+            trade = state.trade
+            terminal = bool(trade.get("open_at_end")) and trade["exit"]["date"] == self.row["date"]
+            if terminal:
+                daily += self._move(
+                    state,
+                    trade["exit"]["spread_fill"],
+                    self.terms.fill_point(self.index, at_open=False),
+                )
+                cost += self._close(state, at_open=False)
+            elif self.eligible:
+                daily += self._move(state, self.row["spread"], self.terms.point(self.index))
+        return daily, cost
+
+    def _revalue_open_margin(self) -> None:
+        if self.eligible or self.entry_eligible:
+            unit_margin = self.terms.posted_margin(self.index, 1)
+            for state in self.open_trades:
+                state.margin = unit_margin * state.trade["quantity"]
+        self.posted = 0.0
+        for state in self.open_trades:
+            self.posted += state.margin
+
+    def _update_account(self, fill_wealth: float, daily: float, cost: float) -> bool:
+        idx = self.index
         growth = self.prices[idx] / self.prices[idx - 1] if idx else 1.0
         prev_deficit = -self.free if self.free < -SHORTFALL_TOLERANCE else 0.0
         if self.topup_hurdle or prev_deficit:
             self.topup_hurdle = self.topup_hurdle * growth + prev_deficit * (growth - 1.0)
-        grown = self.free * growth if self.free > 0 else self.free
-        self.wealth = grown + self.posted + daily - cost
-        if not self.open_trades:
-            self.posted = 0.0
-        elif self.eligible or self.entry_eligible:
-            self.posted = sum(
-                self.terms.posted_margin(idx, trade["quantity"]) for trade in self.open_trades
-            )
+        self.wealth = fill_wealth + daily - cost
+        self._revalue_open_margin()
         self.free = self.wealth - self.posted
         shortfall = self.free < -SHORTFALL_TOLERANCE
         self.shortfalls += int(shortfall)
         excess = self.wealth - self.initial * self.prices[idx] / self.prices[0]
-        if self.topup_hurdle:
-            excess -= self.topup_hurdle
+        excess -= self.topup_hurdle
         self.peak = max(self.peak, excess)
         self.drawdown = max(self.drawdown, self.peak - excess)
+        return shortfall
+
+    def _append_row(
+        self,
+        fill_wealth: float,
+        daily: float,
+        cost: float,
+        funding: float,
+        funding_q: int,
+    ) -> None:
+        daily, cost = round(daily, 2), round(cost, 2)
+        self.cumulative = round(self.cumulative + daily - cost, 2)
+        shortfall = self._update_account(fill_wealth, daily, cost)
         ledger = {
-            "date": row["date"],
+            "date": self.row["date"],
             "cumulative_net_rub": self.cumulative,
             "account_value_rub": self.wealth,
             "cash_shortfall": shortfall,
         }
         if self.metrics_only:
-            ledger["posted_margin_rub"] = self.posted
-            ledger["free_cash_rub"] = self.free
+            ledger.update(posted_margin_rub=self.posted, free_cash_rub=self.free)
         self.ledger.append(ledger)
         if not self.metrics_only:
-            funding_q = (
-                sum(trade["quantity"] for trade in funding_set) if contracts else 0
-            )
-            self.full_row(ledger, daily, cost, funding, funding_q)
+            self._full_row(ledger, daily, cost, funding, funding_q)
 
-    def full_row(
+    def _full_row(
         self,
         ledger: dict[str, Any],
         daily: float,
@@ -261,19 +303,9 @@ class _Replay:
         funding_q: int,
     ) -> None:
         row, day = self.row, self.row["date"]
-        quantity = sum(trade["quantity"] for trade in self.open_trades)
-        net_signed = sum(trade["_sign"] * trade["quantity"] for trade in self.open_trades)
-        # `position` is a direction indicator (0/±1), not the signed quantity;
-        # the magnitude lives in `quantity`. Consumers (ledger_blocks, carry_*)
-        # treat it as a boolean exposure flag.
-        if not self.open_trades:
-            position = 0
-        elif net_signed > 0:
-            position = 1
-        elif net_signed < 0:
-            position = -1
-        else:
-            position = self.open_trades[0]["_sign"]
+        quantity = sum(state.trade["quantity"] for state in self.open_trades)
+        net_quantity = sum(state.sign * state.trade["quantity"] for state in self.open_trades)
+        position = 1 if net_quantity > 0 else -1 if net_quantity < 0 else 0
         payment = funding if row.get("funding_rub") is not None else None
         row.update(quantity=quantity, margin_rub=round(self.posted, 2), funding_rub=payment)
         if "funding_contracts" in row:
@@ -284,6 +316,9 @@ class _Replay:
             benchmark_mark_date=row.get("benchmark_mark_date"),
             position=position,
             quantity=quantity,
+            gross_quantity=quantity,
+            net_quantity=net_quantity,
+            open_trades=len(self.open_trades),
             mark_pnl_rub=daily,
             costs_rub=cost,
             funding_rub=payment,
@@ -293,37 +328,44 @@ class _Replay:
             free_cash_rub=self.free,
         )
 
+    def _run_bar(self, candidates: list[dict[str, Any]]) -> None:
+        fill_wealth = self._fill_wealth()
+        exit_daily, exit_cost = self._regular_exits()
+        reservations = 0.0
+        for state in self.open_trades:
+            reservations += state.margin + state.exit_reserve
+        available = fill_wealth + exit_daily - exit_cost - reservations
+        entry_daily, entry_cost = self._entries(candidates, available)
+        funding, funding_q = self._funding()
+        mark_daily, terminal_cost = self._marks_and_terminals()
+        self._append_row(
+            fill_wealth,
+            exit_daily + entry_daily + funding + mark_daily,
+            exit_cost + entry_cost + terminal_cost,
+            funding,
+            funding_q,
+        )
+
     def run(self, proof: dict[str, Any], marks: dict[str, float]) -> None:
         self.carry = carry_settlement(proof)
-        self.prices = [positive(marks[r["date"]], "отметка LQDT") for r in self.terms.rows]
+        self.prices = [positive(marks[row["date"]], "отметка LQDT") for row in self.terms.rows]
         by_day: dict[str, list[dict[str, Any]]] = {}
         for trade in proof["trades"]:
             by_day.setdefault(trade["entry"]["date"], []).append(trade)
         for index, row in enumerate(self.terms.rows):
             self.index, self.row = index, row
-            self.eligible = bool(row.get("volume_eligible", True))
-            self.entry_eligible = bool(row.get("entry_eligible", self.eligible))
-            self.exit_eligible = bool(row.get("exit_eligible", self.eligible))
+            self.eligible = bool(self.row.get("volume_eligible", True))
+            self.entry_eligible = bool(self.row.get("entry_eligible", self.eligible))
+            self.exit_eligible = bool(self.row.get("exit_eligible", self.eligible))
             self.events: list[str] = []
-            fill_wealth = self._fill_wealth(self.wealth)
-            # Trades open during this bar: those open before the bar plus every
-            # trade entered on it. Each accrues the bar's funding per its quantity.
-            funding_set = list(self.open_trades)
-            daily_exit, cost_exit, _, exited = self.exit()
-            # The entry budget is valued after the bar's exits, mirroring the C99
-            # replay (fill_wealth grows by the day's LQDT move and the exit P&L/cost).
-            daily_entry, cost_entry, entered = self.enter(
-                by_day.get(self.row["date"], []), fill_wealth + daily_exit - cost_exit
-            )
-            funding_set.extend(entered)
-            self.append_row(daily_exit + daily_entry, cost_exit + cost_entry, funding_set)
-        for trade in self.accepted:
-            trade["gross_rub"] = round(trade.pop("_gross"), 2)
-            funding = round(trade.pop("_funding"), 2)
+            self._run_bar(by_day.get(self.row["date"], []))
+        for state in self.states:
+            trade = state.trade
+            trade["gross_rub"] = round(state.gross, 2)
             hydrate_trade(
                 trade,
                 marks,
-                funding=None if self.metrics_only else funding,
+                funding=None if self.metrics_only else round(state.funding, 2),
                 native=self.terms.native,
             )
         proof.update(trades=self.accepted, ledger=self.ledger)
@@ -344,42 +386,41 @@ class _Replay:
             )
             parameters = selection["parameters"]
             selection["strategy_conventions"] = {
-                k: v for k, v in parameters.items() if k not in editable
+                key: value for key, value in parameters.items() if key not in editable
             }
-            selection["parameters"] = {k: v for k, v in parameters.items() if k in editable}
+            selection["parameters"] = {
+                key: value for key, value in parameters.items() if key in editable
+            }
         proof["skipped_entries"] = self.rejected
         proof["sizing"].update(
             **margin_metadata(),
             policy=SIZING_POLICY,
             mode=AUTO_SIZING,
             entry_capital_ceiling_rub=initial,
+            entry_volume_cap_percent=settings.entry_volume_cap_percent,
+            reference_volume_rule="max(native,min(near,far)); complete-leg-pair-required",
             exit_cost_reserve="entry_priced_one_side",
             additional_funding_rub=0,
         )
-        closed = [t for t in trades if not t.get("open_at_end")]
+        closed = [trade for trade in trades if not trade.get("open_at_end")]
         gross, costs, hurdle = (
-            round(sum(t[k] for t in trades), 2)
-            for k in ("gross_rub", "costs_rub", "lqdt_on_margin_rub")
+            round(sum(trade[key] for trade in trades), 2)
+            for key in ("gross_rub", "costs_rub", "lqdt_on_margin_rub")
         )
-        quantities = [t["quantity"] for t in trades]
-        # Fixed-size template rounding disclosures do not describe the replayed account.
+        quantities = [trade["quantity"] for trade in trades]
         for component in ("gross", "costs", "net"):
             proof["summary"].pop(f"displayed_trade_{component}_rounding_delta_rub", None)
         proof["summary"].update(
             trades=len(trades),
             closed_trades=len(closed),
             open_positions=len(trades) - len(closed),
-            winners=sum(t["net_rub"] > 0 for t in closed),
+            winners=sum(trade["net_rub"] > 0 for trade in closed),
             gross_rub=gross,
             costs_rub=costs,
             net_rub=round(gross - costs, 2),
             cost_totals=cost_totals(trades),
             lqdt_on_margin_rub=hurdle,
-            excess_over_lqdt_rub=(
-                round(gross - costs - hurdle - self.topup_hurdle, 2)
-                if self.topup_hurdle
-                else round(gross - costs - hurdle, 2)
-            ),
+            excess_over_lqdt_rub=round(gross - costs - hurdle - self.topup_hurdle, 2),
             max_excess_drawdown_rub=round(self.drawdown, 2),
             ledger_reconciliation_rub=round(gross - costs - self.cumulative, 2),
             skipped_entries=len(self.rejected),
@@ -389,17 +430,17 @@ class _Replay:
         )
         if terms.native:
             proof["summary"]["fx_point_value_drift_rub"] = round(
-                sum(t["gross_rub"] - t.get("gross_rub_static", t["gross_rub"]) for t in trades),
+                sum(
+                    trade["gross_rub"] - trade.get("gross_rub_static", trade["gross_rub"])
+                    for trade in trades
+                ),
                 2,
             )
         proof["notes"].extend(
             [
                 f"Размер каждого входа — максимум целых спредов при положительном свободном капитале (не выше исходного лимита {initial:,.2f} ₽ из общих настроек); открытые позиции удерживаются и закрываются даже при отрицательном свободном капитале, а новые входы возобновляются после восстановления баланса.",
-                (
-                    "Размер покрывает ГО, комиссию и проскальзывание входа плюс резерв выхода "
-                    "по ценам входа."
-                ),
-                "Это максимум по модели капитала, не гарантия доступного объёма в стакане. Пропуски записаны отдельно; новая попытка — на следующем входном сигнале стратегии.",
+                "Размер покрывает ГО, комиссию и проскальзывание входа плюс отдельный резерв выхода по ценам входа.",
+                "Каждый вход дополнительно ограничен долей объёма своей свечи исполнения; пропуски записаны отдельно, а новая попытка требует следующего входного сигнала стратегии.",
             ]
         )
         proof["run_id"] = run_id(

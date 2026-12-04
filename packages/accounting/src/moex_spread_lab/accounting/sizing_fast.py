@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from array import array
+from copy import deepcopy
 from typing import Any, cast
 
 from moex_spread_lab.core.constants import (
@@ -14,12 +15,30 @@ from moex_spread_lab.core.margin import contracts_margin, pair_margin
 from moex_spread_lab.core.w0 import W0Error
 
 from .costs import TAKER_RATE_PERCENT, side_cost, tariff_profile
-from .volume_cap import volume_cap_quantity
+from .exit_execution import add_costs, scaled_costs
+from .volume_cap import reference_volume_and_source, volume_cap_quantity
 
 _COST_KEYS = ("exchange_clearing", "broker", "slippage")
 
 
-type AcceptedTrade = tuple[int, int, float, float, float, float, float, float, float, float, int]
+type AcceptedTrade = tuple[
+    int,
+    int,
+    float,
+    float,
+    float,
+    float,
+    float,
+    float,
+    float,
+    float,
+    float,
+    int,
+    int,
+    int,
+]
+
+type ScalarAcceptedTrade = tuple[int, int, float]
 
 type ScanColumns = tuple[
     list[str],
@@ -31,6 +50,11 @@ type ScanColumns = tuple[
     array[int],
     array[int],
     array[int],
+    array[float],
+    array[float],
+    array[float],
+    array[float],
+    array[float],
     dict[str, int],
 ]
 
@@ -179,15 +203,24 @@ class Terms:
         near = row[f"near{suffix}"]
         far = row[f"far{suffix}"]
         spread = row.get(f"spread{suffix}")
-        if spread is None:
-            spread = near - far
+        far_value = far
+        if spread is None and not self.native:
+            near_point = float(self.legs[0]["tick_value"]) / float(self.legs[0]["tick_size"])
+            far_point = float(self.legs[1]["tick_value"]) / float(self.legs[1]["tick_size"])
+            spread = round(near * near_point - far * far_point, 8)
+            far_value = far * far_point
+        elif spread is None:
+            spread = round(near - far, 8)
+        spread_rel = row.get(f"spread{suffix}_rel")
+        if spread_rel is None and far_value:
+            spread_rel = round(spread / far_value * 100.0, 6)
         return {
             "date": row["date"],
             "benchmark_mark_date": row.get("benchmark_mark_date"),
             "near_price": near,
             "far_price": far,
             "spread_fill": spread,
-            "spread_fill_rel": row.get(f"spread{suffix}_rel"),
+            "spread_fill_rel": spread_rel,
             "near_volume": row.get("near_volume", row.get("volume")),
             "far_volume": row.get("far_volume"),
             "spread_volume": row.get("spread_volume"),
@@ -233,9 +266,13 @@ class Terms:
 def _scan_terms_shape(terms: Terms) -> tuple[Any, ...]:
     return (
         terms.native,
+        terms.native_order,
+        terms.open_fill,
+        getattr(terms, "group", None),
         terms.settings.margin_method,
         float(terms.settings.entry_volume_cap_percent),
-        tuple((c["tick_value"], c["tick_size"]) for c in terms.legs),
+        float(terms.settings.slippage_ticks),
+        tuple((c.get("secid"), c["tick_value"], c["tick_size"]) for c in terms.legs),
     )
 
 
@@ -269,6 +306,25 @@ def _get_or_build_scan_columns(
     exit_elig = array("B", (bool(r.get("exit_eligible", True)) for r in rows))
     cap_percent = float(terms.settings.entry_volume_cap_percent)
     volume_caps = array("i", (volume_cap_quantity(r, cap_percent) for r in rows))
+    exit_spreads = array("d")
+    exit_points = array("d")
+    exit_cost_columns = tuple(array("d") for _ in _COST_KEYS)
+    for i, row in enumerate(rows):
+        if exit_elig[i]:
+            fill = terms.execution_fill(i, at_open=terms.open_fill)
+            _, costs = terms.at_fill(fill, i, at_open=terms.open_fill)
+            if not costs.keys() <= set(_COST_KEYS):
+                raise W0Error("C99 replay does not support this exit cost component.")
+            _validate_costs(costs)
+            exit_spreads.append(float(fill["spread_fill"]))
+            exit_points.append(terms.fill_point(i, at_open=terms.open_fill))
+            for key, column in zip(_COST_KEYS, exit_cost_columns, strict=True):
+                column.append(float(costs.get(key, 0.0)))
+        else:
+            exit_spreads.append(float(row["spread"]))
+            exit_points.append(terms.point(i))
+            for column in exit_cost_columns:
+                column.append(0.0)
     date_to_idx = {d: i for i, d in enumerate(dates)}
     cols: ScanColumns = (
         dates,
@@ -280,6 +336,9 @@ def _get_or_build_scan_columns(
         entry_elig,
         exit_elig,
         volume_caps,
+        exit_spreads,
+        exit_points,
+        *exit_cost_columns,
         date_to_idx,
     )
     if scan_cache is not None:
@@ -358,19 +417,236 @@ def _pack_trade_specs(
     return intent_list, trade_specs
 
 
+class _ExitScheduleReplay:
+    def __init__(
+        self,
+        intent_list: list[dict[str, Any]],
+        accepted: list[ScalarAcceptedTrade],
+        rows: list[dict[str, Any]],
+        terms: Terms,
+        *,
+        payload: bool,
+        funding_only: bool,
+    ) -> None:
+        self.intent_list = intent_list
+        self.rows = rows
+        self.terms = terms
+        self.payload = payload
+        self.funding_only = funding_only
+        self.cap_percent = float(terms.settings.entry_volume_cap_percent)
+        self.last_idx = len(rows) - 1
+        date_to_idx = {row["date"]: i for i, row in enumerate(rows)}
+        self.by_entry: dict[int, list[dict[str, Any]]] = {}
+        self.plans: dict[int, dict[str, Any]] = {}
+        for orig_idx, quantity, _margin in accepted:
+            trade = intent_list[orig_idx]
+            entry_idx = date_to_idx[trade["entry"]["date"]]
+            state = {
+                "orig_idx": orig_idx,
+                "trade": trade,
+                "entry_idx": entry_idx,
+                "exit_idx": date_to_idx[trade["exit"]["date"]],
+                "remaining": quantity,
+                "open_at_end": bool(trade.get("open_at_end")),
+                "costs": {},
+            }
+            self.plans[orig_idx] = {
+                "events": [],
+                "fills": [],
+                "closed_quantity": 0,
+                "remaining_quantity": quantity,
+                "delay_bars": 0,
+                "liquidity_unfilled": 0,
+                "final_fill": deepcopy(trade["exit"]),
+            }
+            self.by_entry.setdefault(entry_idx, []).append(state)
+        self.open_states: list[dict[str, Any]] = []
+
+    def _fill_metadata(self, i: int) -> tuple[float | None, str | None, int]:
+        reference_volume, source = reference_volume_and_source(self.rows[i])
+        return reference_volume, source, volume_cap_quantity(self.rows[i], self.cap_percent)
+
+    def _record_execution(
+        self,
+        state: dict[str, Any],
+        i: int,
+        quantity: int,
+        fill: dict[str, Any],
+        *,
+        at_open: bool,
+    ) -> None:
+        plan = self.plans[state["orig_idx"]]
+        state["remaining"] -= quantity
+        plan["events"].append((i, quantity, True))
+        plan["closed_quantity"] += quantity
+        plan["remaining_quantity"] = state["remaining"]
+        plan["delay_bars"] = max(plan["delay_bars"], i - state["exit_idx"])
+        if not self.payload:
+            return
+        _, unit_costs = self.terms.at_fill(fill, i, at_open=at_open)
+        costs = scaled_costs(unit_costs, quantity)
+        add_costs(state["costs"], costs)
+        reference_volume, source, volume_cap = self._fill_metadata(i)
+        plan["fills"].append(
+            {
+                **fill,
+                "costs": costs,
+                "quantity": quantity,
+                "remaining_quantity": state["remaining"],
+                "reference_volume": reference_volume,
+                "reference_volume_source": source,
+                "volume_cap": volume_cap,
+                "kind": "partial" if state["remaining"] else "final",
+                "executed": True,
+            }
+        )
+        plan["final_fill"] = {**fill, "costs": dict(state["costs"])}
+
+    def _record_terminal(self, state: dict[str, Any], i: int, *, original: bool) -> None:
+        trade = state["trade"]
+        plan = self.plans[state["orig_idx"]]
+        quantity = state["remaining"]
+        fill = (
+            deepcopy(trade["exit"])
+            if original
+            else self.terms.execution_fill(i, at_open=False)
+        )
+        costs: dict[str, float] = {}
+        if self.payload and original and not self.funding_only:
+            _, unit_costs = self.terms.at_fill(fill, i, at_open=False)
+            costs = scaled_costs(unit_costs, quantity)
+            add_costs(state["costs"], costs)
+        plan["events"].append((i, quantity, False))
+        plan["remaining_quantity"] = quantity
+        if not original:
+            plan["liquidity_unfilled"] = quantity
+            plan["delay_bars"] = max(plan["delay_bars"], i - state["exit_idx"])
+        if not self.payload:
+            return
+        reference_volume, source, volume_cap = self._fill_metadata(i)
+        plan["fills"].append(
+            {
+                **fill,
+                "costs": costs,
+                "quantity": quantity,
+                "remaining_quantity": quantity,
+                "reference_volume": reference_volume,
+                "reference_volume_source": source,
+                "volume_cap": volume_cap,
+                "kind": "terminal_mark",
+                "executed": False,
+            }
+        )
+        plan["final_fill"] = {**fill, "costs": dict(state["costs"])}
+
+    def _regular_exits(self, i: int, capacity: int) -> int:
+        row = self.rows[i]
+        if not bool(row.get("exit_eligible", True)) or capacity <= 0:
+            return capacity
+        for state in tuple(self.open_states):
+            if state["open_at_end"] or i < state["exit_idx"] or capacity <= 0:
+                continue
+            at_open = self.terms.open_fill
+            fill = (
+                deepcopy(state["trade"]["exit"])
+                if i == state["exit_idx"]
+                else self.terms.execution_fill(i, at_open=at_open)
+            )
+            quantity = min(state["remaining"], capacity)
+            self._record_execution(state, i, quantity, fill, at_open=at_open)
+            capacity -= quantity
+            if not state["remaining"]:
+                self.open_states.remove(state)
+        return capacity
+
+    def _entries(self, i: int, capacity: int) -> int:
+        row = self.rows[i]
+        for state in self.by_entry.get(i, []):
+            self.open_states.append(state)
+            cannot_exit = (
+                state["open_at_end"]
+                or state["exit_idx"] != i
+                or not bool(row.get("exit_eligible", True))
+                or capacity <= 0
+            )
+            if cannot_exit:
+                continue
+            quantity = min(state["remaining"], capacity)
+            self._record_execution(
+                state, i, quantity, deepcopy(state["trade"]["exit"]), at_open=False
+            )
+            capacity -= quantity
+            if not state["remaining"]:
+                self.open_states.remove(state)
+        return capacity
+
+    def _terminals(self, i: int) -> None:
+        for state in tuple(self.open_states):
+            original = state["open_at_end"] and i == state["exit_idx"]
+            liquidity = (
+                not state["open_at_end"] and i == self.last_idx and i >= state["exit_idx"]
+            )
+            if original or liquidity:
+                self._record_terminal(state, i, original=original)
+                self.open_states.remove(state)
+
+    def run(self) -> dict[int, dict[str, Any]]:
+        for i, row in enumerate(self.rows):
+            capacity = volume_cap_quantity(row, self.cap_percent)
+            capacity = self._regular_exits(i, capacity)
+            self._entries(i, capacity)
+            self._terminals(i)
+        return self.plans
+
+
+def _simulate_exit_schedules(
+    intent_list: list[dict[str, Any]],
+    accepted: list[ScalarAcceptedTrade],
+    rows: list[dict[str, Any]],
+    terms: Terms,
+    *,
+    payload: bool,
+    funding_only: bool,
+) -> dict[int, dict[str, Any]]:
+    """Rebuild deterministic FIFO fills from accepted C quantities."""
+    return _ExitScheduleReplay(
+        intent_list,
+        accepted,
+        rows,
+        terms,
+        payload=payload,
+        funding_only=funding_only,
+    ).run()
+
 def _scalar_margin_hurdle(
-    acc_tuples: list[tuple[int, int, float]], prices: Any, target_idx: int
+    acc_tuples: list[ScalarAcceptedTrade],
+    plans: dict[int, dict[str, Any]],
+    intent_list: list[dict[str, Any]],
+    prices: Any,
+    date_to_idx: dict[str, int],
+    target_idx: int,
 ) -> float:
     if target_idx < 0:
         return 0.0
     total = 0.0
-    for e_i, x_i, margin_rub in acc_tuples:
-        if target_idx <= e_i:
+    for orig_idx, quantity, margin_rub in acc_tuples:
+        entry_idx = date_to_idx[intent_list[orig_idx]["entry"]["date"]]
+        if target_idx <= entry_idx:
             continue
-        if x_i >= 0 and target_idx >= x_i:
-            total += round(margin_rub * (prices[x_i] / prices[e_i] - 1.0), 2)
-        else:
-            total += margin_rub * (prices[target_idx] / prices[e_i] - 1.0)
+        residual = quantity
+        hurdle = 0.0
+        for exit_idx, fill_quantity, _executed in plans[orig_idx]["events"]:
+            if exit_idx > target_idx:
+                break
+            hurdle += margin_rub / quantity * fill_quantity * (
+                prices[exit_idx] / prices[entry_idx] - 1.0
+            )
+            residual -= fill_quantity
+        if residual:
+            hurdle += margin_rub / quantity * residual * (
+                prices[target_idx] / prices[entry_idx] - 1.0
+            )
+        total += round(hurdle, 2)
     return total
 
 
@@ -389,20 +665,62 @@ def _resolve_scalar_bounds(
 def _hydrate_accepted_trades(
     intent_list: list[dict[str, Any]],
     acc_tuples: list[AcceptedTrade],
+    plans: dict[int, dict[str, Any]],
     marks: dict[str, float],
+    *,
+    native: bool,
 ) -> list[dict[str, Any]]:
     accepted: list[dict[str, Any]] = []
-    for orig_idx, q, margin_rub, gross_rub, ec0, ec1, ec2, xc0, xc1, xc2, has_xc in acc_tuples:
+    for (
+        orig_idx,
+        q,
+        margin_rub,
+        gross_rub,
+        gross_static,
+        ec0,
+        ec1,
+        ec2,
+        xc0,
+        xc1,
+        xc2,
+        has_xc,
+        terminal_remaining,
+        _actual_exit_idx,
+    ) in acc_tuples:
         trade = intent_list[orig_idx]
-        trade.update(
-            number=len(accepted) + 1, quantity=q, margin_rub=margin_rub, gross_rub=gross_rub
-        )
-        trade["entry"]["costs"] = dict(zip(_COST_KEYS, (ec0, ec1, ec2), strict=True))
-        trade["exit"]["costs"] = (
+        plan = plans[orig_idx]
+        aggregate_exit_costs = (
             dict(zip(_COST_KEYS, (xc0, xc1, xc2), strict=True)) if has_xc else {}
         )
+        final_fill = {**plan["final_fill"], "costs": aggregate_exit_costs}
+        trade.update(
+            number=len(accepted) + 1,
+            quantity=q,
+            margin_rub=margin_rub,
+            gross_rub=gross_rub,
+            planned_exit=deepcopy(trade["exit"]),
+            exit=final_fill,
+            exit_fills=plan["fills"],
+            closed_quantity=plan["closed_quantity"],
+            remaining_quantity=plan["remaining_quantity"],
+            exit_liquidity_delay_bars=plan["delay_bars"],
+        )
+        if plan["liquidity_unfilled"]:
+            trade["open_at_end"] = True
+            trade["liquidity_unfilled_quantity"] = plan["liquidity_unfilled"]
+        if terminal_remaining != plan["remaining_quantity"]:
+            raise RuntimeError("C99 partial-exit terminal quantity diverged from payload replay")
+        trade["entry"]["costs"] = dict(zip(_COST_KEYS, (ec0, ec1, ec2), strict=True))
+        if native:
+            trade["gross_rub_static"] = gross_static
+            trade["_gross_static_scaled"] = True
         # Keep the C path's addition order rather than Python's compensated sum.
-        hydrate_trade(trade, marks, ec0 + ec1 + ec2 + (xc0 + xc1 + xc2 if has_xc else 0.0))
+        hydrate_trade(
+            trade,
+            marks,
+            ec0 + ec1 + ec2 + (xc0 + xc1 + xc2 if has_xc else 0.0),
+            native=native,
+        )
         accepted.append(trade)
     return accepted
 
@@ -431,16 +749,30 @@ def size_proof_fast_c(
         r.get("funding_rub") is not None or r.get("funding_contracts", 0) for r in rows
     )
     use_scalar, start_idx, end_idx = _resolve_scalar_bounds(scalar_summary, date_to_idx, len(rows))
+    funding_only = carry_settlement(proof)
+    static_point = terms.reference_point if terms.native else 1.0
     ledger_or_summary, acc_tuples = fc.size_proof_metrics(
         *columns[:-1],
         rows,
         trade_specs,
         float(initial),
-        carry_settlement(proof),
+        float(static_point),
+        funding_only,
         has_funding,
         use_scalar,
         start_idx,
         end_idx,
+    )
+    basic_accepted: list[ScalarAcceptedTrade] = (
+        acc_tuples if use_scalar else [(item[0], item[1], item[2]) for item in acc_tuples]
+    )
+    plans = _simulate_exit_schedules(
+        intent_list,
+        basic_accepted,
+        rows,
+        terms,
+        payload=not use_scalar,
+        funding_only=funding_only,
     )
     if use_scalar:
         (
@@ -459,10 +791,14 @@ def size_proof_fast_c(
             any_window_shortfall,
         ) = ledger_or_summary
         exposed = any(
-            e_i <= end_idx and (x_i < 0 or x_i >= start_idx) for e_i, x_i, _ in acc_tuples
+            date_to_idx[intent_list[orig_idx]["entry"]["date"]] <= end_idx
+            and plans[orig_idx]["events"][-1][0] >= start_idx
+            for orig_idx, _quantity, _margin in basic_accepted
         )
-        hurdle = _scalar_margin_hurdle(acc_tuples, columns[1], end_idx) - _scalar_margin_hurdle(
-            acc_tuples, columns[1], start_idx - 1
+        hurdle = _scalar_margin_hurdle(
+            basic_accepted, plans, intent_list, columns[1], date_to_idx, end_idx
+        ) - _scalar_margin_hurdle(
+            basic_accepted, plans, intent_list, columns[1], date_to_idx, start_idx - 1
         )
         proof["_scalar_train_summary"] = (
             initial,
@@ -481,6 +817,8 @@ def size_proof_fast_c(
         proof["_scalar_train_end_topup_hurdle"] = end_topup_h
         proof["_scalar_train_twr"] = (twr_mant, int(twr_exp), bool(any_twr_deficit))
     else:
-        proof["trades"] = _hydrate_accepted_trades(intent_list, acc_tuples, marks)
+        proof["trades"] = _hydrate_accepted_trades(
+            intent_list, acc_tuples, plans, marks, native=terms.native
+        )
         proof["ledger"] = ledger_or_summary
     return True

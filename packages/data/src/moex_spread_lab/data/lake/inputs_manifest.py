@@ -16,9 +16,8 @@ from moex_spread_lab.core.w0 import (
 )
 from moex_spread_lab.data import universe as _universe
 
-from ..iss.candle_coverage import verified_inventory
-from ..iss.candle_sessions import verified_daily_sessions
 from .bar_types import DataLakeError, resolve_h1_source
+from .candle_verification import CandleProof, prove_candle_file
 from .contract_refresh import read_terms
 from .io import atomic_write_json
 
@@ -148,33 +147,22 @@ def _leg_coverage(path: Path) -> tuple[set[str], str]:
     return _read_candle_dates(path), sha256_file(path)
 
 
-def _inventory_status(
-    paths: tuple[Path, Path], start: str, end: str, usable: bool
-) -> tuple[bool, str, str]:
-    try:
-        retrieved = all(
-            verified_inventory(json.loads(path.read_bytes()), start, end) for path in paths
-        )
-    except (OSError, ValueError):
-        retrieved = False
-    if not usable:
-        return retrieved, "partial", "few_observations"
-    if retrieved:
-        return True, "usable", "ok"
-    return False, "usable", "candle_retrieval_unverified"
-
-
-def _session_status(paths: tuple[Path, Path], start: str, end: str, timeframe: str) -> str:
+def _proof_status(
+    legs: tuple[tuple[str, Path], ...], timeframe: str, start: str, end: str
+) -> tuple[bool, str]:
+    """Retrieval and daily-session status under the shared candle verification rule."""
+    proofs: list[CandleProof | None] = []
+    for secid, path in legs:
+        try:
+            payload: object = json.loads(path.read_bytes())
+            proofs.append(prove_candle_file(payload, secid=secid, timeframe=timeframe))
+        except (OSError, ValueError):
+            proofs.append(None)
+    retrieved = all(proof is not None and proof.covers(start, end) for proof in proofs)
     if timeframe != "1d":
-        return "not_assessed"
-    try:
-        if all(
-            verified_daily_sessions(json.loads(path.read_bytes()), start, end) for path in paths
-        ):
-            return "compared_source_inventories"
-    except (OSError, ValueError):
-        pass
-    return "unverified"
+        return retrieved, "not_assessed"
+    compared = retrieved and all(proof is not None and proof.sessions for proof in proofs)
+    return retrieved, "compared_source_inventories" if compared else "unverified"
 
 
 def _pair_tf_entry(
@@ -206,7 +194,14 @@ def _pair_tf_entry(
     h_till = max(common)[:10] if common else None
     digest = sha256_bytes(canonical_bytes({"near": near_sha, "far": far_sha}))
     usable = len(common) >= 2
-    retrieved, status, code = _inventory_status((near_path, far_path), win_from, win_till, usable)
+    retrieved, sessions = _proof_status(
+        ((near, near_path), (far, far_path)), timeframe, win_from, win_till
+    )
+    status, code = (
+        ("partial", "few_observations")
+        if not usable
+        else ("usable", "ok" if retrieved else "candle_retrieval_unverified")
+    )
     return {
         "pair_id": pair_id,
         "near": near,
@@ -219,7 +214,7 @@ def _pair_tf_entry(
         "status": status,
         "observations": "usable" if usable else "insufficient",
         "retrieval": "verified" if retrieved else "unverified",
-        "session_gaps": _session_status((near_path, far_path), win_from, win_till, timeframe),
+        "session_gaps": sessions,
         "reason_code": code,
         "expiry": expiry,
     }

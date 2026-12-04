@@ -9,9 +9,8 @@ from typing import Any, cast
 
 from moex_spread_lab.core.w0 import sha256_bytes
 
-from ..iss.candle_coverage import verified_inventory
-from ..iss.candle_sessions import verified_daily_sessions
 from .bar_types import DataLakeError
+from .candle_verification import prove_candle_file
 from .io import atomic_write_bytes, atomic_write_json
 from .legacy_series import LegacyCandleSeries, read_legacy_series
 from .refresh_progress import Progress, window_progress
@@ -28,34 +27,29 @@ def allowed_paths(seg: dict[str, Any]) -> set[str]:
 def _verified_scope(
     rel: str,
     value: LegacyCandleSeries,
+    raw: bytes,
     verified: dict[str, tuple[str, str]] | None,
 ) -> tuple[str, str]:
+    """Judge the staged raw document with the same rule as reuse and the manifest."""
     if verified is not None and rel in verified:
         return verified[rel]
-    payload: dict[str, Any] = {**value.legacy_metadata, "rows": value.bars}
-    proof = payload.get("candle_inventory")
-    if not isinstance(proof, dict):
-        raise DataLakeError("candle_retrieval_unverified")
-    query: Any = cast(dict[str, Any], proof).get("query")
-    if not isinstance(query, dict):
-        raise DataLakeError("candle_retrieval_unverified")
-    query = cast(dict[str, Any], query)
-    start, end = query.get("from", ""), query.get("till", "")
-    if not isinstance(start, str) or not isinstance(end, str):
-        raise DataLakeError("candle_retrieval_unverified")
-    if not verified_inventory(payload, start, end):
-        raise DataLakeError("candle_retrieval_unverified")
-    if value.interval == 24 and not verified_daily_sessions(payload, start, end):
+    try:
+        payload: object = json.loads(raw)
+    except ValueError as exc:
+        raise DataLakeError("candle_retrieval_unverified") from exc
+    proof = prove_candle_file(payload, secid=value.secid, timeframe=value.timeframe)
+    if proof.sessions is False:
         raise DataLakeError("candle_history_unverified")
     if verified is not None:
-        verified[rel] = (start, end)
-    return start, end
+        verified[rel] = (proof.start, proof.end)
+    return proof.start, proof.end
 
 
 def _check_segment(
     seg: dict[str, Any],
     records: dict[str, str],
     series: dict[str, LegacyCandleSeries],
+    raws: dict[str, bytes],
     verified: dict[str, tuple[str, str]] | None = None,
 ) -> None:
     seen: dict[str, set[str]] = {}
@@ -69,7 +63,7 @@ def _check_segment(
             raise DataLakeError("staged interval mismatch")
         if Path(rel).name != f"{value.secid}_{value.timeframe}.json":
             raise DataLakeError("staged path mismatch")
-        start, end = _verified_scope(rel, value, verified)
+        start, end = _verified_scope(rel, value, raws[rel], verified)
         if not start <= seg["window_from"] <= seg["window_till"] <= end:
             raise DataLakeError("candle_retrieval_unverified")
         seen[value.secid] = {
@@ -145,7 +139,7 @@ class RefreshStaging:
             try:
                 if not records or not set(records) <= allowed_paths(seg) or set(records) & invalid:
                     raise DataLakeError("invalid staged inputs")
-                _check_segment(seg, records, parsed, verified)
+                _check_segment(seg, records, parsed, files, verified)
             except (KeyError, ValueError) as exc:
                 code = {
                     name: name

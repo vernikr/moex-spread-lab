@@ -19,13 +19,13 @@ from moex_spread_lab.core.constants import (
 )
 from moex_spread_lab.core.w0 import W0Error
 
-from ..iss.candle_coverage import verified_inventory
-from ..iss.candle_sessions import reconcile_daily_candles, verified_daily_sessions
+from ..iss.candle_sessions import reconcile_daily_candles
 from ..iss.catalog import normalize_iss_payload
 from ..iss.contract_description import contract_record, description
 from ..iss.iss_candles import fetch_candle_series
 from ..iss.iss_http import IssIntakeError, cache_page_is_eligible, fetch_json_with_raw
 from .bar_types import DataLakeError
+from .candle_verification import prove_candle_file
 from .contract_refresh import prepare_contracts
 from .history_refresh import prepare_history
 from .inputs_manifest import resolve_candle_source
@@ -67,10 +67,17 @@ def _load_existing(
         return rel, None, None
 
 
-def _covers(payload: dict[str, Any] | None, start: str, end: str) -> bool:
-    if not payload or not verified_inventory(payload, start, end):
+def _covers(
+    payload: dict[str, Any] | None, start: str, end: str, *, secid: str, timeframe: str
+) -> bool:
+    """Reuse only what the staging barrier will accept; anything else is refetched."""
+    if not payload:
         return False
-    if payload["interval"] == 24 and not verified_daily_sessions(payload, start, end):
+    try:
+        proof = prove_candle_file(payload, secid=secid, timeframe=timeframe)
+    except DataLakeError:
+        return False
+    if not proof.covers(start, end) or proof.sessions is False:
         return False
     return all(
         cache_page_is_eligible({"cached_at": receipt.get("received_at")}, end)
@@ -195,7 +202,7 @@ class IssRefreshFetcher:
     def _fetch_leg(self, secid: str, tf: str, start: str, end: str) -> tuple[str, bytes] | str:
         self.check_cancelled()
         rel, original, payload = _load_existing(self.root, secid, tf)
-        if original and _covers(payload, start, end):
+        if original and _covers(payload, start, end, secid=secid, timeframe=tf):
             return rel, original
         if not start or not end or start > end:
             return "invalid_window"

@@ -46,7 +46,7 @@ def fixture_payload():
 def test_sparse_source_inventory_does_not_invent_weekend_or_hourly_bars():
     payload = fixture_payload()
     assert verified_inventory(payload, "2022-11-01", "2022-12-06")
-    assert _covers(payload, "2022-11-01", "2022-12-06")
+    assert _covers(payload, "2022-11-01", "2022-12-06", secid="CRU3", timeframe="1h")
     assert payload["candle_inventory"]["session_gaps"] == "not_assessed"
 
 
@@ -74,7 +74,7 @@ def test_inventory_rejects_unexplained_modifications_even_with_new_rows_hash(mut
             canonical_bytes(inventory_rows(payload["rows"]))
         )
     assert not verified_inventory(payload, "2022-11-01", "2022-12-06")
-    assert not _covers(payload, "2022-11-01", "2022-12-06")
+    assert not _covers(payload, "2022-11-01", "2022-12-06", secid="CRU3", timeframe="1h")
 
 
 def test_proof_does_not_cover_extended_range():
@@ -140,14 +140,14 @@ def test_shared_receipts_are_replayed_once_but_each_window_is_checked(tmp_path, 
     stage.store(seg, files)
     second = {**seg, "id": "second", "window_from": "2022-10-01"}
     stage.store(second, files)
-    original = refresh_staging.verified_inventory
+    original = refresh_staging.prove_candle_file
     calls = []
 
-    def counted(*args):
+    def counted(*args, **kwargs):
         calls.append(1)
-        return original(*args)
+        return original(*args, **kwargs)
 
-    monkeypatch.setattr(refresh_staging, "verified_inventory", counted)
+    monkeypatch.setattr(refresh_staging, "prove_candle_file", counted)
     reports = [{"obtained": True}, {"obtained": True}]
     stage.validate([seg, second], reports, None)
     assert len(calls) == 2
@@ -208,5 +208,5 @@ def test_tail_refresh_refetches_the_whole_span_so_receipts_stay_verifiable(tmp_p
     assert requested == [("2022-11-01", "2022-12-13")]
     assert merged["from"] == "2022-11-01"
     assert merged["till"] == "2022-12-13"
-    assert _covers(merged, "2022-11-01", "2022-12-13")
+    assert _covers(merged, "2022-11-01", "2022-12-13", secid="CRU3", timeframe="1h")
     assert verified_inventory(merged, "2022-11-01", "2022-12-13")

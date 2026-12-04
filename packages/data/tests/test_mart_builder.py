@@ -8,7 +8,7 @@ from moex_spread_lab.data.lake.bar_types import DataLakeError
 from moex_spread_lab.data.lake.inputs_manifest import build_inputs_manifest
 from moex_spread_lab.data.lake.io import atomic_write_json
 from moex_spread_lab.data.lake.mart_builder import build_mart
-from moex_spread_lab.data.lake.mart_manifest import verify_mart
+from moex_spread_lab.data.lake.mart_manifest import MART_MANIFEST, verify_mart
 
 
 def _fixture(root):
@@ -110,3 +110,27 @@ def test_mart_builder_rejects_corrupt_history_page(tmp_path):
     with pytest.raises(DataLakeError, match="history cache"):
         build_mart(tmp_path, tmp_path / "mart")
     assert not (tmp_path / "mart").exists()
+
+
+def test_publication_plan_is_bound_before_the_candidate_is_verified(tmp_path, monkeypatch):
+    from moex_spread_lab.data.lake import mart_builder
+
+    _fixture(tmp_path)
+    verified: list[bytes] = []
+    real = mart_builder.verify_mart
+
+    def capture(destination):
+        verified.append((destination / MART_MANIFEST).read_bytes())
+        return real(destination)
+
+    monkeypatch.setattr(mart_builder, "verify_mart", capture)
+    plan = "ab" * 32
+    bound = build_mart(tmp_path, tmp_path / "bound", publication_plan_sha256=plan)
+    assert bound["publication_plan_sha256"] == plan
+    assert verified == [(tmp_path / "bound" / MART_MANIFEST).read_bytes()]
+    assert verify_mart(tmp_path / "bound") == bound
+    plain = build_mart(tmp_path, tmp_path / "plain")
+    assert "publication_plan_sha256" not in plain
+    assert {
+        k: v for k, v in bound.items() if k not in {"publication_plan_sha256", "mart_sha256"}
+    } == {k: v for k, v in plain.items() if k != "mart_sha256"}

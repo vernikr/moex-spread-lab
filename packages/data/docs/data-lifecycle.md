@@ -307,6 +307,16 @@ replays offsets against those original responses and compares the entire scoped
 inventory, not only a locally recomputed content hash. Legacy normalized page
 caches without raw receipts cannot establish this proof.
 
+Reuse of an existing local file (`iss_refresh._covers`), the staging barrier and
+the inputs manifest all apply **one** rule, `lake/candle_verification.py`
+`prove_candle_file`, to the same raw JSON document. That rule checks the
+`iss-candles.v1` schema, the expected SECID and timeframe interval, the receipt
+replay of the whole proven query scope and, for daily files, the session
+reconciliation. A file that staging would reject is therefore never reused: it
+is refetched instead of blocking every later refresh. When a refresh publishes a
+mart, `build_mart` binds `publication_plan_sha256` into the manifest body before
+hashing and `verify_mart`, so the verified bytes are the published bytes.
+
 Reusable proofs must cover the required range and satisfy the existing
 closed-period/cache-vintage rule. Unverified or extended windows are fetched
 from their full required start, not just a recent watermark overlap. Incremental

@@ -178,8 +178,13 @@ def build_mart(
     *,
     shared_root: Path | None = None,
     progress: Progress | None = None,
+    publication_plan_sha256: str | None = None,
 ) -> dict[str, Any]:
-    """Build a new candidate only; the caller controls atomic activation."""
+    """Build a new candidate only; the caller controls atomic activation.
+
+    A refresh plan digest is bound into the body before hashing, so the bytes
+    `verify_mart` checks are exactly the bytes that get published.
+    """
     shared = root if shared_root is None else shared_root
     fingerprint = source_fingerprint(root, shared)
     manifest = _load_manifest(root)
@@ -235,6 +240,8 @@ def build_mart(
         "candle_series": series,
         "tables": _write_tables(destination, tables),
     }
+    if publication_plan_sha256 is not None:
+        body["publication_plan_sha256"] = publication_plan_sha256
     if fingerprint != source_fingerprint(root, shared):
         raise DataLakeError("mart sources changed during build")
     result = {**body, "mart_sha256": sha256_bytes(canonical_bytes(body))}

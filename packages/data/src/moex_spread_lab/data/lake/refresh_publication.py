@@ -132,9 +132,15 @@ def _activate(candidate: Path, root: Path) -> None:
 
 
 def _candidate_mart(
-    root: Path, candidate: Path, progress: Progress | None = None
+    root: Path, candidate: Path, progress: Progress | None = None, plan: str | None = None
 ) -> dict[str, Any]:
-    return build_mart(candidate, candidate / "data/w1/mart", shared_root=root, progress=progress)
+    return build_mart(
+        candidate,
+        candidate / "data/w1/mart",
+        shared_root=root,
+        progress=progress,
+        publication_plan_sha256=plan,
+    )
 
 
 def _active_mart(root: Path) -> dict[str, Any] | None:
@@ -200,14 +206,6 @@ def _can_reuse(
         and mart.get("publication_plan_sha256") == plan
         and mart.get("source_fingerprint") == source_fingerprint(root, root)
     )
-
-
-def _bind_plan(candidate: Path, mart: dict[str, Any], plan: str) -> dict[str, Any]:
-    body = {key: value for key, value in mart.items() if key != "mart_sha256"}
-    body["publication_plan_sha256"] = plan
-    result = {**body, "mart_sha256": sha256_bytes(canonical_bytes(body))}
-    atomic_write_json(candidate / "data/w1/mart" / MART_MANIFEST, result)
-    return result
 
 
 def _plan_changed(mart: dict[str, Any] | None, plan: str) -> bool:
@@ -285,8 +283,7 @@ def publish_inputs(
                 REFRESH_PCT_MART_CANDLES,
                 "Сборка и проверка расчётного хранилища…",
             ):
-                mart = _candidate_mart(root, candidate, progress)
-                mart = _bind_plan(candidate, mart, plan_digest)
+                mart = _candidate_mart(root, candidate, progress, plan_digest)
             _cancel(check_cancelled)
             if _same_generation(changed, current, active_mart, mart):
                 return False, True, "Проверено. Новых данных нет", digest

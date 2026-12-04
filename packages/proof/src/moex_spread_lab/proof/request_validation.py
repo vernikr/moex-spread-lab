@@ -111,7 +111,7 @@ def validate(request: object, *, registry: StrategyRegistry | None = None) -> No
     _validate_parameters(checked, registry)
 
 
-def validate_search_starts(raw: dict[str, Any]) -> None:
+def validate_search_starts(raw: Mapping[str, Any]) -> None:
     """Validate settings against the live plugin schemas, without a core dependency."""
     from moex_spread_lab.strategies.base import validate_parameter_map
 
@@ -129,7 +129,7 @@ def search_start(request: _Request, settings: ResearchSettings | None = None) ->
     params = request.get("parameters", {})
     if axes is None or not isinstance(params, dict) or params.keys() - axes.keys():
         return request  # Malformed and foreign API parameters still reject.
-    configured: dict[str, dict[str, Any]] = (
+    configured: Mapping[str, Mapping[str, Any]] = (
         settings.search_start_parameters if settings is not None else {}
     )
     if settings is not None:
@@ -139,4 +139,4 @@ def search_start(request: _Request, settings: ResearchSettings | None = None) ->
     else:
         validate_search_starts(configured)
     defaults = {s.name: s.default for s in get_strategy_registry().get(strategy).parameter_schema()}
-    return {**request, "parameters": defaults | configured.get(strategy, {})}
+    return {**request, "parameters": {**defaults, **configured.get(strategy, {})}}

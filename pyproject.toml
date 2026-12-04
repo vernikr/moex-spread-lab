@@ -127,6 +127,9 @@ dev = [
 # violations so CI is green Day 1 while new violations fail.
 [tool.ruff]
 target-version = "py312"
+# CPython 3.15 builtin (PEP 814); a py315 target would also force the PEP 758
+# unparenthesised-except reformat across the tree, which is a separate change.
+builtins = ["frozendict"]
 line-length = 100
 src = [
     "packages/core/src",

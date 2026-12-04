@@ -46,15 +46,3 @@ def restrict_axes(axes: Mapping[str, Axis], bounds: Mapping[str, Any]) -> dict[s
             raise W0Error(f"{name}: пустое пересечение границ поиска и ограничений окна.")
         result[name] = Axis(low, high, axis.step, axis.kind)
     return result
-
-
-def search_metadata(settings: ResearchSettings) -> dict[str, Any]:
-    return {
-        key: getattr(settings, key)
-        for key in (
-            "optuna_trials",
-            "optuna_startup_trials",
-            "search_start_parameters",
-            "search_parameter_bounds",
-        )
-    }

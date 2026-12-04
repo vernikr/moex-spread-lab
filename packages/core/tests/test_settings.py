@@ -294,8 +294,71 @@ def test_retired_settings_are_not_constructor_or_override_arguments(tmp_path):
 
     for field in ("allow_failed_volume", "allow_failed_capital"):
         with pytest.raises(TypeError):
-            ResearchSettings(**{field: False})
+            ResearchSettings(**cast(dict[str, Any], {field: False}))
         with pytest.raises(W0Error):
             settings_with_override(tmp_path, {field: False})
     with pytest.raises(W0Error):
         save_settings(tmp_path, {"schema": "research-settings.v1", "validation_percent": 25})
+
+
+def test_nested_search_maps_are_immutable_and_survive_worker_transport():
+    import json
+    import pickle
+    from dataclasses import asdict
+
+    source = {"zscore_mean_reversion": {"lookback": 20}}
+    bounds = {"zscore_mean_reversion": {"lookback": {"low": 10, "high": 30}}}
+    settings = ResearchSettings(search_start_parameters=source, search_parameter_bounds=bounds)
+    source["zscore_mean_reversion"]["lookback"] = 99
+    bounds["zscore_mean_reversion"]["lookback"]["high"] = 1
+    starts = settings.search_start_parameters
+    limits = settings.search_parameter_bounds
+    assert starts["zscore_mean_reversion"]["lookback"] == 20
+    assert limits["zscore_mean_reversion"]["lookback"]["high"] == 30
+    with pytest.raises(TypeError):
+        cast(Any, starts)["other"] = {}
+    with pytest.raises(TypeError):
+        cast(Any, starts["zscore_mean_reversion"])["lookback"] = 1
+    with pytest.raises(TypeError):
+        cast(Any, limits["zscore_mean_reversion"]["lookback"])["low"] = 0
+    assert pickle.loads(pickle.dumps(settings)) == settings
+    payload = json.loads(json.dumps(asdict(settings)))
+    assert ResearchSettings(**payload) == settings
+
+
+def test_read_settings_returns_detached_plain_dicts(tmp_path):
+    save_settings(
+        tmp_path,
+        {
+            "validation_percent": 0,
+            "search_start_parameters": {"zscore_mean_reversion": {"lookback": 20}},
+        },
+    )
+    stored = read_settings(tmp_path)
+    starts = stored["search_start_parameters"]
+    assert type(starts) is dict and type(starts["zscore_mean_reversion"]) is dict
+    starts["zscore_mean_reversion"]["lookback"] = 99
+    assert read_settings(tmp_path)["search_start_parameters"] == {
+        "zscore_mean_reversion": {"lookback": 20}
+    }
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"search_start_parameters": {"zscore_mean_reversion": {"lookback": 10**400}}},
+        {
+            "search_parameter_bounds": {
+                "zscore_mean_reversion": {"lookback": {"low": 1, "high": 10**400}}
+            }
+        },
+        {
+            "search_parameter_bounds": {
+                "zscore_mean_reversion": {"lookback": {"low": -(10**400), "high": 1}}
+            }
+        },
+    ],
+)
+def test_oversized_integers_raise_w0_error_not_overflow(override):
+    with pytest.raises(W0Error):
+        ResearchSettings(**override)

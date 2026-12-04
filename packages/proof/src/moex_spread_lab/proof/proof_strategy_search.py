@@ -370,8 +370,9 @@ def strategy_search(
         check_cancelled()
         proposed = _candidate_request(request, name, targets, price_fill, resolved)
         proposed["parameters"] = {
-            s.name: s.default for s in resolved.get(name).parameter_schema()
-        } | settings.search_start_parameters.get(name, {})
+            **{s.name: s.default for s in resolved.get(name).parameter_schema()},
+            **settings.search_start_parameters.get(name, {}),
+        }
         s_label = labels.get(name, name)
 
         def progress(done: int, total: int, fi: int = f_idx, sl: str = s_label) -> None:

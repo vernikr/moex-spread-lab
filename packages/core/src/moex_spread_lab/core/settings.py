@@ -7,7 +7,7 @@ import json
 import math
 import os
 import threading
-from collections.abc import Callable, Generator, Iterable
+from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from decimal import Decimal
@@ -40,7 +40,14 @@ from moex_spread_lab.core.constants import (
 )
 
 from .margin import MARGIN_METHOD, margin_metadata
-from .search_settings import SEARCH_SETTING_KEYS, parameter_bounds, startup_trials
+from .search_settings import (
+    SEARCH_SETTING_KEYS,
+    finite_number,
+    freeze,
+    parameter_bounds,
+    startup_trials,
+    thawed,
+)
 from .timeframes import DEFAULT_TIMEFRAME, get_timeframe
 from .w0 import W0Error, load_object
 
@@ -143,18 +150,18 @@ def _validated_optuna_trials(value: object) -> int:
     return value
 
 
-def _validated_search_starts(value: object) -> dict[str, dict[str, Any]]:
-    if not isinstance(value, dict):
+def _validated_search_starts(value: object) -> frozendict[str, Any]:
+    if not isinstance(value, Mapping):
         raise W0Error("Начальные параметры поиска должны быть объектом по стратегиям.")
-    result: dict[str, dict[str, Any]] = {}
-    for strategy, params in cast(dict[object, Any], value).items():
-        if not isinstance(strategy, str) or not isinstance(params, dict):
+    result: dict[str, frozendict[str, Any]] = {}
+    for strategy, params in cast(Mapping[object, Any], value).items():
+        if not isinstance(strategy, str) or not isinstance(params, Mapping):
             raise W0Error("Некорректные начальные параметры поиска.")
-        typed = cast(dict[str, Any], params)
-        if any(type(v) not in (int, float) or not math.isfinite(v) for v in typed.values()):
+        typed = cast(Mapping[str, Any], params)
+        if not all(finite_number(v) for v in typed.values()):
             raise W0Error("Начальные параметры поиска должны быть конечными числами.")
-        result[strategy] = dict(typed)
-    return result
+        result[strategy] = freeze(typed)
+    return freeze(result)
 
 
 _VALIDATORS: dict[str, Callable[[object], object]] = {
@@ -184,9 +191,13 @@ class ResearchSettings:
     random_seed: int = DEFAULT_RANDOM_SEED
     margin_method: str = MARGIN_METHOD
     optuna_startup_trials: int = DEFAULT_OPTUNA_STARTUP_TRIALS
-    search_parameter_bounds: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
+    # Nested search maps are validated into frozendicts, so a snapshot shared by
+    # search members and worker processes cannot drift after construction.
+    search_parameter_bounds: Mapping[str, Mapping[str, Mapping[str, Any]]] = field(
+        default_factory=frozendict
+    )
     optuna_trials: int = TRIALS_PER_STRATEGY
-    search_start_parameters: dict[str, dict[str, Any]] = field(default_factory=dict)
+    search_start_parameters: Mapping[str, Mapping[str, Any]] = field(default_factory=frozendict)
 
     def __post_init__(self) -> None:
         for key, validator in _VALIDATORS.items():
@@ -252,9 +263,9 @@ def read_settings(root: Path) -> dict[str, Any]:
             raise W0Error("В настройках отсутствует доля проверки.")
         # Older files omit newer preferences. GET supplies defaults without rewriting them.
         # Roundtrip output stays constructor-shaped (no schema marker); metadata() adds it.
-        return asdict(ResearchSettings(**cast(dict[str, Any], stored)))
+        return thawed(asdict(ResearchSettings(**cast(dict[str, Any], stored))))
     except FileNotFoundError:
-        return asdict(ResearchSettings())
+        return thawed(asdict(ResearchSettings()))
     except (ValueError, UnicodeError) as exc:
         raise W0Error("Не удалось прочитать настройки расчёта. Сохраните их заново.") from exc
 
@@ -277,7 +288,7 @@ def save_settings(root: Path, body: object) -> dict[str, Any]:
                 required = _VALIDATORS.keys() - SEARCH_SETTING_KEYS
                 if not required <= patch.keys():
                     raise
-                current = asdict(ResearchSettings())
+                current = thawed(asdict(ResearchSettings()))
             settings = cast(dict[str, object], current | patch)
         # A sibling temporary file keeps replacement atomic for concurrent readers.
         with NamedTemporaryFile(

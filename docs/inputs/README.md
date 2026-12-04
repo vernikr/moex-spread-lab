@@ -1,6 +1,6 @@
 # Input register
 
-Received 2026-10-07; the current tariff file was received 2026-11-03. Source documents remain in their original language; newly authored interpretation is English.
+Received 2026-10-07; the current tariff file was received 2026-12-04. Source documents remain in their original language; newly authored interpretation is English.
 
 | File | Handling | Role |
 |---|---|---|
@@ -8,7 +8,8 @@ Received 2026-10-07; the current tariff file was received 2026-11-03. Source doc
 | `AGENTS.source.md` | Credential removed | Original workstation guidance; root `AGENTS.md` is the applicable cloud adaptation |
 | `server-spec.redacted.md` | Production host address replaced with `<VPS_HOST>` | User-provided hardware and production protection rules; not remotely verified |
 | `prof_privilegiya.pdf` | Verbatim, five pages | Earlier user-provided VTB tariff evidence; not used as the current tariff after A-09 |
-| `moy_online_praym.pdf` | Verbatim, four pages | Current user-provided VTB tariff evidence for A-09 |
+| `moy_online_praym.pdf` | Verbatim, four pages | Earlier user-provided VTB tariff evidence (`Мой Онлайн Прайм`, received 2026-11-03); superseded by `professionalny.pdf` |
+| `professionalny.pdf` | Verbatim, four pages | Current user-provided VTB tariff evidence for A-09 (`Профессиональный`, document dated 2026-07-31, received 2026-12-04) |
 | `manifest.json` | SHA-256 of committed source copies | Detect changes; redacted copies are not claimed to match original byte streams |
 
 ## Tariff observations
@@ -20,7 +21,14 @@ Earlier PDF extraction, reviewed 2026-10-07:
 - Pages 2–4 describe optional Advisory services with different charges, including RUB 10 per derivatives contract in specified cases. Do not substitute these for the base tariff without confirming service subscription.
 - Page 5 lists overnight borrowing charges by borrowed asset. These are not automatically financing charges on futures notional or on every margin allocation.
 
-The current user confirmation and `moy_online_praym.pdf` establish the working VTB base tariff for this project. The current PDF states: broker commission for the derivatives market is zero through 2026-12-31 inclusive; exchange commission on the derivatives market depends on the instrument; margin lending is free during the trading day and has separate overnight rates; optional Advisory Pro charges are separate and are not assumed active. This does not establish margin rules, collateral eligibility, KPUR treatment, liquidation procedure or pricing after 2026-12-31. Historical tests must not apply this promotion retroactively.
+On 2026-12-04 the user confirmed `Профессиональный` as the current tariff (`professionalny.pdf`, document dated 2026-07-31). Its terms relevant here:
+- broker commission for the derivatives market is zero through **2026-12-31 inclusive**, the same as `Мой Онлайн Прайм`. The document does not state the post-2026 commission;
+- securities and currency broker commission depends on daily turnover: 0.045% up to RUB 1m, 0.035% up to RUB 10m, 0.025% up to RUB 50m, and 0.018% above that;
+- ETF (БПИФ) purchases and sales carry no broker commission through 2026-12-31. The securities exchange fee is 0% for maker and 0.03% for taker orders (minimum RUB 0.02);
+- the settlement-operations fee is RUB 390 a month, or RUB 100 a month with 300–9000 VTB shares, or zero above that. It is charged only in months with a securities trade;
+- overnight margin lending and Advisory Pro charges are separate and are not assumed active.
+
+The earlier `Мой Онлайн Прайм` text below remains as the record of the 2026-11-03 evidence. The current user confirmation and `moy_online_praym.pdf` established the working VTB base tariff until 2026-12-04. The current PDF states: broker commission for the derivatives market is zero through 2026-12-31 inclusive; exchange commission on the derivatives market depends on the instrument; margin lending is free during the trading day and has separate overnight rates; optional Advisory Pro charges are separate and are not assumed active. This does not establish margin rules, collateral eligibility, KPUR treatment, liquidation procedure or pricing after 2026-12-31. Historical tests must not apply this promotion retroactively.
 
 ## Security
 

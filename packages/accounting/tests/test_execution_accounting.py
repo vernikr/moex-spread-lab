@@ -89,7 +89,7 @@ def test_costs_honour_the_profile_rates_and_broker_fee() -> None:
 def test_costs_fail_closed_outside_the_broker_fee_window() -> None:
     profile = tariff_profile(1.0)
     assert side_cost(profile, [(NEAR, 300.0)], 1, as_of="2026-12-31")["broker"] == 0.0
-    with pytest.raises(W0Error, match="broker fee assumption expires"):
+    with pytest.raises(W0Error, match=r"подтверждена только по 2026-12-31.*2027-01-01"):
         side_cost(profile, [(NEAR, 300.0)], 1, as_of="2027-01-01")
     with pytest.raises(W0Error, match="ISO trade date"):
         side_cost(profile, [(NEAR, 300.0)], 1, as_of="not-a-date")

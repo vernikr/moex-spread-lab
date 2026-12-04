@@ -23,6 +23,12 @@
       "handling": "verbatim user-supplied evidence"
     },
     {
+      "path": "professionalny.pdf",
+      "sha256": "b85ddbd284c5062b4127acc2d482ced073e0ed8f07a90a2f06381a35fcecc1dd",
+      "received_on": "2026-12-04",
+      "handling": "verbatim user-supplied evidence"
+    },
+    {
       "path": "server-spec.redacted.md",
       "sha256": "4752adfe397d4c4dcff56bd0d5a4232e19fba19cf352e8007c625f8ea5eb85d6",
       "handling": "redacted copy; not the original byte stream"

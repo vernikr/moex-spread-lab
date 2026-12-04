@@ -31,7 +31,7 @@ COST_SCHEMA = "cost-profile.v2"
 COST_COMPONENTS = ("exchange_clearing", "broker", "slippage")
 # RUB: cash below this is float noise from the daily walk, not an unfunded account.
 SHORTFALL_TOLERANCE = 1e-7
-TARIFF_SOURCE = "https://www.moex.com/s93 (fetched 2026-11-08); docs/inputs/moy_online_praym.pdf"
+TARIFF_SOURCE = "https://www.moex.com/s93 (fetched 2026-11-08); docs/inputs/professionalny.pdf"
 TAKER_RATE_PERCENT = {
     "currency": TAKER_RATE_CURRENCY,
     "interest": TAKER_RATE_INTEREST,
@@ -117,9 +117,12 @@ def _broker_fee(profile: dict[str, Any], as_of: date) -> float:
     if not isinstance(window_end, str):
         raise W0Error("cost profile is missing the broker fee window")
     if as_of > date.fromisoformat(window_end):
+        # User-facing (#472): shown verbatim as the window/proof reason in UI and CLI.
         raise W0Error(
-            f"broker fee assumption expires {window_end}; supply an evidenced tariff_profile "
-            "with an explicit broker_fee and broker_fee_effective_to"
+            f"Комиссия брокера ВТБ на срочном рынке подтверждена только по {window_end} "
+            f"включительно (A-09), а сделка датирована {as_of.isoformat()}. Расчёт не "
+            "подставляет нулевую комиссию: нужен подтверждённый тариф на этот период "
+            "(broker_fee и broker_fee_effective_to)."
         )
     return float(fee)
 

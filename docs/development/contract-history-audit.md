@@ -63,7 +63,7 @@ The first four may be researched from public primary documents. The project will
 
 - `docs/research/results/received/R06/R06.md`, especially sections 0, 2, 6, 10.2, 11, 14 and 16: received research synthesis with MOEX/ISS/specification references and explicit limitations.
 - `docs/research/results/received/R02/R02.md`, sections 2.5 and 3.2: received tariff research with dated MOEX/NCC and VTB findings.
-- `docs/inputs/moy_online_praym.pdf`: current user-provided VTB tariff evidence, received 2026-11-03 and recorded under A-09.
+- `docs/inputs/professionalny.pdf`: current user-provided VTB tariff evidence (`Профессиональный`), received 2026-12-04 and recorded under A-09; `docs/inputs/moy_online_praym.pdf` (received 2026-11-03) is the superseded earlier tariff with identical derivatives terms.
 - `data/w1/current-intake.json`: current ISS snapshot, explicitly marked `current_snapshot_fallback_assumed`.
 - [Analytical baseline (archived, Issue #175)](https://github.com/vernikr/moex-spread-lab/issues/175): the tested price-only baseline and its proxy boundaries.
 

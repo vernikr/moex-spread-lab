@@ -61,12 +61,15 @@ from proof_fixtures import fixture
 # #416: evaluation policy bumps to annual-excess.v2 (TWR + matched-LQDT excess).
 # Verified: when D_t == 0 everywhere in this cohort, NUMERIC_DIGEST and all legacy
 # digests stay bit-identical once historical annual-excess.v1 policy id is projected.
-LEGACY_NUMERIC_DIGEST = "12b6eadf87679507de09a089ef96c6d43ed5095208bed76742903e58533cc3f8"
+LEGACY_NUMERIC_DIGEST = "c0afe49f4d03c54ae230b01751eac692beea698844afa579ba7127fb29392e03"
 # Platform-independent: floats rounded to 9 decimals, generated ids replaced.
 # Re-recorded for #499: every proof now sizes from free capital, so this cohort's
 # quantities, cash paths and aggregates moved wholesale; the fixed-quantity mode and
 # its unit accounts are gone, which is exactly the change these digests must record.
-NUMERIC_DIGEST = "259bfe63da071f6a24547e229c58ef15ea0e416ba4cb93c4c545c77409df6328"
+# Re-recorded for #478 (with LEGACY_NUMERIC_DIGEST): exit_z is drawn from a static range
+# and projected below entry_z, so proposals moved (selected lookback 12/1.0/0.4 ->
+# 11/1.1/0.4, best rank score 8775 -> 9632); accounting is unchanged.
+NUMERIC_DIGEST = "483d3fd20e9cb262aee3f46fac59b4f9d624e782167ade94bbd83d6d810cfbfe"
 ROUND_DIGITS = 9
 
 

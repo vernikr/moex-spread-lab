@@ -1,6 +1,8 @@
 """Regression contracts for the seeded Optuna trial engine, the landscape
 diagnostics it drives, and the bounded offline trial budget."""
 
+import warnings
+
 import pytest
 
 from moex_spread_lab.core.w0 import W0Error
@@ -45,7 +47,7 @@ def test_seeded_trials_preserve_order_bounds_winner_and_progress():
         (3, 1.2, 0.1),
         (3, 1.3, 0.6),
         (4, 1.5, 0.6),
-        (5, 0.5, 0.0),
+        (5, 0.5, 0.1),  # #478: drawn from the static exit_z range, not [0, entry_z - step]
         (9, 1.1, 0.2),
     ]
     assert [(p["window"], p["entry_z"], p["exit_z"]) for p in attempts] == expected
@@ -93,6 +95,52 @@ def test_suggest_point_clamps_to_the_step_grid_and_keeps_fixed_seed_keys():
     point = _suggest_point(study.ask(), seed, axes, bounds)
     assert point == {"entry_z": 1.2, "exit_z": 1.0, "quantity": 3}
     assert seed == {"entry_z": 1.4, "exit_z": 0.4, "quantity": 3}
+
+
+def test_threshold_distributions_are_static_so_multivariate_tpe_keeps_them_joint(monkeypatch):
+    """#478: identical distributions in every trial; exit_z is projected below entry_z."""
+    import optuna
+
+    studies = []
+    create = optuna.create_study
+    monkeypatch.setattr(
+        optuna, "create_study", lambda **kw: studies.append(create(**kw)) or studies[-1]
+    )
+    axes = {"entry_z": Axis(0.5, 2.0, 0.1), "exit_z": Axis(0.0, 1.5, 0.1)}
+    land = Landscape(axes, lambda p: {"utility": p["entry_z"] - abs(p["exit_z"] - 0.3)})
+    options = TuningOptions(trials=24, on_progress=None, random_seed=5, seed_label=None)
+    options = TuningOptions(**{**options.__dict__, "startup_trials": 4})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", optuna.exceptions.ExperimentalWarning)
+        _, _, attempts = run_tuning(land, {"entry_z": 1.0, "exit_z": 0.5}, axes, 50, options)
+    (study,) = studies
+    assert len({repr(sorted(t.distributions.items())) for t in study.trials}) == 1
+    joint = optuna.search_space.IntersectionSearchSpace().calculate(study)
+    assert set(joint) == {"entry_z", "exit_z"}
+    assert joint["exit_z"] == optuna.distributions.FloatDistribution(0.0, 1.5, step=0.1)
+    assert joint["entry_z"] == optuna.distributions.FloatDistribution(0.5, 2.0, step=0.1)
+    assert all(0.0 <= p["exit_z"] <= round(p["entry_z"] - 0.1, 6) for p in attempts)
+
+
+@pytest.mark.parametrize(
+    ("seed", "enqueued"),
+    [
+        # on the raw entry grid but below the shifted floor 0.5 (crashed before #478)
+        ({"entry_z": 0.3, "exit_z": 0.3}, False),
+        ({"entry_z": 0.5, "exit_z": 0.3}, True),
+        ({"entry_z": 1.0, "exit_z": 0.95}, False),  # off the exit grid
+    ],
+)
+def test_seed_is_enqueued_only_inside_the_effective_shifted_space(seed, enqueued):
+    """#478: entry_z starts one step above the lowest exit_z (0.3 + 0.2 = 0.5 here)."""
+    axes = {"entry_z": Axis(0.1, 1.5, 0.2), "exit_z": Axis(0.3, 1.5, 0.1)}
+    land = Landscape(axes, lambda p: {"utility": 1.0})
+    options = TuningOptions(trials=1, on_progress=None, random_seed=3, seed_label=None)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # Optuna warns on an out-of-distribution fixed param
+        _, _, attempts = run_tuning(land, seed, axes, 50, options)
+    assert (attempts[0] == seed) is enqueued
+    assert attempts[0]["entry_z"] >= 0.5
 
 
 @pytest.mark.parametrize(

@@ -176,6 +176,35 @@ class TuningOptions:
     parameter_bounds: Mapping[str, Any] = field(default_factory=dict[str, Any])
 
 
+def _search_space(
+    strategy_axes: Mapping[str, Axis], bounds: Mapping[str, Numeric]
+) -> dict[str, tuple[Axis, Numeric]]:
+    """Static per-axis Optuna distributions: `(axis, high)` that never depend on a trial.
+
+    Optuna's multivariate TPE only models parameters whose distribution is identical
+    in every trial; a per-trial `exit_z` high (`entry_z - step`) drops `exit_z` back to
+    independent sampling (#478). So `entry_z` starts one step above the lowest exit,
+    `exit_z` spans a fixed range below the highest entry, and `_suggest_point`
+    projects an `exit_z` at or above the drawn `entry_z` onto `entry_z - step`.
+    """
+    space: dict[str, tuple[Axis, Numeric]] = {
+        name: (axis, bounds[name]) for name, axis in strategy_axes.items()
+    }
+    if "entry_z" in space and "exit_z" in space:
+        (entry, entry_high), (exit_axis, exit_high) = space["entry_z"], space["exit_z"]
+        steps = max(0, math.floor(round((exit_axis.low - entry.low) / entry.step, 6)) + 1)
+        entry = Axis(round(entry.low + steps * entry.step, 6), entry.high, entry.step, entry.kind)
+        space["entry_z"] = entry, entry_high
+        space["exit_z"] = exit_axis, min(exit_high, round(entry_high - entry.step, 6))
+    return space
+
+
+def _on_grid(axis: Axis, high: Numeric, value: Numeric) -> bool:
+    """`value` is a point of the static distribution `axis.low..high` on `axis.step`."""
+    grid = (value - axis.low) / axis.step
+    return axis.contains(value) and value <= high and math.isclose(grid, round(grid))
+
+
 def _suggest_point(
     trial: optuna.trial.Trial,
     seed: Mapping[str, Numeric],
@@ -183,17 +212,11 @@ def _suggest_point(
     bounds: Mapping[str, Numeric],
 ) -> Point:
     point: Point = dict(seed)
-    for name, axis in strategy_axes.items():
-        if name == "entry_z" and "exit_z" in strategy_axes:
-            exit_low = strategy_axes["exit_z"].low
-            steps = max(0, math.floor(round((exit_low - axis.low) / axis.step, 6)) + 1)
-            axis = Axis(round(axis.low + steps * axis.step, 6), axis.high, axis.step, axis.kind)
-        high = (
-            min(bounds[name], round(point["entry_z"] - axis.step, 6))
-            if name == "exit_z"
-            else bounds[name]
-        )
+    for name, (axis, high) in _search_space(strategy_axes, bounds).items():
         point[name] = axis.suggest(trial, name, high)
+    if "entry_z" in strategy_axes and "exit_z" in strategy_axes:
+        step = strategy_axes["entry_z"].step
+        point["exit_z"] = min(point["exit_z"], round(point["entry_z"] - step, 6))
     return point
 
 
@@ -226,12 +249,9 @@ def run_tuning(
     }
     if any(bounds[k] < a.low for k, a in strategy_axes.items()):
         raise W0Error("Пустой диапазон поиска после ограничения обучающей выборкой.")
-    if all(
-        a.contains(seed[k])
-        and seed[k] <= bounds[k]
-        and math.isclose((seed[k] - a.low) / a.step, round((seed[k] - a.low) / a.step))
-        for k, a in strategy_axes.items()
-    ):
+    space = _search_space(strategy_axes, bounds)
+    # Enqueue only a seed inside the effective (shifted, static) distributions.
+    if all(_on_grid(axis, high, seed[k]) for k, (axis, high) in space.items()):
         study.enqueue_trial({k: seed[k] for k in strategy_axes})
     best: Point | None = None
     best_score = -math.inf

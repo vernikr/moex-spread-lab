@@ -147,3 +147,12 @@ A pair window whose SWAPRATE history has a gap the midpoint rule cannot bridge (
   - Retire `lake/legacy_series.py` (the `iss-candles.v1` compatibility reader) once no staged or mart input still needs v1 JSON.
   - Merge the shared scanning code in `retention/{data_inventory,data_archive_candidates,data_retention}.py`.
   - New `data` features should offset their growth with deletions in the same change.
+
+## Static threshold distributions for multivariate TPE (#478)
+
+Optuna 5.1's multivariate TPE (the inherited default since #450) only models a parameter jointly if its distribution is the same in every trial. The old per-trial `exit_z` upper bound (`entry_z - step`) pushed `exit_z` back to independent sampling. `proof_kernel._search_space` now fixes every distribution before the study runs:
+- `entry_z` starts one step above the lowest `exit_z`.
+- `exit_z` covers `[exit.low, min(exit.high, entry_high - step)]`.
+- `_suggest_point` moves a drawn `exit_z` that is not below `entry_z` down to `entry_z - step`.
+
+The initial point is enqueued only when it lies on these effective (shifted, static) grids. Before this change, a seed below the shifted `entry_z` floor triggered an out-of-range warning and could crash. Search proposals change, so both cohort golden digests were re-recorded. In the mixed cohort, the winner moves from `12/1.0/0.4` to `11/1.1/0.4` and the best rank score rises from about 8775 to about 9632. Accounting, `run_id` composition and Python/C equivalence are unaffected. The projection puts extra probability mass on the `exit_z = entry_z - step` boundary (16 of 40 mixed-cohort trials). That is the documented trade-off for a fully joint model.

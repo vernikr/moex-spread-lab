@@ -197,7 +197,8 @@ export function renderTable() {
   const appendRows = (from, to, before = null) => {
     const frag = document.createDocumentFragment();
     for (let i = from; i < to; i++) frag.append(ledgerRow(rows[i], L, events, showSpreadVolume));
-    tbody.insertBefore(frag, before);
+    if (before) tbody.insertBefore(frag, before);
+    else tbody.append(frag);
   };
   appendRows(0, Math.min(rows.length, LEDGER_INITIAL_ROWS));
   const s = state.payload.summary;

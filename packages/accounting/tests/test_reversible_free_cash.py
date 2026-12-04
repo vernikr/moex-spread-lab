@@ -1,4 +1,4 @@
-"""Reversible negative free-cash gating and C99 fill-wealth parity (max-affordable.v4)."""
+"""Reversible negative free-cash gating and C99 fill-wealth parity (max-affordable.v5)."""
 
 from __future__ import annotations
 
@@ -104,7 +104,7 @@ def _assert_three_way_parity(
     with patch("moex_spread_lab.accounting.position_sizing.load_fastcore", return_value=None):
         py_metrics = size_proof(deepcopy(unit), marks, settings, contracts, metrics_only=True)
 
-    assert full["sizing"]["policy"] == SIZING_POLICY == "max-affordable.v4"
+    assert full["sizing"]["policy"] == SIZING_POLICY == "max-affordable.v5"
     assert full["summary"]["ledger_reconciliation_rub"] == 0.0
     assert [t["quantity"] for t in full["trades"]] == [t["quantity"] for t in c_metrics["trades"]]
     assert [t["quantity"] for t in full["trades"]] == [t["quantity"] for t in py_metrics["trades"]]
@@ -153,14 +153,14 @@ def test_negative_free_cash_blocks_entries_reversibly_and_resumes_once_affordabl
     assert "Свободный капитал отрицателен" in proof["skipped_entries"][0]["reason"]
 
     # Now lose -27.5k on bar 1: bar 2 has +2.29k positive free cash (< 1 spread -> skipped),
-    # then LQDT triples at end of bar 2 (marks2[days2[2]] = 3.0 -> ~6.86k free cash),
-    # so bar 3 causally sees ~6.86k > 5k and opens 1 spread!
+    # then LQDT triples on bar 3 (marks2[days2[3]] = 3.0 -> ~6.86k free cash); every fill
+    # uses the day's LQDT close mark (#468), so bar 3 sees ~6.86k > 5k and opens 1 spread!
     unit2, _, contracts2 = _make_unit(
         near=(50000.0, 44500.0, 44500.0, 44500.0, 44600.0),
         entries=((0, 1), (2, 3), (3, 4)),
     )
     days2 = [r["date"] for r in unit2["series"]]
-    marks2 = {days2[0]: 1.0, days2[1]: 1.0, days2[2]: 3.0, days2[3]: 3.0, days2[4]: 3.0}
+    marks2 = {days2[0]: 1.0, days2[1]: 1.0, days2[2]: 1.0, days2[3]: 3.0, days2[4]: 3.0}
     proof2 = _assert_three_way_parity(unit2, marks2, contracts2)
     assert 0.0 < proof2["ledger"][1]["free_cash_rub"] < 5000.0
     assert len(proof2["skipped_entries"]) == 1
@@ -225,7 +225,6 @@ def test_c99_unconditional_fill_wealth_update_when_exit_has_no_costs() -> None:
         35000.0,
         True,  # funding_only=True -> open_at_end trade has_exit_costs == 0
         False,
-        False,  # close_fill=False: unit LQDT marks make the fill-family credit moot
         0,
         3,
     )
@@ -251,7 +250,6 @@ def test_c99_unconditional_fill_wealth_update_when_exit_has_no_costs() -> None:
         specs_loss_then_gain,
         35000.0,
         True,
-        False,
         False,
         0,
         3,
@@ -315,10 +313,10 @@ def _expected_quantity(budget: float, sizing: dict[str, Any]) -> int:
     )
 
 
-def test_close_fill_budget_applies_the_same_day_lqdt_mark() -> None:
-    """A close-family fill knows the day's LQDT mark: the settled free cash
-    accrues the day's growth before sizing, next_open does not (the mark is
-    not yet published at the open)."""
+def test_every_fill_budget_applies_the_same_day_lqdt_mark() -> None:
+    """Every fill family sizes against the day's LQDT close mark (#468): the
+    settled free cash accrues the day's growth before sizing. For next_open
+    this is the owner-accepted formal look-ahead (decisions.md)."""
     unit_close, marks, contracts = _make_unit(
         (100.0, 100.0, 100.0, 100.0),
         ((1, 3),),
@@ -335,15 +333,15 @@ def test_close_fill_budget_applies_the_same_day_lqdt_mark() -> None:
     open_fill = _assert_three_way_parity(unit_open, marks, contracts, _ZERO_COST_SETTINGS)
     close_budget = close["trades"][0]["sizing"]["available_capital_rub"]
     open_budget = open_fill["trades"][0]["sizing"]["available_capital_rub"]
-    assert close_budget == 15000.0  # 30000 x (0.5 / 1.0): the halving is known at the close
-    assert open_budget == 30000.0  # the day's mark is unknown at the open
+    assert close_budget == 15000.0  # 30000 x (0.5 / 1.0): the halving is applied at the fill
+    assert open_budget == close_budget  # next_open uses the same day-close mark
     assert close["trades"][0]["quantity"] == _expected_quantity(
         close_budget, close["trades"][0]["sizing"]
     )
     assert open_fill["trades"][0]["quantity"] == _expected_quantity(
         open_budget, open_fill["trades"][0]["sizing"]
     )
-    assert close["trades"][0]["quantity"] < open_fill["trades"][0]["quantity"]
+    assert close["trades"][0]["quantity"] == open_fill["trades"][0]["quantity"]
 
 
 def test_close_fill_growth_can_move_the_affordable_boundary() -> None:
@@ -399,8 +397,8 @@ def test_same_bar_close_exit_and_reentry_share_one_day_mark() -> None:
 
 def test_close_fill_fall_can_veto_the_only_affordable_spread() -> None:
     """One-spread boundary, fall direction: a same-day LQDT collapse shrinks the
-    close-fill budget below one spread's requirement, so the entry becomes an
-    explained skip; the next_open fill on the identical data still buys."""
+    budget below one spread's requirement, so the entry becomes an explained
+    skip — for close-family and next_open fills alike (#468)."""
     unit_close, marks, contracts = _make_unit(
         (100.0, 100.0, 100.0, 100.0),
         ((1, 3),),
@@ -419,10 +417,8 @@ def test_close_fill_fall_can_veto_the_only_affordable_spread() -> None:
     assert len(close["skipped_entries"]) == 1
     assert close["skipped_entries"][0]["available_capital_rub"] == pytest.approx(4500.0)
     assert close["trades"] == close_metrics_trades(unit_close, marks, contracts)
-    assert open_fill["trades"][0]["quantity"] == _expected_quantity(
-        open_fill["trades"][0]["sizing"]["available_capital_rub"],
-        open_fill["trades"][0]["sizing"],
-    )
+    assert open_fill["trades"] == []
+    assert open_fill["skipped_entries"][0]["available_capital_rub"] == pytest.approx(4500.0)
 
 
 def close_metrics_trades(

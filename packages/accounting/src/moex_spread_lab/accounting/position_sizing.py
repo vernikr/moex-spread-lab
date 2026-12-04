@@ -24,7 +24,7 @@ from .sizing_fast import (
 )
 
 AUTO_SIZING = "max_affordable"
-SIZING_POLICY = "max-affordable.v4"
+SIZING_POLICY = "max-affordable.v5"
 
 
 class _Replay:
@@ -57,17 +57,17 @@ class _Replay:
         return sum(trade["exit"]["costs"].values())
 
     def _fill_wealth(self, base: float) -> float:
-        """Money available at this bar's fill, per the fill-family convention.
+        """Money available at this bar's fill: free cash at this day's LQDT close mark.
 
-        For next_open fills the day's LQDT mark is not yet published at the
-        fill, so the account is valued at the last settled mark. For
-        close-family fills the day's LQDT mark is known by the fill: the
-        settled free cash accrues the day's LQDT growth before sizing — the
-        same accrual append_row() books after the bar's fills for next_open.
-        Posted margin stays nominal: it is not invested in LQDT (A-11), and a
-        negative free balance never accrues growth.
+        Every fill family, next_open included, sizes against the settled free
+        cash grown by the day's LQDT move (#468, owner decision). For next_open
+        that close is not yet published at the fill — a formal look-ahead the
+        owner accepts because LQDT barely moves within a day (decisions.md).
+        Growth is still booked once, in append_row(). Posted margin stays
+        nominal: it is not invested in LQDT (A-11), and a negative free balance
+        never accrues growth.
         """
-        if self.terms.open_fill or self.index <= 0 or self.free <= 0:
+        if self.index <= 0 or self.free <= 0:
             return base
         return base + self.free * (self.prices[self.index] / self.prices[self.index - 1] - 1.0)
 

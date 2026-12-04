@@ -541,7 +541,7 @@ static int parse_double_item(PyObject *obj, double *out) {
     if (v == -1.0 && PyErr_Occurred()) return -1;
     *out = v; return 0;
 }
-typedef struct { int funding_only; int close_fill; double initial; } SizingRules;
+typedef struct { int funding_only; double initial; } SizingRules;
 typedef struct { Py_ssize_t i; int is_elig, is_exit_elig, unit_funding_contracts;
     double spread_i, point_i, pos_mark, daily, cost, fill_wealth; TradeSpec *pos_trade, *funding_owner;
 } SizingBarStep; static int parse_one_trade_spec(PyObject *tup, TradeSpec *sp) {
@@ -737,12 +737,12 @@ static PyObject *pack_sizing_output(
 static PyObject *fast_size_proof_metrics(PyObject *Py_UNUSED(self), PyObject *args) { PyObject *dates_lst;
     PyObject *prices_obj, *spreads_obj, *points_obj, *posted_obj;
     PyObject *elig_obj, *entry_elig_obj, *exit_elig_obj, *rows_lst, *specs_lst; double initial;
-    int funding_only, has_funding, close_fill; int scalar_only = 0; Py_ssize_t start_idx = 0, end_idx = -1;
+    int funding_only, has_funding; int scalar_only = 0; Py_ssize_t start_idx = 0, end_idx = -1;
     if (!PyArg_ParseTuple(
-            args, "O!OOOOOOOO!O!dppp|pnn", &PyList_Type, &dates_lst,
+            args, "O!OOOOOOOO!O!dpp|pnn", &PyList_Type, &dates_lst,
             &prices_obj, &spreads_obj, &points_obj, &posted_obj, &elig_obj, &entry_elig_obj, &exit_elig_obj,
             &PyList_Type, &rows_lst, &PyList_Type, &specs_lst,
-            &initial, &funding_only, &has_funding, &close_fill,
+            &initial, &funding_only, &has_funding,
             &scalar_only, &start_idx, &end_idx)) { return NULL;
     }
     if (ensure_interned_keys() < 0) return NULL;
@@ -770,7 +770,7 @@ static PyObject *fast_size_proof_metrics(PyObject *Py_UNUSED(self), PyObject *ar
     }
     accepted_out = PyList_New(0); if (!accepted_out) goto cleanup;
     double cumulative = 0.0, free_cash = initial, posted = 0.0; double wealth = initial, topup_h = 0.0;
-    SizingRules rules = {funding_only, close_fill, initial}; double p0 = (n > 0) ? prices[0] : 1.0;
+    SizingRules rules = {funding_only, initial}; double p0 = (n > 0) ? prices[0] : 1.0;
     ScalarWindow sw = {initial, initial, 0.0, initial, 0.0, p0, 0.0, 0.0, 1.0, 0, 0, 0};
     TradeSpec *pos_trade = NULL; double pos_mark = 0.0; Py_ssize_t next_trade_cursor = 0;
     for (Py_ssize_t i = 0; i < n; i++) {
@@ -783,13 +783,13 @@ static PyObject *fast_size_proof_metrics(PyObject *Py_UNUSED(self), PyObject *ar
             .i = i, .is_elig = is_elig, .is_exit_elig = is_exit_elig, .unit_funding_contracts = unit_funding_contracts,
             .spread_i = spreads[i], .point_i = points[i], .pos_mark = pos_mark, .fill_wealth = wealth, .pos_trade = pos_trade
         };
-        /* Money-availability convention per fill family: for close-family fills
-         * (settlement, next_close, same-day and reference same-bar) the day's
-         * LQDT mark is known by the fill, so the settled free cash accrues this
-         * day's LQDT growth before sizing; next_open still values the account
-         * at the last settled mark. Posted margin stays nominal (not in LQDT),
-         * and a negative free balance never accrues growth. */
-        if (rules.close_fill) step.fill_wealth += fmax(prev_free, 0.0) * (growth - 1.0);
+        /* Money-availability convention (#468, owner decision): every fill,
+         * next_open included, values the settled free cash at this day's LQDT
+         * close mark before sizing. For next_open this is a formal look-ahead
+         * the owner accepts because LQDT barely moves within a day. Posted
+         * margin stays nominal (not in LQDT), and a negative free balance
+         * never accrues growth. */
+        step.fill_wealth += fmax(prev_free, 0.0) * (growth - 1.0);
         if (step_open_position(&step, funding_only) < 0) { goto cleanup; }
         while (next_trade_cursor < n_trades && specs[next_trade_cursor].entry_idx < i) { next_trade_cursor++; }
         if (next_trade_cursor < n_trades && specs[next_trade_cursor].entry_idx == i && is_entry_elig) {

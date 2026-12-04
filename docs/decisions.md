@@ -189,3 +189,11 @@ The owner confirmed on 2026-12-04 that `vernikr/moex-spread-lab` stays public. T
 - credentials, account identifiers or private host addresses (`server-spec.redacted.md` keeps `<VPS_HOST>`).
 
 At the time of the decision, `secret-scan --root .` passed, and a scan of all 1033 commits in the history found no GitHub, AWS, Slack or private-key patterns. The credential once embedded in an uploaded agent file was never committed (see `docs/inputs/README.md`). The data-locality options that relied on a private repository still require a *separate* private store; the public code repository is never a data transport.
+
+## Every fill sizes at the day's LQDT close mark (#468)
+
+On 2026-12-04 the owner decided how money is valued when a position is sized: at every fill, the settled free cash is grown by that day's LQDT move, using the day's close mark. This covers `next_open` as well as the close-family fills (settlement, `next_close`, same-day and reference same-bar). The same holds when LQDT is sold to fund a buy and bought back with freed cash. Sizing policy `max-affordable.v5` implements this identically in Python (`_Replay._fill_wealth`) and C99 (`size_proof_metrics`). The `close_fill` kernel flag is removed because the rule no longer depends on the fill family.
+
+- **Accepted look-ahead.** At a `next_open` fill the day's LQDT close is not yet published, so this is formally look-ahead. The owner accepts it because LQDT barely moves within a day: about RUB 12 a day on RUB 30,000. The effect is limited to the money-availability check, and in practice to the one-spread affordability boundary. Spread signals, fill prices and costs stay causal.
+- **Preserved.** Posted margin stays nominal and is not invested in LQDT (A-11). A negative free balance never accrues growth. The day's growth is booked once, in `append_row()`. Every other `max-affordable.v4` rule is unchanged.
+- **Rejected alternatives.** Option A (per-fill: `next_open` at the previous mark, used from #454 until this decision) was strictly causal but split the rule by fill family. Option B (always the previous mark) and option D (a conservative minimum or buffer) added either a mismatch with close-family fills or a parameter for an effect of a few roubles.

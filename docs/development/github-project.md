@@ -59,6 +59,7 @@ There is no separate `Verify` column: verification is a mandatory pre-push gate 
 - **Project fields** (local to Project #2):
   - `Work Kind`: `feat` | `fix` | `docs` | `refactor` | `chore` | `perf` | `test` | `research` | `plan` | `revert` (conventional-commit style plus `plan`; `perf` means code/runtime performance, disk-space, or memory optimization — not agent or tooling latency).
   - `Module`: `core` | `data` | `accounting` | `strategies` | `proof` | `web` | `Cross-module` (single-select; use the owning package module, or `Cross-module` when work spans modules or is tooling/docs-only).
+    - `packages/remote` (workstation sync, `remote bench`, `/exec`) has no dedicated option: classify it as `Cross-module` with label `area:tooling`. Revisit only if #453 adds a `remote` option.
   - `Verification Gate`:
     - `Docs / Quick` — `scripts/docs_scan.py` + `./scripts/check_health.sh --changed` (docs-only edits).
     - `Full Suite` — `./scripts/verify.py --profile full` (standard pre-push gate).
@@ -73,7 +74,7 @@ There is no separate `Verify` column: verification is a mandatory pre-push gate 
 ### 2.3 Repository labels
 
 - **Ownership (`area:*`)** — matches workspace topology for zero-conflict parallel agent routing:
-  `area:core`, `area:data`, `area:accounting`, `area:strategies`, `area:proof`, `area:web`, `area:tooling`, `area:docs`.
+  `area:core`, `area:data`, `area:accounting`, `area:strategies`, `area:proof`, `area:web`, `area:tooling` (includes `packages/remote`, `scripts/`), `area:docs`, `area:cross-module` (work that cannot be routed to one area).
 - **Structure & lifecycle**:
   `refactor` (behavior-preserving restructuring), `bug` (regression / parity failure), `research` (intake / parity audit / R01–R15), `decision` (needs or records an owner choice), `blocked`, `deferred`, `plan-deviation`.
 

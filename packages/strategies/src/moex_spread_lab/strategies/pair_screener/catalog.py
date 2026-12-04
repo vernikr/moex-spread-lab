@@ -93,6 +93,32 @@ def _load_instruments(inputs: ScreenerInputs) -> Instruments:
     return instruments
 
 
+def _pair_common_timestamps(
+    inputs: ScreenerInputs,
+    pair_id: str,
+    near: str,
+    far: str,
+    timeframe: str,
+    through: str | None = None,
+) -> frozenset[str] | None:
+    """Timestamps both legs share, or ``None`` when either leg is unreadable."""
+    try:
+        near_sum = inputs.summary(pair_id, near, timeframe, through=through)
+        far_sum = inputs.summary(pair_id, far, timeframe, through=through)
+    except (W0Error, DataLakeError):
+        return None
+    return near_sum["timestamps"] & far_sum["timestamps"]
+
+
+def _supported_stats(
+    near: str, common: frozenset[str] | None
+) -> tuple[str | None, str | None, int]:
+    common_ts = {d for d in common or () if supported_day(near, d)}
+    if not common_ts:
+        return None, None, 0
+    return min(common_ts)[:10], max(common_ts)[:10], len(common_ts)
+
+
 def _pair_bar_stats(
     inputs: ScreenerInputs,
     pair_id: str,
@@ -101,18 +127,8 @@ def _pair_bar_stats(
     timeframe: str,
     through: str | None = None,
 ) -> tuple[str | None, str | None, int]:
-    try:
-        near_sum = inputs.summary(pair_id, near, timeframe, through=through)
-        far_sum = inputs.summary(pair_id, far, timeframe, through=through)
-    except (W0Error, DataLakeError):
-        return None, None, 0
-    common_ts = {
-        d for d in near_sum["timestamps"] & far_sum["timestamps"] if supported_day(near, d)
-    }
-    history_from, history_to, obs = (
-        (min(common_ts)[:10], max(common_ts)[:10], len(common_ts)) if common_ts else (None, None, 0)
-    )
-    return history_from, history_to, obs
+    common = _pair_common_timestamps(inputs, pair_id, near, far, timeframe, through=through)
+    return _supported_stats(near, common)
 
 
 def _resolve_proof_availability(
@@ -261,7 +277,9 @@ def _catalog_pair_entry(
 ) -> PairEntry:
     timeframe = spec.id
     pair_id, near, far = pair["pair_id"], pair["near"], pair["far"]
-    h_from, h_to, obs = _pair_bar_stats(inputs, pair_id, near, far, timeframe, through=through)
+    # One summary pass per leg feeds both the supported stats and the raw price inventory.
+    common = _pair_common_timestamps(inputs, pair_id, near, far, timeframe, through=through)
+    h_from, h_to, obs = _supported_stats(near, common)
     try:
         price_files = (
             inputs.candles(pair_id, near, timeframe),
@@ -303,13 +321,7 @@ def _catalog_pair_entry(
         through,
     )
     # Price availability is not the funding-supported simulation inventory.
-    price_days: list[str] = []
-    try:
-        a = inputs.summary(pair_id, near, timeframe, through=through)
-        b = inputs.summary(pair_id, far, timeframe, through=through)
-        price_days = sorted(a["timestamps"] & b["timestamps"])
-    except (W0Error, DataLakeError):
-        pass
+    price_days = sorted(common or ())
     entry: PairEntry = {
         "id": pair_id,
         "history_support": support,

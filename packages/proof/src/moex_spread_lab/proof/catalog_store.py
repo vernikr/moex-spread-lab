@@ -44,6 +44,12 @@ _TOP_OVERRIDE_KEYS = frozenset(
 
 _CACHE_LOCK = Lock()
 _BASE_CATALOG_CACHE: OrderedDict[str, dict[str, Any]] = OrderedDict()
+# Validated artifact per (root, mart, code digest, RUONIA digest), bound to the file's
+# stat identity: an unchanged artifact is served without reading, hashing or parsing.
+_VALID_CATALOG_MEMO: OrderedDict[tuple[str, str, str, str | None], tuple[Any, dict[str, Any]]] = (
+    OrderedDict()
+)
+_PROJECTION_MEMO: OrderedDict[tuple[Any, ...], tuple[dict[str, Any], bytes]] = OrderedDict()
 _ROOT_BUILD_LOCKS: dict[str, Lock] = {}
 _PLUGIN_ENV_STATE: dict[str, Any] = {"sig": None, "by_tf": {}}
 
@@ -169,17 +175,30 @@ def _base_catalog_parts(built: dict[str, Any]) -> dict[str, Any]:
     return {"calendar": calendar_base, "pair_screen": pair_base}
 
 
-def _project_pair_screen(pair_base: dict[str, Any], timeframe: str) -> dict[str, Any]:
-    return {**pair_base, "proof_plugins": discover_proof_plugins(timeframe)}
-
-
 def project_base_catalog(
     base_doc: dict[str, Any], settings: ResearchSettings, mart_sha256: str
 ) -> dict[str, Any]:
-    """Project capital-invariant ``base_doc`` for ``settings`` in < 5 ms."""
+    """Project capital-invariant ``base_doc`` for ``settings`` in < 5 ms.
+
+    Every call returns a fresh object decoded from canonical bytes, so callers may mutate
+    it; the canonical bytes are memoized per projection inputs (#480).
+    """
+    plugins = discover_proof_plugins(settings.timeframe)
+    key = (
+        id(base_doc),
+        mart_sha256,
+        settings.timeframe,
+        settings.initial_capital_rub,
+        canonical_bytes(plugins),
+    )
+    with _CACHE_LOCK:
+        memo = _PROJECTION_MEMO.get(key)
+        if memo is not None and memo[0] is base_doc:
+            _PROJECTION_MEMO.move_to_end(key)
+            return cast("dict[str, Any]", json.loads(memo[1]))
     tf_entry = cast("dict[str, Any]", base_doc["timeframes"][settings.timeframe])
     calendar = tf_entry["calendar"]
-    pair = _project_pair_screen(tf_entry["pair_screen"], settings.timeframe)
+    pair = {**tf_entry["pair_screen"], "proof_plugins": plugins}
     payload = {
         **calendar,
         "dataset_epoch": mart_sha256,
@@ -189,7 +208,13 @@ def project_base_catalog(
         "universes": [CALENDAR_UNIVERSE, PAIR_UNIVERSE],
         "pair_screen": pair,
     }
-    return cast("dict[str, Any]", json.loads(canonical_bytes(payload)))
+    raw = canonical_bytes(payload)
+    with _CACHE_LOCK:
+        _PROJECTION_MEMO[key] = (base_doc, raw)
+        _PROJECTION_MEMO.move_to_end(key)
+        while len(_PROJECTION_MEMO) > 16:
+            _PROJECTION_MEMO.popitem(last=False)
+    return cast("dict[str, Any]", json.loads(raw))
 
 
 def _cache_put_base(raw_sha: str, doc: dict[str, Any]) -> None:
@@ -222,11 +247,29 @@ def _parse_base_bytes(raw: bytes) -> dict[str, Any] | None:
     return doc
 
 
-def _read_valid_base_catalog(
-    root: Path, mart_sha256: str, code_digest: str, ruonia_digest: str | None
+def _artifact_identity(path: Path) -> tuple[int, int, int, int] | None:
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return stat.st_mtime_ns, stat.st_size, stat.st_ino, stat.st_ctime_ns
+
+
+def _remember_valid(
+    key: tuple[str, str, str, str | None], identity: Any, doc: dict[str, Any]
+) -> None:
+    with _CACHE_LOCK:
+        _VALID_CATALOG_MEMO[key] = (identity, doc)
+        _VALID_CATALOG_MEMO.move_to_end(key)
+        while len(_VALID_CATALOG_MEMO) > 16:
+            _VALID_CATALOG_MEMO.popitem(last=False)
+
+
+def _load_valid_base_catalog(
+    path: Path, mart_sha256: str, code_digest: str, ruonia_digest: str | None
 ) -> dict[str, Any] | None:
     try:
-        raw = (root / WINDOWS_CATALOG_REL).read_bytes()
+        raw = path.read_bytes()
     except OSError:
         return None
     doc = _parse_base_bytes(raw)
@@ -242,6 +285,27 @@ def _read_valid_base_catalog(
     tf_map = cast("dict[str, Any]", doc["timeframes"])
     if not all(tf in tf_map for tf in MATERIALIZED_TIMEFRAMES):
         return None
+    return doc
+
+
+def _read_valid_base_catalog(
+    root: Path, mart_sha256: str, code_digest: str, ruonia_digest: str | None
+) -> dict[str, Any] | None:
+    """Return the validated artifact; callers only project it, never mutate it."""
+    path = root / WINDOWS_CATALOG_REL
+    key = (str(root.resolve()), mart_sha256, code_digest, ruonia_digest)
+    # The stat identity is taken before reading, so a concurrent replacement can only
+    # cause one extra re-validation, never a stale hit.
+    identity = _artifact_identity(path)
+    if identity is None:
+        return None
+    with _CACHE_LOCK:
+        memo = _VALID_CATALOG_MEMO.get(key)
+    if memo is not None and memo[0] == identity:
+        return memo[1]
+    doc = _load_valid_base_catalog(path, mart_sha256, code_digest, ruonia_digest)
+    if doc is not None:
+        _remember_valid(key, identity, doc)
     return doc
 
 

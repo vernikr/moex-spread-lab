@@ -143,6 +143,10 @@ refresh. It uses the same global pipeline: retained staged segments are
 reused until the final integrity barrier; only missing or previously invalidated
 segments are fetched. Reuse requires the same required-set plan, local input baseline and
 staging date. A changed scope, baseline or date can require a fresh download.
+Staging retention is one scope only: each scope directory under
+`data/analytics/refresh-staging/` is keyed by plan, local baseline and date, so a
+directory from another scope can never be resumed. Preparing a scope deletes every
+other scope directory, and the current one is kept for the missing-data retry.
 Neither action publishes a partial set; automatic transient-error retries are
 bounded, and there is no background retry loop.
 
@@ -371,8 +375,14 @@ merely for lacking a same-calendar-day settlement row. Reports retain the
 instrument/date detail.
 
 New daily global publications require `session_gaps=compared_source_inventories`
-in addition to usable observations and verified candle retrieval. This label
-means agreement with the captured history snapshot; unknown trade-count absences
+in addition to usable observations and verified candle retrieval. The inputs
+manifest assigns this label only when the candle file of **each** leg carries an
+`iss-daily-candle-sessions.v1` proof whose query equals the candle query and covers
+the window, whose retained history receipts replay byte-for-byte to the declared
+cursor total, whose recomputed classification matches the stored one, and which
+has no missing candle on a day with trades. Otherwise a daily entry is
+`unverified`. The label therefore means agreement with the captured history
+snapshot, re-proved from receipts at every check; unknown trade-count absences
 remain explicit in that evidence, not asserted as no-trade days. Legacy datasets
 are still usable for existing analysis but need this extra source verification
 before a new global refresh can publish them. Hourly inventory remains

@@ -10,9 +10,9 @@ Each entry carries a ``why:`` comment written in business language: what the
 number is accountable for and, where knowable, where its value came from and
 why. It must not reference code artifacts (no "function X", "module Y").
 
-Entries seeded here but not yet re-exported by their old module are pending the
-per-domain migration slices (issue #401, slices 4-5); the source literals remain
-covered by ``scripts/.magic_baseline.json`` until they are wired in.
+The per-domain migration is complete: callers import these names directly, and
+any literal still tolerated elsewhere is listed in ``scripts/.magic_baseline.json``,
+which may only shrink.
 """
 
 from __future__ import annotations
@@ -25,15 +25,13 @@ from __future__ import annotations
 # and "a day has 86 400 seconds" need no owner and no rationale — the literal reads
 # as the unit itself (`days / 365`, `total_seconds() / 86_400`). Declaring a constant
 # for them produced six names with zero references (issue #402, slice A).
-QUARTER_TRADING_DAYS = (
-    91  # why: ~one quarter of MOEX trading days; horizon for ruonia carry accounting.
-)
+QUARTER_TRADING_DAYS = 91  # why: one quarter measured in calendar days (365 / 4, rounded); horizon over which ruonia carry is annualised and dividends are attributed to a quarterly expiry.
 
 # ---------------------------------------------------------------------------
 # Core — research settings, identity, grid math (shared single source)
 # ---------------------------------------------------------------------------
 MIN_DAILY_VOLUME = 100  # why: minimum daily spread volume for a contract to be tradable; below this it is too thin to fill reliably.
-MAX_QUANTITY = 50  # why: max contracts per leg a single pilot position may hold; caps concentration/exposure per spread.
+MAX_QUANTITY = 50  # why: largest fixed contract quantity per leg a replay accepts when the size is set explicitly; a cap on that input axis, not a position or exposure limit for max-affordable sizing.
 MAX_RESEARCH_CAPITAL_RUB = 1_000_000_000.0  # why: ceiling on research-mode initial capital; above this the backtest no longer represents the small-account pilot.
 MIN_RESEARCH_CAPITAL_RUB = 0.01  # why: floor on research capital input (one kopeck); smaller is a data-entry error, not a real allocation.
 MAX_VALIDATION_PERCENT = 50  # why: maximum share of history kept for out-of-sample validation; bounds how much a search may withhold from training.
@@ -43,7 +41,7 @@ MAX_RANDOM_SEED = (
     2_147_483_647  # why: largest signed 32-bit int; bounds the seed range for reproducible runs.
 )
 GRID_SNAP_EPSILON = 1e-9  # why: tolerance for treating a grid step as an integer multiple; below this a value is considered on-grid.
-W0_ID_HASH_PREFIX_BYTES = 16  # why: leading bytes of the identity hash used as a short run id; long enough to avoid collisions, short enough to read.
+W0_ID_HASH_PREFIX_BYTES = 16  # why: number of leading hex characters (8 bytes, 64 bits) of the identity hash kept as the short run id; long enough to avoid collisions, short enough to read.
 FASTCORE_STDERR_TAIL_CHARS = 500  # why: characters of compiler stderr kept when a native _fastcore build fails; enough to see the real error without flooding logs.
 DEFAULT_FAR_POINT_VALUE_RUB = 1.0  # why: default far-leg point value (rub per point) when the instrument provides none; 1.0 keeps notional math in rub per point.
 
@@ -56,7 +54,7 @@ DEFAULT_KEY_RATE = 0.14  # why: proxy risk-free / key rate used to discount coll
 # ---------------------------------------------------------------------------
 # Accounting — costs & margin rate (broker terms; unverified until evidenced)
 # ---------------------------------------------------------------------------
-MARGIN_RATE = 0.10  # why: default initial margin fraction assumed when a contract's own rate is absent; conservative placeholder pending verified broker terms.
+MARGIN_RATE = 0.10  # why: owner-approved temporary margin model — a constant 10% of the larger absolute leg notional, applied to every pair instead of exchange or broker initial margin; replaced only when evidenced margin methods are approved.
 DEFAULT_SLIPPAGE_TICKS = 1.0  # why: assumed execution slippage in ticks for a liquid front contract when no measured value exists.
 MAX_SLIPPAGE_TICKS = 10  # why: upper sanity bound on per-leg slippage input; beyond this the user-supplied figure is treated as a data error.
 
@@ -88,7 +86,7 @@ SIZING_QUANTITY_CEILING = 1_000_000  # why: hard ceiling for the contract-size s
 EXIT_BUFFER_DAYS = 2  # why: calendar days kept as a buffer before a contract's last trading day when exiting; avoids illiquid expiry.
 MIN_H1_CALENDAR_OBSERVATIONS = 22  # why: minimum 1h observations a calendar spread needs before its edge is trusted; below this the estimate is unstable.
 DIVIDEND_SHARES_PER_CONTRACT = 100  # why: shares per contract used in dividend accrual for the ruonia carry model; instrument convention.
-MAX_GAP = 3  # why: maximum allowed calendar gap (in sessions) between legs of a pair before the pair is rejected as non-comparable.
+MAX_GAP = 3  # why: longest run of consecutive perpetual clearing sessions without a published funding rate that may be filled with the midpoint of its two neighbours; four or more missing sessions stay unresolved.
 CARRY_BENCHMARK_CACHE_CAP = 64  # why: how many LQDT benchmark series the funding-carry engine keeps hashed in memory; the pilot reads one series per cash-leg benchmark, so 64 covers a full session's rotation.
 REFERENCE_ROUND_TRIP_COST = (
     4 * 5.5 + 2 * 2.0
@@ -148,9 +146,7 @@ DISPATCH_SMALL_BODY = (
 )
 GZIP_MIN_BYTES = 1024  # why: minimum response size worth gzip-compressing; below this the CPU cost outweighs the saving.
 STATIC_MEMO_CAP = 64  # why: number of static assets memoized for serving; covers the UI's file set without growth.
-WORKSTATION_PORT = (
-    8765  # why: localhost port for the workstation bridge; chosen to avoid common reserved ranges.
-)
+WORKSTATION_PORT = 8765  # why: loopback port of the local screener HTTP daemon (the UI, workstation service and benchmark probe all reach it here); chosen to avoid common reserved ranges.
 READINESS_TIMEOUT_S = 60.0  # why: how long to wait for the remote workstation to report ready before giving up a sync.
 READINESS_INTERVAL_S = 0.25  # why: poll interval while waiting for workstation readiness; responsive without busy-spinning.
 HEALTH_GIT_TTL_S = 2.0  # why: /api/dev/health is polled; HEAD and the dirty flag change only on human git actions, so a two-second view spares a git fork per poll.

@@ -26,8 +26,13 @@ in `proof-searches.jsonl`.
 |---|---|---|
 | GET | `/`, `/proof` | Workbench; deep links select universe/pair/asset/strategy. |
 | GET | `/static/**`, `/vendor/lightweight-charts.standalone.production.js` | Same-origin UI assets. |
+| GET | `/api/bootstrap` | One snapshot for page load: settings, timeframes, strategy schemas, catalog and coverage, all bound to one verified Data Mart `dataset_epoch`; fails if the catalog generation and the mart disagree. |
 | GET | `/api/proof/catalog`, `/api/strategies` | Available windows and strategy schemas. |
+| GET | `/api/proof/coverage` | Data Mart coverage health for the current research timeframe. |
+| GET | `/api/data/refresh/status` | Offline-only flag, last refresh report, whether a refresh is running, and coverage. |
 | POST | `/api/proof/run`, `/api/proof/optimize`, `/api/proof/plateau`, `/api/proof/windows` | Proof, common-cohort search, diagnostics and window summaries. |
+| POST | `/api/proof/context` | Read-only price inspection of one window (legs, coverage, diagnostics), explicitly not a financial proof; used for windows that cannot be simulated. |
+| POST | `/api/data/refresh` | Single-flight data refresh (HTTP 409 while one runs); runs outside the dataset lock and publishes a new mart generation. |
 | GET/POST | `/api/settings` | Global research preferences. |
 | GET | `/api/timeframes` | Supported timeframes. |
 | GET | `/api/dev/health` | Server, cache and worker health. |
@@ -88,7 +93,7 @@ the current editor draft. A manual/automatic selector change cannot reinterpret 
 unrelated row's cache entry. Completed individual proofs and completed successful
 cohort reports record cloned request/reading snapshots; cohort responses include a
 compact `window_reading` from the actual member report, not a newly rerun strategy.
-Opening a row restores its last simulated strategy and saved parameters. Initial
+Opening a row restores the strategy selector to that window's last simulated strategy, together with its saved parameters (per-window strategy restore). After a catalog rebuild (data refresh or timeframe switch), memory for windows that left the catalog, and for plans whose strategy the active timeframe cannot run, is pruned, and checks on windows that are no longer available are dropped (#482). Initial
 background requests pin their default plans; a slow response cannot replace a newer
 snapshot. Global research settings and dataset epoch remain part of cache identity;
 a result from a different context is not displayed as current. This is page-session

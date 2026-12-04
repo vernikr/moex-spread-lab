@@ -26,6 +26,7 @@ uv run python -m moex_spread_lab.cli calendar-study --till-date YYYY-MM-DD --out
 | `packages/strategies` (`msl-strategies`) | 2 | Isolated strategy plugins, pair/calendar datasets and signal adapters |
 | `packages/proof` (`msl-proof`) | 3 | Proof orchestration, replay adapters, cohort search and audit |
 | `packages/web` (`msl-web`) | 4 | Loopback HTTP server/routes and modular same-origin UI |
+| `packages/remote` (`msl-remote`) | tooling | Authenticated workstation bridge, same-SHA sync and isolated `remote bench` probes; imports only `core` and is outside the calculation digest |
 
 Default agent work is scoped to one `packages/<name>/` subtree, including its tests/docs/fixtures. Cross-package changes start with a contract and conformance test; `data` and `accounting` remain independent siblings. Internal code and tests use canonical `moex_spread_lab.<domain>` imports. `packages/proof/docs/execution-proof.md` owns the proof/accounting contracts; never infer shared capital or expanded trading authority from the offline UI.
 

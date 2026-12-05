@@ -23,10 +23,18 @@ from proof_fixtures import screen_failures, two_calendar_windows
 
 def validate_dialog(page):
     original = page.evaluate("payload.run_id")
+    capital = page.locator("#global-capital")
+    expect(capital).to_be_visible()
+    expect(capital).to_have_value("30000")
+    assert capital.evaluate("n=>!n.closest('#global-settings')")
+    for value in ("0", "-1", "0.001", "1000000001"):
+        capital.fill(value)
+        assert not capital.evaluate("n=>n.validity.valid")
+    capital.fill("30000")
+    expect(page.locator("#open-settings")).to_have_text("Настройки")
     dialog = open_settings_modal(page)
     defaults = {
         "validation-percent": "0",
-        "global-capital": "30000",
         "global-slippage": "1",
         "global-seed": "0",
     }
@@ -43,6 +51,15 @@ def validate_dialog(page):
     )
     assert page.locator("#global-timeframe").evaluate("n=>!n.closest('#global-settings')")
     assert page.locator("#global-timeframe [role=radio]").all_text_contents() == ["1Ч", "1Д"]
+    widths = page.locator("#global-timeframe").evaluate("""group => {
+      const children = [...group.childNodes];
+      const loaded = group.getBoundingClientRect().width;
+      group.replaceChildren();
+      const empty = group.getBoundingClientRect().width;
+      group.replaceChildren(...children);
+      return [empty, loaded, group.getBoundingClientRect().width];
+    }""")
+    assert widths[0] == widths[1] == widths[2] and widths[0] > 0
     assert (
         dialog.locator(".settings-footer").evaluate("n=>getComputedStyle(n).position") == "sticky"
     )
@@ -51,7 +68,6 @@ def validate_dialog(page):
     open_settings_modal(page)
     for name, invalid in {
         "validation-percent": ("51", "-1"),
-        "global-capital": ("0", "-1", "0.001", "1000000001"),
         "global-slippage": ("-1",),
         "global-seed": ("-1", "2147483648", "1.5"),
     }.items():
@@ -62,10 +78,6 @@ def validate_dialog(page):
         page.locator("#apply-settings").click()
         expect(dialog).to_be_visible()
         control.fill(defaults[name])
-    page.locator("#global-capital").fill("45000")
-    page.locator("#cancel-settings").click()
-    open_settings_modal(page)
-    expect(page.locator("#global-capital")).to_have_value("30000")
     page.keyboard.press("Escape")
     expect(dialog).not_to_be_visible()
     assert page.evaluate("payload.run_id") == original
@@ -93,11 +105,13 @@ def run_preferences(page, url):
     edit_parameters(other, clookback=10)
     sizes = [p.evaluate("payload.trades[0].quantity") for p in (page, other)]
     original = page.evaluate("payload.run_id")
+    apply_settings(page, global_capital=12000)
+    capital_ready(other, 12000)
+    original = page.evaluate("payload.run_id")
     hold_response(page, "/api/proof/catalog")
     saved = apply_settings(
         page,
         rerun=False,
-        global_capital=12000,
         global_slippage=2.5,
         global_seed=41,
         validation_percent=25,
@@ -127,7 +141,7 @@ def run_preferences(page, url):
         assert tab.evaluate("payload.sizing.initial_capital_rub") == 12000
         assert tab.evaluate("payload.selection.slippage_ticks") == 2.5
         expect(tab.locator("#window-list [data-gate]")).to_have_count(0)
-        expect(tab.locator("#settings-badge")).to_contain_text("41")
+        expect(tab.locator("#global-capital")).to_have_value("12000")
         assert tab.evaluate("payload.selection.sizing") == "max_affordable"
         expect(
             tab.locator(
@@ -193,7 +207,7 @@ def verify_preferences(page, other, original, requests):
             expect(page.locator("#period-result")).to_contain_text("Проверка 50%")
     expect(page.locator(".validation-line,tr.validation-start")).to_have_count(0)
     assert saved["random_seed"] == 0
-    expect(other.locator("#settings-badge")).to_contain_text("случайный")
+    expect(other.locator("#open-settings")).to_have_text("Настройки")
     bodies = [body for request in requests for body in request.get("requests", [request])]
     assert bodies and all(
         r["sizing"] == "max_affordable" and not ({"quantity", "slippage_ticks"} & r.keys())

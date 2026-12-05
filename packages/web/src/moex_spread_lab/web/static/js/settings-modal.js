@@ -9,10 +9,10 @@ import {
   PERCENT_BASE,
 } from './constants.js';
 import { bindDataRefresh, syncRefreshButtonStatus } from './data-refresh.js';
-import { $, FILL_RU, api, bindBackdropClose, el, emit, fmt, pct, status } from './dom.js';
+import { $, api, bindBackdropClose, el, emit, pct, status } from './dom.js';
 import { buildPicker, findAvailableBranch, openBranch } from './picker.js';
 import { refreshGroupProfile, stopProfile } from './plateau-lamps.js';
-import { installStrategyRegistry, pairAvailability, settingsKey, state, supportsCalendar, targetKey, timeframeLabel } from './state.js';
+import { installStrategyRegistry, pairAvailability, settingsKey, state, supportsCalendar, targetKey } from './state.js';
 import { applyToForm, fillStrategy, restoreForm, syncCalendarParams } from './strategy-form.js';
 import { activeStrategyName, cancelSearch, clearGroup, currentRequest } from './strategy-plans.js';
 import { stopWindowReadings } from './window-table.js';
@@ -42,8 +42,6 @@ export function installTimeframeOptions(items) {
   const group = $('global-timeframe');
   group.replaceChildren(
     ...items.map((item, idx) => {
-      /* Review gen.1: the header switch is compact ("1Ч" / "1Д"); the full name
-       * stays in the settings badge, so the header needs no extra hint. */
       const btn = Object.assign(el('button', 'seg-option', HEADER_TIMEFRAME_LABELS[item.id] || item.label), { type: 'button' });
       btn.setAttribute('role', 'radio');
       btn.setAttribute('aria-label', item.label);
@@ -123,7 +121,7 @@ export function setPreferences(x) {
     fillSel.value = state.preferences.price_fill;
   }
   const p = state.preferences;
-  $('settings-badge').textContent = `${timeframeLabel(p.timeframe)} · ${FILL_RU[p.price_fill] || p.price_fill} · Капитал: ${fmt(x.initial_capital_rub, 2)} ₽ · Лимит объёма: ${fmt(x.entry_volume_cap_percent, 1)}% · Проверка: ${pct(x.validation_percent)} · Проскальзывание: ${fmt(x.slippage_ticks, 1)} т. · Сид: ${p.random_seed === 0 ? 'случайный' : p.random_seed}`;
+  $('global-capital').value = p.initial_capital_rub;
   if (changed) {
     state.windowReadings.clear();
     stopWindowReadings();
@@ -225,6 +223,12 @@ export function bindSettings(runShow) {
   const fill = $('global-fill');
   const seed = $('global-seed');
   const submit = $('apply-settings');
+  capital.addEventListener('change', () => {
+    if (capital.reportValidity() && capital.valueAsNumber !== state.preferences.initial_capital_rub) {
+      void persistPreferences({ initial_capital_rub: capital.valueAsNumber }, runShow);
+    }
+  });
+  capital.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); capital.blur(); } });
   installOptunaTrialChoices();
   const trials = $('global-optuna-trials');
   trials.value = String(state.preferences.optuna_trials ?? DEFAULT_OPTUNA_TRIALS);
@@ -244,7 +248,6 @@ export function bindSettings(runShow) {
     n.value = p.validation_percent;
     slip.value = p.slippage_ticks;
     vol.value = p.entry_volume_cap_percent;
-    capital.value = p.initial_capital_rub;
     seed.value = p.random_seed;
     $('global-optuna-startup-trials').value = p.optuna_startup_trials;
     const starts = $('search-start-parameters');
@@ -307,7 +310,7 @@ export function bindSettings(runShow) {
   n.addEventListener('input', previewSplit);
   $('settings-form').addEventListener('submit', async e => {
     e.preventDefault();
-    if (state.savingSettings || ![n, slip, vol, capital, fill, seed, $('global-optuna-startup-trials'), ...$('search-start-parameters').querySelectorAll('input')].every(x => x.reportValidity())) return;
+    if (state.savingSettings || ![n, slip, vol, fill, seed, $('global-optuna-startup-trials'), ...$('search-start-parameters').querySelectorAll('input')].every(x => x.reportValidity())) return;
     for (const group of $('search-start-parameters').children) {
       const entry = group.querySelector('input[data-parameter="entry_z"][data-role="start"]');
       const exit = group.querySelector('input[data-parameter="exit_z"][data-role="start"]');
@@ -337,7 +340,7 @@ export function bindSettings(runShow) {
         validation_percent: n.valueAsNumber,
         slippage_ticks: slip.valueAsNumber,
         entry_volume_cap_percent: vol.valueAsNumber,
-        initial_capital_rub: capital.valueAsNumber,
+        initial_capital_rub: state.preferences.initial_capital_rub,
         timeframe: state.selectedTimeframe,
         price_fill: fill.value,
         random_seed: seed.valueAsNumber,
@@ -392,7 +395,7 @@ export function bindSettings(runShow) {
 async function persistPreferences(patch, runShow) {
   if (state.savingSettings) return;
   state.savingSettings = true;
-  const controls = [$('global-optuna-trials'), ...$('global-timeframe').querySelectorAll('button')];
+  const controls = [$('global-capital'), $('global-optuna-trials'), ...$('global-timeframe').querySelectorAll('button')];
   controls.forEach(control => { control.disabled = true; });
   try {
     const x = await api('/api/settings', { ...state.preferences, ...patch });

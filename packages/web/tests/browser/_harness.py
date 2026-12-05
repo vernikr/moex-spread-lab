@@ -279,6 +279,15 @@ def open_settings_modal(page: Any) -> Any:
 
 
 def apply_settings(page: Any, *, rerun: bool = True, **values: Any) -> dict[str, Any]:
+    capital = values.pop("global_capital", None)
+    if capital is not None:
+        with expect_api_json(page, "/api/settings"):
+            page.locator("#global-capital").fill(str(capital))
+            page.locator("#global-capital").press("Tab")
+        page.wait_for_function(
+            "v => window.payload?.evaluation.initial_capital_rub === v", arg=capital
+        )
+        ready(page)
     open_settings_modal(page)
     for name, value in values.items():
         control = page.locator("#" + name.replace("_", "-"))

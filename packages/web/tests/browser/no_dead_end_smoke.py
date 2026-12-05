@@ -4,6 +4,7 @@ import json
 
 from _harness import (
     expect,
+    expect_api_json,
     open_settings_modal,
     page_session,
     ready,
@@ -30,6 +31,13 @@ def _without_snapshot_prices(root):
             for row in payload["instruments"]:
                 row["settlement"] = None
             path.write_text(json.dumps(payload))
+
+
+def _set_header_capital(page):
+    with expect_api_json(page, "/api/settings"):
+        page.locator("#global-capital").fill("45000")
+        page.locator("#global-capital").press("Tab")
+    page.wait_for_function("() => window.payload?.evaluation.initial_capital_rub === 45000")
 
 
 def scenario(browser):
@@ -112,13 +120,13 @@ def scenario(browser):
         _assert_no_filenames(page)
 
         # 3. Capital change: refreshes catalog, no .json, never empty without actions
+        _set_header_capital(page)
         open_settings_modal(page)
         # In MOEX_OFFLINE_ONLY=1 the refresh button must be disabled and reflect offline mode
         expect(page.locator("#refresh-all-data")).to_be_disabled()
         expect(page.locator("#refresh-data-status")).to_contain_text(
             "Обновление отключено: офлайн-режим"
         )
-        page.locator("#global-capital").fill("45000")
         page.locator("#apply-settings").click()
         page.wait_for_function("() => window.payload?.evaluation.initial_capital_rub === 45000")
         ready(page)

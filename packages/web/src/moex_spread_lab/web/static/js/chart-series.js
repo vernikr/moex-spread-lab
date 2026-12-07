@@ -40,6 +40,17 @@ import { COLORS, axisDateParts, axisDateText, chartTime, el, fmt, px, rub } from
 import { spreadDisplayValues } from './normalizations.js';
 import { isIntraday, legQuoteIsRuble, state } from './state.js';
 
+function tradeExitFills(t) {
+  if (Array.isArray(t.exit_fills) && t.exit_fills.length) return t.exit_fills;
+  return [{
+    ...t.exit,
+    quantity: t.quantity,
+    remaining_quantity: t.open_at_end ? t.quantity : 0,
+    kind: t.open_at_end ? 'terminal_mark' : 'final',
+    executed: !t.open_at_end,
+  }];
+}
+
 /** Base chart options; leg panes hide the time axis, the cumulative pane adds a left scale. */
 export function chartOpts() {
   return {
@@ -128,14 +139,22 @@ export function buildMarkers() {
       text: `#${t.number} ${dir > 0 ? 'ПОК' : 'ПРОД'} · ${t.quantity}@${t.entry.spread_fill_rel != null ? fmt(t.entry.spread_fill_rel, 2) + '%' : px(t.entry.spread_fill)}`,
       size,
     });
-    m.push({
-      time: chartTime(t.exit.date),
-      position: dir > 0 ? 'aboveBar' : 'belowBar',
-      color: markerColor(t, sel),
-      shape: 'circle',
-      text: t.open_at_end ? `#${t.number} ОТКР · форсировано` : `#${t.number} ${rub(t.net_rub)}`,
-      size,
-    });
+    for (const fill of tradeExitFills(t)) {
+      const quantity = fill.quantity ?? t.quantity;
+      const text = fill.executed === false
+        ? `#${t.number} ОСТАТОК ${quantity} · отметка`
+        : fill.kind === 'partial'
+          ? `#${t.number} Ч.ВЫХ ${quantity} · ост. ${fill.remaining_quantity}`
+          : `#${t.number} ВЫХ ${quantity} · ${rub(t.net_rub)}`;
+      m.push({
+        time: chartTime(fill.date),
+        position: dir > 0 ? 'aboveBar' : 'belowBar',
+        color: markerColor(t, sel, fill),
+        shape: fill.kind === 'partial' ? 'square' : 'circle',
+        text,
+        size,
+      });
+    }
   }
   m.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
   return m;
@@ -404,8 +423,8 @@ export function markValidationStart(chart, pane, day) {
   requestAnimationFrame(place);
 }
 
-function markerColor(t, sel) {
+function markerColor(t, sel, fill = null) {
   if (sel) return '#ffffff';
-  if (t.open_at_end) return COLORS.warn;
+  if (fill?.executed === false) return COLORS.warn;
   return t.net_rub > 0 ? COLORS.win : t.net_rub < 0 ? COLORS.loss : CHART_TRADE_FLAT_COLOR;
 }

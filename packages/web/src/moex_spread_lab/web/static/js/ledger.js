@@ -15,6 +15,24 @@ import { isIntraday, proofLabel, rowPeriod, state, strategyLabel, timeframeLabel
 const HR = '<hr style="border:0;border-top:1px solid #233648;margin:6px 0">';
 const CHIP = { win: ['win-chip', 'ПРИБЫЛЬ'], loss: ['loss-chip', 'УБЫТОК'], flat: ['flat-chip', 'В НОЛЬ'] };
 
+function tradeExitFills(t) {
+  if (Array.isArray(t.exit_fills) && t.exit_fills.length) return t.exit_fills;
+  return [{
+    ...t.exit,
+    quantity: t.quantity,
+    remaining_quantity: t.open_at_end ? t.quantity : 0,
+    kind: t.open_at_end ? 'terminal_mark' : 'final',
+    executed: !t.open_at_end,
+  }];
+}
+
+function exitBadge(fill, t) {
+  if (fill.executed === false) return 'ОТМЕТКА';
+  if (fill.kind === 'partial') return 'ЧАСТ. ВЫХОД';
+  if ((t.exit_liquidity_delay_bars ?? 0) > 0) return 'ФИН. ВЫХОД';
+  return 'ВЫХОД';
+}
+
 function td(tr, html, num = false, klass = '') {
   const c = el('td', (num ? 'num ' : '') + klass);
   c.innerHTML = html;
@@ -67,24 +85,30 @@ function fundingCell(r, l) {
   return (amount === 0 ? '0,00' : `${amount > 0 ? 'начислено' : 'списано'} ${signed(amount)}`) + detail.map(t => `<small>${t}</small>`).join('');
 }
 
-function fillCard(t, side) {
+function fillCard(t, side, fill = null) {
   const isEntry = side === 'entry';
-  const b = isEntry ? t.entry : t.exit;
+  const b = isEntry ? t.entry : (fill || t.exit);
+  const fillQuantity = isEntry ? t.quantity : (b.quantity ?? t.quantity);
+  const fillTitle = isEntry ? 'Вход' : exitBadge(b, t);
   const [chipCls, chipTxt] = CHIP[t.result] || CHIP.flat;
   const g = el('div', 'cardgroup');
   const sig = isEntry
     ? `<div><span class="k">ноги</span> ${escapeHtml(t.legs)}</div><div><span class="k">сигнал</span> ${escapeHtml(t.signal.kind)} ${t.signal.value != null ? fmt(t.signal.value, 2) : ''}${t.signal.reason ? ` · ${escapeHtml(humanReason(t.signal.reason))}` : ''} · ${displayTime(t.signal.date)}</div>`
     : '';
+  const exitState = isEntry
+    ? ''
+    : `<div><span class="k">исполнено этим заполнением</span> <b>${fillQuantity} контр.</b> · <span class="k">остаток</span> <b>${b.remaining_quantity ?? 0} контр.</b>${b.executed === false ? ' · <b class="warn">неисполняемая отметка</b>' : ''}</div>`;
   const pnl = isEntry
     ? ''
-    : `<div><span class="k">причина выхода</span> ${escapeHtml(humanReason(t.exit_reason))}</div>${HR}<div><span class="k">гросс</span> <b>${rub(t.gross_rub, 2)}</b>${t.gross_pts != null ? ` (${fmt(t.gross_pts, 3)} п.)` : ''}</div><div><span class="k">нетто</span> <b class="${cls(t.net_rub)}">${rub(t.net_rub, 2)}</b> · <span class="${chipCls}">${chipTxt}</span></div><div><span class="k">LQDT на маржу</span> ${minus(t.lqdt_on_margin_rub, 2)} ₽ · <span class="k">сверх LQDT</span> <b class="${cls(t.excess_rub)}">${rub(t.excess_rub, 2)}</b></div><div><span class="k">маржа</span> <b>${fmt(t.margin_rub)} ₽</b></div>`;
+    : `<div><span class="k">причина выхода</span> ${escapeHtml(humanReason(t.exit_reason))}</div>${HR}<div><span class="k">результат всей сделки</span> гросс <b>${rub(t.gross_rub, 2)}</b>${t.gross_pts != null ? ` (${fmt(t.gross_pts, 3)} п.)` : ''}</div><div><span class="k">нетто</span> <b class="${cls(t.net_rub)}">${rub(t.net_rub, 2)}</b> · <span class="${chipCls}">${chipTxt}</span></div><div><span class="k">LQDT на маржу</span> ${minus(t.lqdt_on_margin_rub, 2)} ₽ · <span class="k">сверх LQDT</span> <b class="${cls(t.excess_rub)}">${rub(t.excess_rub, 2)}</b></div><div><span class="k">маржа</span> <b>${fmt(t.margin_rub)} ₽</b></div>`;
   const fees = Object.entries(b.costs || {});
   g.innerHTML =
-    `<h4>${isEntry ? 'Вход' : 'Выход'} #${t.number} — ${t.side === 'long_spread' ? 'лонг спред' : 'шорт спред'} · контрактов: ${t.quantity}</h4>` +
+    `<h4>${fillTitle} #${t.number} — ${t.side === 'long_spread' ? 'лонг спред' : 'шорт спред'} · контрактов: ${fillQuantity}</h4>` +
     sig +
-    `<div><span class="k">дата</span> <b>${displayTime(b.date)}</b> · <span class="k">дней в позиции</span> ${t.days_held ?? '—'}${!isEntry && t.open_at_end ? ' · <b class="warn">принудительная отметка в конце данных</b>' : ''}</div>` +
+    `<div><span class="k">дата</span> <b>${displayTime(b.date)}</b> · <span class="k">дней в позиции</span> ${t.days_held ?? '—'}${!isEntry && b.executed === false ? ' · <b class="warn">остаток отмечен в конце данных</b>' : ''}</div>` +
     `<div><span class="k">исполнение спреда</span> <b>${px(b.spread_fill)}</b>${b.spread_fill_rel != null ? ` <span class="k">(${fmt(b.spread_fill_rel, 2)}%)</span>` : ''} · <span class="k">ноги ближняя / дальняя</span> <b>${px(b.near_price)} / ${px(b.far_price)}</b></div>` +
     `<div><span class="k">${isIntraday(state.payload.selection?.timeframe) ? 'объём за бар' : 'объём за день'}</span> ближняя ${fmt(b.near_volume)} · дальняя ${fmt(b.far_volume)}${b.spread_volume != null ? ` · спред ${fmt(b.spread_volume)}` : ''}</div>` +
+    exitState +
     pnl +
     `${HR}<h4 style="margin-top:0">Комиссии — эта сторона</h4>` +
     fees.map(([k, v]) => `<div><span class="k">${escapeHtml(humanCost(k))}</span> ${fmt(v, 2)} ₽</div>`).join('') +
@@ -105,7 +129,7 @@ function toggleCard(tr, ev) {
     (state.universe === 'calendar_native' && state.payload.window?.has_native_spread_volume !== false ? 1 : 0);
   card.append(cell);
   const wrap = el('div', 'cardgrid');
-  for (const { t, side } of ev) wrap.append(fillCard(t, side));
+  for (const { t, side, fill } of ev) wrap.append(fillCard(t, side, fill));
   cell.append(wrap);
   tr.after(card);
 }
@@ -156,7 +180,7 @@ function ledgerRow(r, L, events, showSpreadVolume) {
   td(
     tr,
     ev
-      ? ev.map(e => `<span class="badge ${e.side}${e.side === 'exit' && e.t.open_at_end ? ' open' : ''}" data-trade="${e.t.number}" title="клик — подсветка сделки на графике">${e.side === 'entry' ? 'ВХОД' : 'ВЫХОД'} #${e.t.number} · ${e.t.quantity} контр.</span>`).join(' ')
+      ? ev.map(e => `<span class="badge ${e.side}${e.side === 'exit' && e.fill?.executed === false ? ' open' : ''}" data-trade="${e.t.number}" title="клик — подсветка сделки на графике">${e.side === 'entry' ? 'ВХОД' : exitBadge(e.fill, e.t)} #${e.t.number} · ${e.quantity} контр.</span>`).join(' ')
       : (state.payload.skipped_entries || []).filter(x => x.date === r.date).map(x => `<span class="warn">Пропуск: ${escapeHtml(x.reason)}</span>`).join(' '),
   );
   tr.querySelectorAll('.badge[data-trade]').forEach(b =>
@@ -180,8 +204,10 @@ export function renderTable() {
   const L = ledgerIndex();
   const events = {};
   for (const t of state.payload.trades) {
-    (events[t.entry.date] ||= []).push({ t, side: 'entry' });
-    (events[t.exit.date] ||= []).push({ t, side: 'exit' });
+    (events[t.entry.date] ||= []).push({ t, side: 'entry', fill: t.entry, quantity: t.quantity });
+    for (const fill of tradeExitFills(t)) {
+      (events[fill.date] ||= []).push({ t, side: 'exit', fill, quantity: fill.quantity ?? t.quantity });
+    }
   }
   const showSpreadVolume = state.universe === 'calendar_native' && state.payload.window?.has_native_spread_volume !== false;
   const extra = showSpreadVolume ? 1 : 0;
@@ -229,7 +255,7 @@ export function renderTable() {
     const nt = el('tr', 'note');
     const ntd = el('td', '');
     ntd.colSpan = LEDGER_BASE_COLUMNS + extra;
-    ntd.textContent = 'Есть принудительная отметка в конце данных — это не исполняемая сделка и не реализованный результат.';
+    ntd.textContent = 'В конце данных осталась открытая позиция или неисполненный остаток выхода: показана неисполняемая отметка, а не реализованный результат.';
     nt.append(ntd);
     tbody.append(nt);
   }
@@ -278,7 +304,10 @@ export function downloadCsv() {
   const exitQty = {};
   for (const t of state.payload.trades) {
     entryQty[t.entry.date] = (entryQty[t.entry.date] || 0) + t.quantity;
-    exitQty[t.exit.date] = (exitQty[t.exit.date] || 0) + t.quantity;
+    for (const fill of tradeExitFills(t)) {
+      if (fill.executed === false) continue;
+      exitQty[fill.date] = (exitQty[fill.date] || 0) + (fill.quantity ?? t.quantity);
+    }
   }
   const head = [
     'date', 'period', 'signal', 'near', 'near_open', 'near_volume', 'far', 'far_open', 'far_volume',
@@ -386,7 +415,7 @@ export function renderSummary() {
   if (cal) flag(`Источник цены: ${w.price_source_label || 'календарный spread'}`, true);
   flag(`Комиссия ${state.payload.contract.taker_rate_percent ?? '—'}% от стоимости контракта за ногу и сторону (${GROUP_RU[state.payload.contract.tariff_group] || state.payload.contract.tariff_group}); брокерская 0`, true);
   if (s.skipped_entries) flag(`Пропущено входов по ограничениям счёта: ${s.skipped_entries}`, false);
-  if (s.open_positions) flag(`${s.open_positions} открытая позиция в конце данных — отмечена как принудительный выход, не исполняемая сделка`, false);
+  if (s.open_positions) flag(`${s.open_positions} открытая позиция или остаток выхода в конце данных — показана неисполняемая отметка`, false);
 
   const t = $('tiles');
   t.replaceChildren(

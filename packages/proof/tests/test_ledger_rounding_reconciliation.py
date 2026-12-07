@@ -111,3 +111,51 @@ def test_funding_ledger_books_same_day_exit_cost_once() -> None:
     ledger = funding_ledger([row], [trade])
     assert ledger[0]["costs_rub"] == 5.0
     assert ledger[0]["cumulative_net_rub"] == -5.0
+
+
+def test_funding_ledger_replays_partial_exit_quantities_and_costs() -> None:
+    from moex_spread_lab.proof.ledger_blocks import funding_ledger
+
+    days = ["2026-01-05", "2026-01-06", "2026-01-07"]
+    rows = [
+        {
+            "date": day,
+            "gross_pnl_increment": 0.0,
+            "daily_funding_included_rub": 0.0,
+            "position": i < 2,
+        }
+        for i, day in enumerate(days)
+    ]
+    trade = {
+        "number": 1,
+        "quantity": 5,
+        "entry": {"date": days[0], "costs": {"broker": 1.0}},
+        "exit": {"date": days[2], "costs": {"broker": 5.0}},
+        "open_at_end": False,
+        "exit_liquidity_delay_bars": 1,
+        "exit_fills": [
+            {
+                "date": days[1],
+                "quantity": 2,
+                "remaining_quantity": 3,
+                "costs": {"broker": 2.0},
+                "kind": "partial",
+                "executed": True,
+            },
+            {
+                "date": days[2],
+                "quantity": 3,
+                "remaining_quantity": 0,
+                "costs": {"broker": 3.0},
+                "kind": "final",
+                "executed": True,
+            },
+        ],
+    }
+
+    ledger = funding_ledger(rows, [trade])
+    assert [row["quantity"] for row in ledger] == [5, 3, 0]
+    assert [row["costs_rub"] for row in ledger] == [1.0, 2.0, 3.0]
+    assert ledger[0]["event"] == "ENTRY #1"
+    assert ledger[1]["event"] == "PARTIAL EXIT #1: 2"
+    assert ledger[2]["event"] == "FINAL EXIT #1: 3"

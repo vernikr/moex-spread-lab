@@ -26,6 +26,7 @@ from __future__ import annotations
 # as the unit itself (`days / 365`, `total_seconds() / 86_400`). Declaring a constant
 # for them produced six names with zero references (issue #402, slice A).
 QUARTER_TRADING_DAYS = 91  # why: one quarter measured in calendar days (365 / 4, rounded); horizon over which ruonia carry is annualised and dividends are attributed to a quarterly expiry.
+PERCENT_SCALE = 100  # why: one whole expressed in percentage points; converts a same-row ratio into its percent display value.
 
 # ---------------------------------------------------------------------------
 # Core — research settings, identity, grid math (shared single source)

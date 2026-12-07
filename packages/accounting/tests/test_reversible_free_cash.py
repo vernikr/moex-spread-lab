@@ -112,6 +112,22 @@ def _assert_three_way_parity(
     assert [t["quantity"] for t in full["trades"]] == [t["quantity"] for t in c_metrics["trades"]]
     assert [t["quantity"] for t in full["trades"]] == [t["quantity"] for t in py_metrics["trades"]]
     assert [t["net_rub"] for t in full["trades"]] == [t["net_rub"] for t in c_metrics["trades"]]
+    for t_full, t_c, t_py in zip(
+        full["trades"], c_metrics["trades"], py_metrics["trades"], strict=True
+    ):
+        for key in (
+            "gross_rub",
+            "costs_rub",
+            "net_rub",
+            "lqdt_on_margin_rub",
+            "closed_quantity",
+            "remaining_quantity",
+            "exit_liquidity_delay_bars",
+            "exit_fills",
+            "exit",
+            "open_at_end",
+        ):
+            assert t_full.get(key) == t_c.get(key) == t_py.get(key), key
     for r_full, r_c, r_py in zip(
         full["ledger"], c_metrics["ledger"], py_metrics["ledger"], strict=True
     ):
@@ -549,3 +565,94 @@ def test_trade_sum_excess_subtracts_the_virtual_topup_hurdle_when_underwater() -
     assert summary["excess_over_lqdt_rub"] < round(
         summary["net_rub"] - summary["lqdt_on_margin_rub"], 2
     )
+
+
+def test_zero_cap_exit_stays_live_then_liquidates_across_later_bars() -> None:
+    unit, marks, contracts = _make_unit(
+        near=(50000.0, 50100.0, 50200.0, 50300.0, 50400.0),
+        entries=((0, 1),),
+        margin=5000.0,
+    )
+    for row, volume in zip(unit["series"], (100.0, 12.0, 40.0, 20.0, 40.0), strict=True):
+        row.update(spread_volume=volume, near_volume=volume, far_volume=volume)
+    unit["series"][1].update(funding_rub=10.0, funding_contracts=1)
+    unit["series"][2].update(funding_rub=10.0, funding_contracts=1)
+
+    proof = _assert_three_way_parity(unit, marks, contracts)
+    trade = proof["trades"][0]
+    assert trade["quantity"] == 5
+    assert trade["planned_exit"]["date"] == unit["series"][1]["date"]
+    assert [fill["date"] for fill in trade["exit_fills"]] == [
+        unit["series"][2]["date"],
+        unit["series"][3]["date"],
+        unit["series"][4]["date"],
+    ]
+    assert [fill["quantity"] for fill in trade["exit_fills"]] == [2, 1, 2]
+    assert [fill["remaining_quantity"] for fill in trade["exit_fills"]] == [3, 2, 0]
+    assert [fill["kind"] for fill in trade["exit_fills"]] == ["partial", "partial", "final"]
+    assert trade["closed_quantity"] == 5
+    assert trade["remaining_quantity"] == 0
+    assert trade["exit_liquidity_delay_bars"] == 3
+    assert trade["funding_rub"] == 80.0
+    assert [row["quantity"] for row in proof["ledger"]] == [5, 5, 3, 2, 0]
+    assert proof["ledger"][1]["funding_rub"] == 50.0
+    assert proof["ledger"][2]["funding_rub"] == 30.0
+    assert proof["ledger"][1]["posted_margin_rub"] > 0
+    assert proof["ledger"][1]["event"] is None
+    assert proof["ledger"][2]["event"] == "PARTIAL EXIT #1: 2"
+    assert proof["ledger"][4]["event"] == "FINAL EXIT #1: 2"
+
+
+def test_competing_exits_share_fifo_capacity_for_34_plus_1_contracts() -> None:
+    unit, marks, contracts = _make_unit(
+        near=(50000.0, 50010.0, 50020.0, 50030.0, 50040.0),
+        entries=((0, 2), (1, 2)),
+        margin=5000.0,
+    )
+    for row, volume in zip(unit["series"], (680.0, 20.0, 12.0, 20.0, 680.0), strict=True):
+        row.update(spread_volume=volume, near_volume=volume, far_volume=volume)
+    settings = ResearchSettings(initial_capital_rub=180000.0, entry_volume_cap_percent=5.0)
+
+    proof = _assert_three_way_parity(unit, marks, contracts, settings)
+    first, second = proof["trades"]
+    assert [first["quantity"], second["quantity"]] == [34, 1]
+    assert proof["ledger"][2]["volume_cap"] == 0
+    assert proof["ledger"][2]["exit_contracts"] == 0
+    assert proof["ledger"][2]["quantity"] == 35
+    assert [fill["quantity"] for fill in first["exit_fills"]] == [1, 33]
+    assert [fill["date"] for fill in first["exit_fills"]] == [
+        unit["series"][3]["date"],
+        unit["series"][4]["date"],
+    ]
+    assert [fill["quantity"] for fill in second["exit_fills"]] == [1]
+    assert second["exit_fills"][0]["date"] == unit["series"][4]["date"]
+    assert proof["ledger"][3]["event"] == "PARTIAL EXIT #1: 1"
+    assert proof["ledger"][3]["quantity"] == 34
+    assert proof["ledger"][4]["event"] == "FINAL EXIT #1: 33 + FINAL EXIT #2: 1"
+    assert proof["ledger"][4]["quantity"] == 0
+
+
+def test_unfilled_remainder_is_terminally_marked_but_not_reported_as_executed() -> None:
+    unit, marks, contracts = _make_unit(
+        near=(50000.0, 50100.0, 50200.0, 50300.0),
+        entries=((0, 1),),
+        margin=5000.0,
+    )
+    for row, volume in zip(unit["series"], (100.0, 12.0, 20.0, 12.0), strict=True):
+        row.update(spread_volume=volume, near_volume=volume, far_volume=volume)
+    unit["series"][2].update(funding_rub=10.0, funding_contracts=1)
+
+    proof = _assert_three_way_parity(unit, marks, contracts)
+    trade = proof["trades"][0]
+    assert trade["quantity"] == 5
+    assert trade["closed_quantity"] == 1
+    assert trade["remaining_quantity"] == 4
+    assert trade["liquidity_unfilled_quantity"] == 4
+    assert trade["open_at_end"] is True
+    assert [fill["quantity"] for fill in trade["exit_fills"]] == [1, 4]
+    assert [fill["executed"] for fill in trade["exit_fills"]] == [True, False]
+    assert [fill["kind"] for fill in trade["exit_fills"]] == ["partial", "terminal_mark"]
+    assert trade["exit_fills"][-1]["costs"] == {}
+    assert trade["funding_rub"] == 40.0
+    assert proof["summary"]["closed_trades"] == 0
+    assert proof["summary"]["open_positions"] == 1

@@ -175,8 +175,7 @@ def assert_spread_relative_to_far_price(testcase: unittest.TestCase, proof: dict
                 row["spread_open_rel"], row["spread_open"] / row["far_open"] * 100, delta=1e-4
             )
     for trade in proof["trades"]:
-        for side in ("entry", "exit"):
-            fill = trade[side]
+        for fill in (trade["entry"], trade["exit"], *trade.get("exit_fills", [])):
             far = fill["far_price"]
             testcase.assertAlmostEqual(
                 fill["spread_fill_rel"], fill["spread_fill"] / far * 100, delta=1e-4

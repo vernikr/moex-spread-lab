@@ -55,6 +55,13 @@ class ExecutionProofTests(unittest.TestCase):
         )
         self.assertAlmostEqual(components, summary["costs_rub"], delta=0.02)
         first = result["trades"][0]
+        for trade in result["trades"]:
+            self.assertIn("planned_exit", trade)
+            self.assertTrue(trade["exit_fills"])
+            self.assertEqual(
+                sum(fill["quantity"] for fill in trade["exit_fills"] if fill["executed"]),
+                trade["closed_quantity"],
+            )
         self.assertEqual(first["entry"]["near_volume"], 5000)
         self.assertGreater(first["entry"]["costs"]["exchange_clearing"], 0)
         self.assertEqual(first["signal"]["kind"], "z")
@@ -159,3 +166,84 @@ class ExecutionProofTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_partial_exit_fill_payload_survives_pair_enrichment() -> None:
+    from moex_spread_lab.proof.sized_payload import _enriched_trade
+
+    days = ["2026-01-05", "2026-01-06", "2026-01-07"]
+    indexed = {
+        day: {
+            "date": day,
+            "benchmark_mark_date": day,
+            "near_volume": 100,
+            "far_volume": 80,
+            "spread_volume": None,
+        }
+        for day in days
+    }
+    fill = lambda day, spread, costs: {  # noqa: E731
+        "date": day,
+        "spread_fill": spread,
+        "near_price": 100.0 + spread,
+        "far_price": 100.0,
+        "costs": costs,
+    }
+    trade = {
+        "number": 1,
+        "side": "long_spread",
+        "quantity": 5,
+        "signal": {"kind": "z", "date": days[0], "value": -2.0},
+        "entry": fill(days[0], -10.0, {"broker": 1.0}),
+        "planned_exit": fill(days[1], -8.0, {}),
+        "exit": fill(days[2], -7.0, {"broker": 5.0}),
+        "exit_fills": [
+            {
+                **fill(days[1], -8.0, {"broker": 2.0}),
+                "quantity": 2,
+                "remaining_quantity": 3,
+                "reference_volume": 80.0,
+                "reference_volume_source": "legs",
+                "volume_cap": 2,
+                "kind": "partial",
+                "executed": True,
+            },
+            {
+                **fill(days[2], -7.0, {"broker": 3.0}),
+                "quantity": 3,
+                "remaining_quantity": 0,
+                "reference_volume": 80.0,
+                "reference_volume_source": "legs",
+                "volume_cap": 3,
+                "kind": "final",
+                "executed": True,
+            },
+        ],
+        "exit_reason": "mean_reversion_exit",
+        "open_at_end": False,
+        "margin_rub": 500.0,
+        "gross_rub": 15.0,
+        "funding_rub": 0.0,
+        "costs_rub": 6.0,
+        "net_rub": 9.0,
+        "lqdt_on_margin_rub": 3.25,
+        "excess_rub": 5.75,
+        "result": "win",
+        "closed_quantity": 5,
+        "remaining_quantity": 0,
+        "exit_liquidity_delay_bars": 1,
+    }
+
+    enriched = _enriched_trade(
+        trade,
+        indexed,
+        1.0,
+        (days, dict.fromkeys(days, 1.0)),
+    )
+    assert enriched["planned_exit"]["date"] == days[1]
+    assert [item["quantity"] for item in enriched["exit_fills"]] == [2, 3]
+    assert [item["remaining_quantity"] for item in enriched["exit_fills"]] == [3, 0]
+    assert enriched["exit_fills"][0]["costs"]["broker"] == 2.0
+    assert enriched["closed_quantity"] == 5
+    assert enriched["remaining_quantity"] == 0
+    assert enriched["lqdt_on_margin_rub"] == 3.25

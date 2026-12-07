@@ -8,7 +8,7 @@ from typing import Any
 from ..base import elapsed_calendar_days
 from ..calendar_ruonia.engine import QUARTER_DAYS
 
-_COMPACT_KEYS = "date session_date benchmark_mark_date near far near_open far_open spread volume_eligible entry_eligible exit_eligible spread_volume near_volume far_volume point_value_rub"
+_COMPACT_KEYS = "date session_date benchmark_mark_date near far near_open far_open spread spread_open volume_eligible entry_eligible exit_eligible spread_volume near_volume far_volume point_value_rub"
 _EVENT_KEYS = "date spread_fill spread_fill_rel near_price far_price spread_volume near_volume far_volume costs"
 _FULL_KEYS = "date timestamp session_date benchmark_mark_date timeframe near far near_open far_open spread spread_open spread_rel spread_open_rel spread_last_trade_rel spread_last_trade spread_volume volume_eligible signal_eligible entry_eligible exit_eligible spread_trades near_volume far_volume days_to_near_expiry dev_pp ruonia_rate_pct ruonia_rate_date rate_price_per_pp margin_rub point_value_rub"
 _LEG_KEYS = "date spread_fill near_price far_price"
@@ -201,6 +201,7 @@ def compact_series(
                 r["near_open_price"],
                 r["far_open_price"],
                 r["spread_price"],
+                r["spread_open_price"],
                 r.get("volume_eligible", r["min_volume"] > 0),
                 r.get("entry_eligible", True),
                 r.get("exit_eligible", True),

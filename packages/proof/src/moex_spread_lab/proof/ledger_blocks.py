@@ -12,37 +12,62 @@ from .market_window import PairMarketWindow, sessions_for, window_meta
 from .payload_tools import PROOF_SCHEMA, events, positive_pair_volume, rel_pct
 
 
+def _exit_records(trade: dict[str, Any]) -> list[dict[str, Any]]:
+    fills_obj = trade.get("exit_fills")
+    if isinstance(fills_obj, list) and fills_obj:
+        return cast(list[dict[str, Any]], fills_obj)
+    return [
+        {
+            **trade["exit"],
+            "quantity": int(trade.get("quantity", 1)),
+            "executed": not bool(trade.get("open_at_end")),
+        }
+    ]
+
+
+def _apply_exit_records(
+    records: list[tuple[dict[str, Any], dict[str, Any]]], quantities: dict[int, int]
+) -> float:
+    costs = 0.0
+    for trade, fill in records:
+        costs += sum(cast(dict[str, float], fill.get("costs") or {}).values())
+        number = int(trade["number"])
+        if fill.get("executed", True):
+            quantities[number] = max(0, quantities.get(number, 0) - int(fill["quantity"]))
+        else:
+            quantities[number] = 0
+    return costs
+
+
 def funding_ledger(
     daily_rows: list[dict[str, Any]],
     trades: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     """Daily journal for settlement-priced (funding/carry) strategies."""
     by_entry: dict[str, list[dict[str, Any]]] = {}
-    by_exit: dict[str, list[dict[str, Any]]] = {}
+    by_exit: dict[str, list[tuple[dict[str, Any], dict[str, Any]]]] = {}
     for trade in trades:
         by_entry.setdefault(trade["entry"]["date"], []).append(trade)
-        by_exit.setdefault(trade["exit"]["date"], []).append(trade)
+        for fill in _exit_records(trade):
+            by_exit.setdefault(fill["date"], []).append((trade, fill))
     labels = events(trades)
     cumulative = 0.0
-    held: set[int] = set()
-    quantities: dict[int, int] = {int(t["number"]): int(t.get("quantity", 1)) for t in trades}
+    quantities: dict[int, int] = {}
     ledger: list[dict[str, Any]] = []
     for row in daily_rows:
         day = row["date"]
         step_mark = float(row["gross_pnl_increment"])
-        step_cost = 0.0
-        for exiting in by_exit.get(day, []):
-            if not exiting["open_at_end"]:
-                step_cost += sum(cast(dict[str, float], exiting["exit"]["costs"] or {}).values())
-                held.discard(int(exiting["number"]))
+        exits = by_exit.get(day, [])
+        earlier_exits = [item for item in exits if item[0]["entry"]["date"] != day]
+        same_day_exits = [item for item in exits if item[0]["entry"]["date"] == day]
+        step_cost = _apply_exit_records(earlier_exits, quantities)
         for entering in by_entry.get(day, []):
             step_cost += sum(cast(dict[str, float], entering["entry"]["costs"] or {}).values())
-            num = int(entering["number"])
-            if entering["open_at_end"] or entering["exit"]["date"] != day:
-                held.add(num)
+            quantities[int(entering["number"])] = int(entering.get("quantity", 1))
+        step_cost += _apply_exit_records(same_day_exits, quantities)
         cumulative += step_mark - step_cost
         is_open = bool(row["position"])
-        held_quantity = sum(quantities[num] for num in held) if is_open else 0
+        held_quantity = sum(quantities.values()) if is_open else 0
         ledger.append(
             {
                 "date": day,
@@ -170,6 +195,11 @@ def sizing_unit(
             "near": row["near_close"],
             "far": row["far_close"],
             "spread": row["spread_value"],
+            "near_open": row["near_open"],
+            "far_open": row["far_open"],
+            "spread_open": round(
+                row["near_open"] * window.near_mult - row["far_open"] * window.far_mult, 8
+            ),
             "volume_eligible": positive_pair_volume(row),
             "near_volume": row.get("near_volume"),
             "far_volume": row.get("far_volume"),

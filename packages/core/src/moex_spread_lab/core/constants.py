@@ -209,3 +209,8 @@ MAX_OPTUNA_TRIALS = 10000  # why: bound user-configured per-strategy search work
 DEFAULT_OPTUNA_STARTUP_TRIALS = (
     10  # why: standard TPE random warmup, counted within the configured total trial budget.
 )
+
+# Filesystem exchange contract (issue #522): the capability probe and the test-side
+# fallback read one policy so the runtime answer and the test answer cannot drift.
+FS_EXCHANGE_POLICY_PATH = "config/fs-exchange-contract.json"  # why: one shared policy file names the exchange syscalls per platform and the errnos that mean "this filesystem cannot exchange"; the runtime probe and the test shim read it so they cannot disagree about what the host supports.
+CORE_REPO_ROOT_LEVELS = 5  # why: directory depth from the core package to the repository root (packages/core/src/moex_spread_lab/core); policy and config lookups anchor there instead of assuming an install location.

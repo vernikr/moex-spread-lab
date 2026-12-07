@@ -135,7 +135,15 @@ are requested over their union of required windows once per refresh.
 Global publication constructs a complete replacement `data/w1` directory containing
 candles, retained reference inputs and `inputs-manifest.json`. Linux `RENAME_EXCHANGE`
 and macOS `RENAME_SWAP` switch the entire directory in one operation. Unsupported
-platforms/filesystems fail closed; there is no per-file fallback. HTTP read/proof
+platforms/filesystems fail closed; there is no per-file fallback. The syscall and the
+refusal classification live in `core.fs_exchange`; the shipped policy
+`config/fs-exchange-contract.json` names the supported platforms and the errno values
+that mean "this filesystem cannot exchange" (`EINVAL`, `ENOSYS`, `EOPNOTSUPP`,
+`EXDEV`) as opposed to a broken environment (`EPERM`, `EACCES`). Sandbox filesystems
+(overlayfs, virtiofs/gRPC-FUSE, 9p, gVisor, NFS) refuse directory exchange; the package
+suites then install the test-only fallback from `fs_exchange_shim.py` and state the
+mode in the pytest header. A green run under that fallback is not evidence that
+publication works on such a host at runtime. HTTP read/proof
 requests hold a shared advisory lock on the repository directory; publication takes
 its exclusive counterpart, so a multi-leg request cannot straddle the switch.
 CLI consumers performing multi-file reads concurrently with publication must use

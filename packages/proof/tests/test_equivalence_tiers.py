@@ -80,7 +80,9 @@ def test_slow_tiers_are_marked_and_the_canary_is_not(path: Path) -> None:
 
 def test_default_discovery_deselects_the_full_tier() -> None:
     pyproject = (PROOF_TESTS.parents[2] / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'addopts = ["-m", "not slow_equiv"]' in pyproject
+    # The marker deselects first; extra flags (the host-capability shim, #522) may
+    # follow it, but nothing may precede or replace it.
+    assert 'addopts = ["-m", "not slow_equiv"' in pyproject
 
 
 @pytest.mark.parametrize("script", ["run_sanitized_pytest.py", "verify.py"])

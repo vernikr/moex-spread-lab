@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import ctypes
 import os
 import shutil
-import sys
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from moex_spread_lab.core import fs_exchange
 from moex_spread_lab.core.constants import (
     REFRESH_PCT_ACTIVATE,
     REFRESH_PCT_APPLYING,
@@ -33,18 +32,9 @@ from .refresh_progress import Progress, phase
 GENERATION_MANIFEST = "data/w1/inputs-manifest.json"
 
 
-def exchange_directories(left: Path, right: Path) -> None:
-    """No rename-away/rename-back fallback: unsupported filesystems must fail closed."""
-    libc = ctypes.CDLL(None, use_errno=True)
-    if sys.platform == "darwin":
-        result = libc.renamex_np(os.fsencode(left), os.fsencode(right), 2)
-    elif sys.platform.startswith("linux"):
-        result = libc.renameat2(-100, os.fsencode(left), -100, os.fsencode(right), 2)
-    else:
-        raise OSError("atomic directory exchange is unsupported on this platform")
-    if result != 0:
-        error = ctypes.get_errno()
-        raise OSError(error, os.strerror(error))
+# The syscall and its fail-closed contract live in core; this module name stays the
+# single patch point for publication tests and for the host-capability shim.
+exchange_directories = fs_exchange.exchange_directories
 
 
 def _link_or_copy(source: str, target: str) -> None:

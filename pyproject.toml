@@ -47,12 +47,16 @@ where = ["src"]
 namespaces = true
 
 [tool.pytest.ini_options]
+# Host-capability shim (issue #522): suites that publish a data generation need a
+# filesystem able to swap two directories; overlayfs/virtiofs/9p/gVisor cannot.
+# The plugin probes once and reports the mode; it never changes product behaviour.
 # Plan S4a: the equivalence suite ships in two trial tiers. `slow_equiv` is the
 # full-resolution parity tier (worker pool, C fallback, streaming progress, the
 # 1h calendar cohort); it is deselected from default discovery and runs in
 # `scripts/verify.py --profile pre-push`, the CI perf-equivalence job and the
 # ASan/UBSan gate. No test is deleted and no parity trial count is trimmed.
-addopts = ["-m", "not slow_equiv"]
+addopts = ["-m", "not slow_equiv", "-p", "fs_exchange_shim"]
+
 markers = [
     "slow_equiv: full-resolution bit-for-bit parity; runs in --pre-push, CI and the sanitizer gate",
 ]

@@ -519,7 +519,9 @@ class _Replay:
             mode=AUTO_SIZING,
             entry_capital_ceiling_rub=initial,
             entry_volume_cap_percent=settings.entry_volume_cap_percent,
+            exit_volume_cap_percent=settings.entry_volume_cap_percent,
             reference_volume_rule="max(native,min(near,far)); complete-leg-pair-required",
+            exit_volume_allocation="shared FIFO by accepted trade number; unfilled remainder carries",
             exit_cost_reserve="entry_priced_one_side",
             additional_funding_rub=0,
         )
@@ -561,7 +563,8 @@ class _Replay:
             [
                 f"Размер каждого входа — максимум целых спредов при положительном свободном капитале (не выше исходного лимита {initial:,.2f} ₽ из общих настроек); открытые позиции удерживаются и закрываются даже при отрицательном свободном капитале, а новые входы возобновляются после восстановления баланса.",
                 "Размер покрывает ГО, комиссию и проскальзывание входа плюс отдельный резерв выхода по ценам входа.",
-                "Каждый вход дополнительно ограничен долей объёма своей свечи исполнения; пропуски записаны отдельно, а новая попытка требует следующего входного сигнала стратегии.",
+                "Каждый вход ограничен долей объёма своей свечи исполнения; пропуски записаны отдельно, а новая попытка требует следующего входного сигнала стратегии.",
+                "Выходы делят лимит той же доли объёма свечи по FIFO: исполняется только доступное количество, а остаток продолжает получать P&L, ГО и фондирование до следующих исполнимых баров.",
             ]
         )
         proof["run_id"] = run_id(

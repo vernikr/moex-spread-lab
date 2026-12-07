@@ -18,6 +18,17 @@ import { buildMarkers, buildSeries, chartOpts, makePane, markValidationStart, pa
 
 export { applyNormHint };
 
+function tradeExitFills(t) {
+  if (Array.isArray(t.exit_fills) && t.exit_fills.length) return t.exit_fills;
+  return [{
+    ...t.exit,
+    quantity: t.quantity,
+    remaining_quantity: t.open_at_end ? t.quantity : 0,
+    kind: t.open_at_end ? 'terminal_mark' : 'final',
+    executed: !t.open_at_end,
+  }];
+}
+
 export function ledgerIndex() {
   const m = {};
   for (const row of state.payload.ledger) m[row.date] = row;
@@ -55,9 +66,11 @@ export function fitChartsToVisibleArea() {
 
 export function applySelectionToRows() {
   const sel = state.selectedTrade == null ? null : state.payload.trades.find(t => t.number === state.selectedTrade);
+  const selectedDates = sel
+    ? new Set([sel.entry.date, ...tradeExitFills(sel).map(fill => fill.date)])
+    : new Set();
   document.querySelectorAll('#ledger-table tbody tr').forEach(tr => {
-    const key = tr.dataset.dateKey;
-    tr.classList.toggle('sel', !!sel && (sel.entry.date === key || sel.exit.date === key));
+    tr.classList.toggle('sel', selectedDates.has(tr.dataset.dateKey));
   });
 }
 
@@ -198,7 +211,15 @@ export function buildCharts() {
   const seriesByTime = new Map(S.map((r, i) => [chartTime(r.date), { r, i }]));
   const eventsByDate = {};
   for (const t of state.payload.trades) {
-    for (const [kind, leg] of [['ENTRY', t.entry], ['EXIT', t.exit]]) (eventsByDate[leg.date] ||= []).push({ kind, t });
+    (eventsByDate[t.entry.date] ||= []).push({ kind: 'ENTRY', t, leg: t.entry, quantity: t.quantity });
+    for (const fill of tradeExitFills(t)) {
+      (eventsByDate[fill.date] ||= []).push({
+        kind: fill.executed === false ? 'TERMINAL' : fill.kind === 'partial' ? 'PARTIAL_EXIT' : 'EXIT',
+        t,
+        leg: fill,
+        quantity: fill.quantity ?? t.quantity,
+      });
+    }
   }
   subscribeTradeClick([cSpreadRaw, cSpread], seriesByTime, eventsByDate);
 
@@ -360,14 +381,18 @@ function tipHtml(s, l, i, dayEvents) {
       h += `<br><span class=\\"k\\">дефицит средств</span> эпизод с ${displayTime(ep.start)} по ${until} · ${ep.dates.length} ${unit}${ep.spanDays > 0 ? ` · ${ep.spanDays} дн. календ.` : ''}${ep.recovery ? ` · восстановлено ${displayTime(ep.recovery)}` : ''}<br><span class=\\"k\\">минимум эпизода</span> <b class=\\"loss\\">−${fmt(-ep.minFreeRub, 2)} ₽</b> · ${displayTime(ep.minFreeDate)}`;
     }
   }
-  for (const { kind, t } of dayEvents) {
-    const leg = kind === 'ENTRY' ? t.entry : t.exit;
+  for (const { kind, t, leg: eventLeg, quantity } of dayEvents) {
+    const isEntry = kind === 'ENTRY';
+    const leg = eventLeg || (isEntry ? t.entry : t.exit);
+    const label = isEntry ? 'ВХОД' : kind === 'PARTIAL_EXIT' ? 'ЧАСТИЧНЫЙ ВЫХОД' : kind === 'TERMINAL' ? 'ОТМЕТКА ОСТАТКА' : 'ВЫХОД';
     const fees = Object.entries(leg.costs || {})
       .filter(([, v]) => v)
       .map(([k, v]) => `${escapeHtml(humanCost(k))} ${fmt(v, 2)} ₽`)
       .join(', ');
-    h += `<hr><b>#${t.number} ${kind === 'ENTRY' ? 'ВХОД' : 'ВЫХОД'}</b> ${t.side === 'long_spread' ? 'покупка ближней / продажа дальней' : 'продажа ближней / покупка дальней'} · контрактов: ${t.quantity}${t.open_at_end && kind === 'EXIT' ? ' · принудительная отметка' : ''}<br><span class=\"k\">исполнение спреда</span> <b>${legPrice(leg.spread_fill)}</b> · <span class=\"k\">ноги</span> ${legPrice(leg.near_price)} / ${legPrice(leg.far_price)}<br><span class=\"k\">${escapeHtml(isIntraday(state.payload.selection?.timeframe) ? 'объём за бар' : 'объём за день')}</span> ближняя ${fmt(leg.near_volume)} · дальняя ${fmt(leg.far_volume)}${leg.spread_volume != null ? ` · спред ${fmt(leg.spread_volume)}` : ''}<br><span class=\"k\">комиссии</span> ${fees || '—'}`;
-    if (kind === 'EXIT') h += `<br><span class=\"k\">результат</span> гросс ${rub(t.gross_rub, 2)} · нетто <b class=\"${cls(t.net_rub)}\">${rub(t.net_rub, 2)}</b>`;
+    h += `<hr><b>#${t.number} ${label}</b> ${t.side === 'long_spread' ? 'покупка ближней / продажа дальней' : 'продажа ближней / покупка дальней'} · контрактов: ${quantity}${kind === 'TERMINAL' ? ' · неисполняемая отметка' : ''}<br><span class=\"k\">исполнение спреда</span> <b>${legPrice(leg.spread_fill)}</b> · <span class=\"k\">ноги</span> ${legPrice(leg.near_price)} / ${legPrice(leg.far_price)}<br><span class=\"k\">${escapeHtml(isIntraday(state.payload.selection?.timeframe) ? 'объём за бар' : 'объём за день')}</span> ближняя ${fmt(leg.near_volume)} · дальняя ${fmt(leg.far_volume)}${leg.spread_volume != null ? ` · спред ${fmt(leg.spread_volume)}` : ''}<br><span class=\"k\">комиссии этого заполнения</span> ${fees || '—'}`;
+    if (!isEntry) {
+      h += `<br><span class=\"k\">остаток после заполнения</span> ${leg.remaining_quantity ?? 0} контр. · <span class=\"k\">результат всей сделки</span> гросс ${rub(t.gross_rub, 2)} · нетто <b class=\"${cls(t.net_rub)}\">${rub(t.net_rub, 2)}</b>`;
+    }
   }
   return h;
 }

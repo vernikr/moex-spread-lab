@@ -69,6 +69,33 @@ def enrich_sized_payload(
     return template
 
 
+def _enriched_fill(
+    raw: dict[str, Any], indexed: dict[str, dict[str, Any]], far_mult: float
+) -> dict[str, Any]:
+    block = fill_block(
+        raw["date"],
+        raw["spread_fill"],
+        raw["near_price"],
+        raw["far_price"],
+        indexed,
+        raw.get("costs"),
+        far_value=raw["far_price"] * far_mult,
+    )
+    block["margin_rub"] = raw.get("margin_rub")
+    for key in (
+        "quantity",
+        "remaining_quantity",
+        "reference_volume",
+        "reference_volume_source",
+        "volume_cap",
+        "kind",
+        "executed",
+    ):
+        if key in raw:
+            block[key] = raw[key]
+    return block
+
+
 def _enriched_trade(
     trade: dict[str, Any],
     indexed: dict[str, dict[str, Any]],
@@ -76,19 +103,9 @@ def _enriched_trade(
     benchmark: tuple[list[str], dict[str, float]],
 ) -> dict[str, Any]:
     """Trade row with real fill blocks rebuilt against the enriched series."""
-    blocks: dict[str, dict[str, Any]] = {}
-    for event in ("entry", "exit"):
-        raw = trade[event]
-        blocks[event] = fill_block(
-            raw["date"],
-            raw["spread_fill"],
-            raw["near_price"],
-            raw["far_price"],
-            indexed,
-            raw["costs"],
-            far_value=raw["far_price"] * far_mult,
-        )
-        blocks[event]["margin_rub"] = raw.get("margin_rub")
+    blocks = {
+        event: _enriched_fill(trade[event], indexed, far_mult) for event in ("entry", "exit")
+    }
     full = trade_block(
         TradeSpec(
             number=trade["number"],
@@ -108,6 +125,19 @@ def _enriched_trade(
         benchmark_dates=benchmark[0],
         benchmark_prices=benchmark[1],
     )
+    full.update(
+        planned_exit=_enriched_fill(trade.get("planned_exit", trade["exit"]), indexed, far_mult),
+        exit_fills=[_enriched_fill(fill, indexed, far_mult) for fill in trade.get("exit_fills", [])],
+        closed_quantity=trade.get("closed_quantity", trade["quantity"]),
+        remaining_quantity=trade.get("remaining_quantity", 0),
+        exit_liquidity_delay_bars=trade.get("exit_liquidity_delay_bars", 0),
+        lqdt_on_margin_rub=trade["lqdt_on_margin_rub"],
+        excess_rub=trade["excess_rub"],
+        result=trade["result"],
+    )
+    for key in ("liquidity_unfilled_quantity", "gross_rub_static"):
+        if key in trade:
+            full[key] = trade[key]
     if "sizing" in trade:
         full["sizing"] = trade["sizing"]
     return full

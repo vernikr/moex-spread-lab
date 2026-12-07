@@ -630,3 +630,29 @@ def test_competing_exits_share_fifo_capacity_for_34_plus_1_contracts() -> None:
     assert proof["ledger"][3]["quantity"] == 34
     assert proof["ledger"][4]["event"] == "FINAL EXIT #1: 33 + FINAL EXIT #2: 1"
     assert proof["ledger"][4]["quantity"] == 0
+
+
+def test_unfilled_remainder_is_terminally_marked_but_not_reported_as_executed() -> None:
+    unit, marks, contracts = _make_unit(
+        near=(50000.0, 50100.0, 50200.0, 50300.0),
+        entries=((0, 1),),
+        margin=5000.0,
+    )
+    for row, volume in zip(unit["series"], (100.0, 12.0, 20.0, 12.0), strict=True):
+        row.update(spread_volume=volume, near_volume=volume, far_volume=volume)
+    unit["series"][2].update(funding_rub=10.0, funding_contracts=1)
+
+    proof = _assert_three_way_parity(unit, marks, contracts)
+    trade = proof["trades"][0]
+    assert trade["quantity"] == 5
+    assert trade["closed_quantity"] == 1
+    assert trade["remaining_quantity"] == 4
+    assert trade["liquidity_unfilled_quantity"] == 4
+    assert trade["open_at_end"] is True
+    assert [fill["quantity"] for fill in trade["exit_fills"]] == [1, 4]
+    assert [fill["executed"] for fill in trade["exit_fills"]] == [True, False]
+    assert [fill["kind"] for fill in trade["exit_fills"]] == ["partial", "terminal_mark"]
+    assert trade["exit_fills"][-1]["costs"] == {}
+    assert trade["funding_rub"] == 40.0
+    assert proof["summary"]["closed_trades"] == 0
+    assert proof["summary"]["open_positions"] == 1

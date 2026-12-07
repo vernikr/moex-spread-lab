@@ -68,6 +68,15 @@ def csv_columns() -> list[str]:
     return re.findall(r"'([a-z0-9_]+)'", block.group(1))
 
 
+def remaining_on_day(item: dict, day: str) -> int:
+    if item["entry"]["date"] > day:
+        return 0
+    dated = [fill for fill in item["exit_fills"] if fill["date"] <= day]
+    if any(not fill["executed"] for fill in dated):
+        return 0
+    return item["quantity"] - sum(fill["quantity"] for fill in dated if fill["executed"])
+
+
 def _post_proof(port: int, body_obj: dict) -> dict:
     conn = HTTPConnection("127.0.0.1", port, timeout=60)
     conn.request(
@@ -145,14 +154,12 @@ def test_ledger_and_trade_columns_still_read_their_fields(payloads: dict[str, di
         assert absent == set(), (label, absent)
         for row in ledger:
             day = row["date"]
-            active = [
-                item
-                for item in data["trades"]
-                if item["entry"]["date"] <= day < item["exit"]["date"]
-            ]
-            gross = sum(item["quantity"] for item in active)
+            active = [(item, remaining_on_day(item, day)) for item in data["trades"]]
+            active = [(item, quantity) for item, quantity in active if quantity]
+            gross = sum(quantity for _item, quantity in active)
             net = sum(
-                item["quantity"] * (1 if item["side"] == "long_spread" else -1) for item in active
+                quantity * (1 if item["side"] == "long_spread" else -1)
+                for item, quantity in active
             )
             assert type(row["quantity"]) is int and row["quantity"] == gross, (label, row)
             assert row["gross_quantity"] == gross and row["net_quantity"] == net, (label, row)
@@ -161,6 +168,12 @@ def test_ledger_and_trade_columns_still_read_their_fields(payloads: dict[str, di
         assert any(row["position"] == 0 and row["quantity"] == 0 for row in ledger), label
         broken = sorted(c for c, side in FROM_TRADES.items() if "date" not in trade[side])
         assert broken == [] and "quantity" in trade, (label, broken)
+        for item in data["trades"]:
+            fills = item["exit_fills"]
+            assert fills and all({"date", "quantity", "remaining_quantity", "executed"} <= fill.keys() for fill in fills)
+            assert sum(fill["quantity"] for fill in fills if fill["executed"]) == item["closed_quantity"]
+    assert "for (const fill of tradeExitFills(t))" in export_source()
+    assert "if (fill.executed === false) continue" in export_source()
 
 
 def test_preamble_only_interpolates_fields_the_payload_carries(payload: dict) -> None:

@@ -122,12 +122,37 @@ def positive_pair_volume(row: dict[str, Any]) -> bool:
     )
 
 
+def _exit_event_labels(trade: dict[str, Any]) -> list[tuple[str, str]]:
+    fills = trade.get("exit_fills")
+    if not isinstance(fills, list) or not fills:
+        return [(trade["exit"]["date"], f"EXIT #{trade['number']}")]
+    labels: list[tuple[str, str]] = []
+    executed_before = False
+    delay = int(trade.get("exit_liquidity_delay_bars", 0))
+    for fill in fills:
+        quantity = int(fill["quantity"])
+        if not fill.get("executed", True):
+            label = f"TERMINAL MARK #{trade['number']}: {quantity}"
+        elif fill.get("kind") == "partial":
+            label = f"PARTIAL EXIT #{trade['number']}: {quantity}"
+            executed_before = True
+        elif executed_before or delay:
+            label = f"FINAL EXIT #{trade['number']}: {quantity}"
+            executed_before = True
+        else:
+            label = f"EXIT #{trade['number']}"
+            executed_before = True
+        labels.append((fill["date"], label))
+    return labels
+
+
 def events(trades: list[dict[str, Any]]) -> dict[str, str]:
-    """Journal event labels keyed by date; same-day entries and exits are joined."""
+    """Journal event labels keyed by date; partial exit fills stay distinct."""
     labels: dict[str, list[str]] = {}
     for trade in trades:
         labels.setdefault(trade["entry"]["date"], []).append(f"ENTRY #{trade['number']}")
-        labels.setdefault(trade["exit"]["date"], []).append(f"EXIT #{trade['number']}")
+        for day, label in _exit_event_labels(trade):
+            labels.setdefault(day, []).append(label)
     return {day: " + ".join(names) for day, names in labels.items()}
 
 

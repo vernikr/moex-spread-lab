@@ -158,8 +158,7 @@ def test_ledger_and_trade_columns_still_read_their_fields(payloads: dict[str, di
             active = [(item, quantity) for item, quantity in active if quantity]
             gross = sum(quantity for _item, quantity in active)
             net = sum(
-                quantity * (1 if item["side"] == "long_spread" else -1)
-                for item, quantity in active
+                quantity * (1 if item["side"] == "long_spread" else -1) for item, quantity in active
             )
             assert type(row["quantity"]) is int and row["quantity"] == gross, (label, row)
             assert row["gross_quantity"] == gross and row["net_quantity"] == net, (label, row)
@@ -170,8 +169,14 @@ def test_ledger_and_trade_columns_still_read_their_fields(payloads: dict[str, di
         assert broken == [] and "quantity" in trade, (label, broken)
         for item in data["trades"]:
             fills = item["exit_fills"]
-            assert fills and all({"date", "quantity", "remaining_quantity", "executed"} <= fill.keys() for fill in fills)
-            assert sum(fill["quantity"] for fill in fills if fill["executed"]) == item["closed_quantity"]
+            assert fills and all(
+                {"date", "quantity", "remaining_quantity", "executed"} <= fill.keys()
+                for fill in fills
+            )
+            assert (
+                sum(fill["quantity"] for fill in fills if fill["executed"])
+                == item["closed_quantity"]
+            )
     assert "for (const fill of tradeExitFills(t))" in export_source()
     assert "if (fill.executed === false) continue" in export_source()
 

@@ -13,9 +13,9 @@ from .payload_tools import PROOF_SCHEMA, events, positive_pair_volume, rel_pct
 
 
 def _exit_records(trade: dict[str, Any]) -> list[dict[str, Any]]:
-    fills = trade.get("exit_fills")
-    if isinstance(fills, list) and fills:
-        return fills
+    fills_obj = trade.get("exit_fills")
+    if isinstance(fills_obj, list) and fills_obj:
+        return cast(list[dict[str, Any]], fills_obj)
     return [
         {
             **trade["exit"],

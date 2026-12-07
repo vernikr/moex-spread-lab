@@ -103,9 +103,7 @@ def _enriched_trade(
     benchmark: tuple[list[str], dict[str, float]],
 ) -> dict[str, Any]:
     """Trade row with real fill blocks rebuilt against the enriched series."""
-    blocks = {
-        event: _enriched_fill(trade[event], indexed, far_mult) for event in ("entry", "exit")
-    }
+    blocks = {event: _enriched_fill(trade[event], indexed, far_mult) for event in ("entry", "exit")}
     full = trade_block(
         TradeSpec(
             number=trade["number"],
@@ -127,7 +125,9 @@ def _enriched_trade(
     )
     full.update(
         planned_exit=_enriched_fill(trade.get("planned_exit", trade["exit"]), indexed, far_mult),
-        exit_fills=[_enriched_fill(fill, indexed, far_mult) for fill in trade.get("exit_fills", [])],
+        exit_fills=[
+            _enriched_fill(fill, indexed, far_mult) for fill in trade.get("exit_fills", [])
+        ],
         closed_quantity=trade.get("closed_quantity", trade["quantity"]),
         remaining_quantity=trade.get("remaining_quantity", 0),
         exit_liquidity_delay_bars=trade.get("exit_liquidity_delay_bars", 0),

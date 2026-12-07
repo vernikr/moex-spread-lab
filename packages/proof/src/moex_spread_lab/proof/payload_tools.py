@@ -123,9 +123,10 @@ def positive_pair_volume(row: dict[str, Any]) -> bool:
 
 
 def _exit_event_labels(trade: dict[str, Any]) -> list[tuple[str, str]]:
-    fills = trade.get("exit_fills")
-    if not isinstance(fills, list) or not fills:
+    fills_obj = trade.get("exit_fills")
+    if not isinstance(fills_obj, list) or not fills_obj:
         return [(trade["exit"]["date"], f"EXIT #{trade['number']}")]
+    fills = cast(list[dict[str, Any]], fills_obj)
     labels: list[tuple[str, str]] = []
     executed_before = False
     delay = int(trade.get("exit_liquidity_delay_bars", 0))

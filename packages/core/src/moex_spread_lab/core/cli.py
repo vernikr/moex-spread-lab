@@ -26,14 +26,15 @@ def run(args: Any) -> int:
             print(json.dumps({"status": "error", "detail": str(exc)}, sort_keys=True))
             return 2
         findings, skipped = report["findings"], report["skipped"]
-        if findings:
-            print(
-                json.dumps(
-                    {"status": "failed", "findings": findings, "skipped": skipped},
-                    sort_keys=True,
-                )
+        print(
+            json.dumps(
+                {
+                    "status": "failed" if findings else "passed",
+                    "findings": findings,
+                    "skipped": skipped,
+                },
+                sort_keys=True,
             )
-            return 1
-        print(json.dumps({"status": "passed", "findings": [], "skipped": skipped}, sort_keys=True))
-        return 0
+        )
+        return 1 if findings else 0
     return 2

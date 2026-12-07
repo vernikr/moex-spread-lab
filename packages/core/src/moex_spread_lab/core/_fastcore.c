@@ -735,16 +735,17 @@ static int reduce_trade(TradeSpec *tr, Py_ssize_t quantity) {
         tr->ec, (double)tr->remaining, reserve_components, &tr->exit_reserve
     );
 }
-static int step_regular_exits(SizingBarStep *st) {
-    if (!st->is_exit_elig) {
-        for (int k = 0; k < st->open_n; k++) {
-            TradeSpec *tr = st->open[k];
-            if (!tr->open_at_end && st->i == tr->exit_idx) {
-                PyErr_SetString(PyExc_ValueError, "exit bar is not exit-eligible"); return -1;
-            }
+static int reject_ineligible_planned_exits(const SizingBarStep *st) {
+    for (int k = 0; k < st->open_n; k++) {
+        TradeSpec *tr = st->open[k];
+        if (!tr->open_at_end && st->i == tr->exit_idx) {
+            PyErr_SetString(PyExc_ValueError, "exit bar is not exit-eligible"); return -1;
         }
-        return 0;
     }
+    return 0;
+}
+static int step_regular_exits(SizingBarStep *st) {
+    if (!st->is_exit_elig) return reject_ineligible_planned_exits(st);
     if (st->exit_capacity <= 0) return 0;
     for (int k = 0; k < st->open_n && st->exit_capacity > 0; k++) { TradeSpec *tr = st->open[k];
         if (tr->open_at_end || st->i < tr->exit_idx) continue;
@@ -947,67 +948,109 @@ static PyObject *pack_sizing_output(
     }
     Py_DECREF(acc_tuples); return ret_obj;
 }
-// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
-static PyObject *fast_size_proof_metrics(PyObject *Py_UNUSED(self), PyObject *args) { PyObject *dates_lst;
-    PyObject *prices_obj, *spreads_obj, *points_obj, *posted_obj;
+typedef struct {
+    PyObject *dates_lst, *prices_obj, *spreads_obj, *points_obj, *posted_obj;
     PyObject *elig_obj, *entry_elig_obj, *exit_elig_obj, *vol_cap_obj;
     PyObject *exit_spreads_obj, *exit_points_obj, *exit_c0_obj, *exit_c1_obj, *exit_c2_obj;
-    PyObject *rows_lst, *specs_lst; double initial, static_point = 1.0;
-    int funding_only, has_funding; int scalar_only = 0, legacy_api = 0;
-    Py_ssize_t start_idx = 0, end_idx = -1;
+    PyObject *rows_lst, *specs_lst;
+    double initial, static_point;
+    int funding_only, has_funding, scalar_only, legacy_api;
+    Py_ssize_t start_idx, end_idx;
+} SizingArguments;
+typedef struct {
+    BufArg buffers[13];
+    const double *prices, *spreads, *points, *posted_units;
+    const double *exit_spreads, *exit_points, *exit_c0, *exit_c1, *exit_c2;
+    const unsigned char *elig, *entry_elig, *exit_elig;
+    const int32_t *vol_cap;
+} SizingColumns;
+static int parse_sizing_arguments(PyObject *args, SizingArguments *a) {
+    a->static_point = 1.0; a->scalar_only = 0; a->legacy_api = 0;
+    a->start_idx = 0; a->end_idx = -1;
     if (PyTuple_GET_SIZE(args) < 20) {
-        legacy_api = 1;
-        if (!PyArg_ParseTuple(
-                args, "O!OOOOOOOOO!O!dpp|pnn", &PyList_Type, &dates_lst,
-                &prices_obj, &spreads_obj, &points_obj, &posted_obj, &elig_obj, &entry_elig_obj,
-                &exit_elig_obj, &vol_cap_obj, &PyList_Type, &rows_lst, &PyList_Type, &specs_lst,
-                &initial, &funding_only, &has_funding,
-                &scalar_only, &start_idx, &end_idx)) { return NULL; }
-    } else if (!PyArg_ParseTuple(
-            args, "O!" "OOOOOOOOOOOOO" "O!O!" "ddpp|pnn", &PyList_Type, &dates_lst,
-            &prices_obj, &spreads_obj, &points_obj, &posted_obj, &elig_obj, &entry_elig_obj, &exit_elig_obj,
-            &vol_cap_obj, &exit_spreads_obj, &exit_points_obj, &exit_c0_obj, &exit_c1_obj, &exit_c2_obj,
-            &PyList_Type, &rows_lst, &PyList_Type, &specs_lst,
-            &initial, &static_point, &funding_only, &has_funding,
-            &scalar_only, &start_idx, &end_idx)) { return NULL; }
+        a->legacy_api = 1;
+        return PyArg_ParseTuple(
+            args, "O!OOOOOOOOO!O!dpp|pnn", &PyList_Type, &a->dates_lst,
+            &a->prices_obj, &a->spreads_obj, &a->points_obj, &a->posted_obj,
+            &a->elig_obj, &a->entry_elig_obj, &a->exit_elig_obj, &a->vol_cap_obj,
+            &PyList_Type, &a->rows_lst, &PyList_Type, &a->specs_lst,
+            &a->initial, &a->funding_only, &a->has_funding,
+            &a->scalar_only, &a->start_idx, &a->end_idx
+        );
+    }
+    return PyArg_ParseTuple(
+        args, "O!" "OOOOOOOOOOOOO" "O!O!" "ddpp|pnn", &PyList_Type, &a->dates_lst,
+        &a->prices_obj, &a->spreads_obj, &a->points_obj, &a->posted_obj,
+        &a->elig_obj, &a->entry_elig_obj, &a->exit_elig_obj, &a->vol_cap_obj,
+        &a->exit_spreads_obj, &a->exit_points_obj, &a->exit_c0_obj, &a->exit_c1_obj,
+        &a->exit_c2_obj, &PyList_Type, &a->rows_lst, &PyList_Type, &a->specs_lst,
+        &a->initial, &a->static_point, &a->funding_only, &a->has_funding,
+        &a->scalar_only, &a->start_idx, &a->end_idx
+    );
+}
+static int acquire_extended_sizing_columns(
+    const SizingArguments *a, Py_ssize_t n, SizingColumns *c
+) {
+    if (a->legacy_api) return 0;
+    if (buf_get(a->exit_spreads_obj, n, &c->buffers[8], BUF_DOUBLE) < 0 ||
+        buf_get(a->exit_points_obj, n, &c->buffers[9], BUF_DOUBLE) < 0 ||
+        buf_get(a->exit_c0_obj, n, &c->buffers[10], BUF_DOUBLE) < 0 ||
+        buf_get(a->exit_c1_obj, n, &c->buffers[11], BUF_DOUBLE) < 0 ||
+        buf_get(a->exit_c2_obj, n, &c->buffers[12], BUF_DOUBLE) < 0) return -1;
+    return 0;
+}
+static int acquire_sizing_columns(
+    const SizingArguments *a, Py_ssize_t n, SizingColumns *c
+) {
+    if (buf_get(a->prices_obj, n, &c->buffers[0], BUF_DOUBLE) < 0 ||
+        buf_get(a->spreads_obj, n, &c->buffers[1], BUF_DOUBLE) < 0 ||
+        buf_get(a->points_obj, n, &c->buffers[2], BUF_DOUBLE) < 0 ||
+        buf_get(a->posted_obj, n, &c->buffers[3], BUF_DOUBLE) < 0 ||
+        buf_get(a->elig_obj, n, &c->buffers[4], BUF_BYTE) < 0 ||
+        buf_get(a->entry_elig_obj, n, &c->buffers[5], BUF_BYTE) < 0 ||
+        buf_get(a->exit_elig_obj, n, &c->buffers[6], BUF_BYTE) < 0 ||
+        buf_get(a->vol_cap_obj, n, &c->buffers[7], BUF_INT32) < 0 ||
+        acquire_extended_sizing_columns(a, n, c) < 0) return -1;
+    c->prices = buf_data(&c->buffers[0]); c->spreads = buf_data(&c->buffers[1]);
+    c->points = buf_data(&c->buffers[2]); c->posted_units = buf_data(&c->buffers[3]);
+    c->elig = buf_data(&c->buffers[4]); c->entry_elig = buf_data(&c->buffers[5]);
+    c->exit_elig = buf_data(&c->buffers[6]); c->vol_cap = (const int32_t *)buf_data(&c->buffers[7]);
+    c->exit_spreads = a->legacy_api ? c->spreads : buf_data(&c->buffers[8]);
+    c->exit_points = a->legacy_api ? c->points : buf_data(&c->buffers[9]);
+    if (!a->legacy_api) {
+        c->exit_c0 = buf_data(&c->buffers[10]); c->exit_c1 = buf_data(&c->buffers[11]);
+        c->exit_c2 = buf_data(&c->buffers[12]);
+    }
+    return 0;
+}
+// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
+static PyObject *fast_size_proof_metrics(PyObject *Py_UNUSED(self), PyObject *args) {
+    SizingArguments parsed = {0};
+    if (!parse_sizing_arguments(args, &parsed)) return NULL;
+    PyObject *dates_lst = parsed.dates_lst;
+    PyObject *rows_lst = parsed.rows_lst, *specs_lst = parsed.specs_lst;
+    double initial = parsed.initial, static_point = parsed.static_point;
+    int funding_only = parsed.funding_only, has_funding = parsed.has_funding;
+    int scalar_only = parsed.scalar_only, legacy_api = parsed.legacy_api;
+    Py_ssize_t start_idx = parsed.start_idx, end_idx = parsed.end_idx;
     if (ensure_interned_keys() < 0) return NULL;
     Py_ssize_t n = PyList_GET_SIZE(dates_lst); if (has_funding && PyList_GET_SIZE(rows_lst) != n) {
         PyErr_SetString(PyExc_ValueError, "rows must match dates"); return NULL;
     }
     if (end_idx < 0 || end_idx >= n) end_idx = n - 1; if (start_idx < 0) start_idx = 0;
-    Py_ssize_t n_trades = PyList_GET_SIZE(specs_lst); BufArg buffers[13] = {0};
-    const double *prices = NULL, *spreads = NULL, *points = NULL, *posted_units = NULL;
-    const double *exit_spreads = NULL, *exit_points = NULL;
-    const double *exit_c0 = NULL, *exit_c1 = NULL, *exit_c2 = NULL;
-    const unsigned char *elig = NULL, *entry_elig = NULL, *exit_elig = NULL;
-    const int32_t *vol_cap = NULL;
+    Py_ssize_t n_trades = PyList_GET_SIZE(specs_lst); SizingColumns columns = {0};
+    const double *prices, *spreads, *points, *posted_units;
+    const double *exit_spreads, *exit_points, *exit_c0, *exit_c1, *exit_c2;
+    const unsigned char *elig, *entry_elig, *exit_elig; const int32_t *vol_cap;
     TradeSpec *specs = NULL; PyObject *ledger = NULL; PyObject *accepted_out = NULL; PyObject *ret_obj = NULL;
-    if (buf_get(prices_obj, n, &buffers[0], BUF_DOUBLE) < 0 ||
-        buf_get(spreads_obj, n, &buffers[1], BUF_DOUBLE) < 0 ||
-        buf_get(points_obj, n, &buffers[2], BUF_DOUBLE) < 0 ||
-        buf_get(posted_obj, n, &buffers[3], BUF_DOUBLE) < 0 ||
-        buf_get(elig_obj, n, &buffers[4], BUF_BYTE) < 0 ||
-        buf_get(entry_elig_obj, n, &buffers[5], BUF_BYTE) < 0 ||
-        buf_get(exit_elig_obj, n, &buffers[6], BUF_BYTE) < 0 ||
-        buf_get(vol_cap_obj, n, &buffers[7], BUF_INT32) < 0 ||
-        (!legacy_api && (
-            buf_get(exit_spreads_obj, n, &buffers[8], BUF_DOUBLE) < 0 ||
-            buf_get(exit_points_obj, n, &buffers[9], BUF_DOUBLE) < 0 ||
-            buf_get(exit_c0_obj, n, &buffers[10], BUF_DOUBLE) < 0 ||
-            buf_get(exit_c1_obj, n, &buffers[11], BUF_DOUBLE) < 0 ||
-            buf_get(exit_c2_obj, n, &buffers[12], BUF_DOUBLE) < 0)) ||
-        parse_trade_specs(specs_lst, n_trades, &specs) < 0) { goto cleanup;
-    }
+    if (acquire_sizing_columns(&parsed, n, &columns) < 0 ||
+        parse_trade_specs(specs_lst, n_trades, &specs) < 0) goto cleanup;
     if (check_trade_specs(specs, n_trades, n) < 0) goto cleanup;
-    prices = buf_data(&buffers[0]); spreads = buf_data(&buffers[1]); points = buf_data(&buffers[2]);
-    posted_units = buf_data(&buffers[3]); elig = buf_data(&buffers[4]); entry_elig = buf_data(&buffers[5]);
-    exit_elig = buf_data(&buffers[6]); vol_cap = (const int32_t *)buf_data(&buffers[7]);
-    if (legacy_api) {
-        exit_spreads = spreads; exit_points = points;
-    } else {
-        exit_spreads = buf_data(&buffers[8]); exit_points = buf_data(&buffers[9]);
-        exit_c0 = buf_data(&buffers[10]); exit_c1 = buf_data(&buffers[11]); exit_c2 = buf_data(&buffers[12]);
-    }
+    prices = columns.prices; spreads = columns.spreads; points = columns.points;
+    posted_units = columns.posted_units; elig = columns.elig; entry_elig = columns.entry_elig;
+    exit_elig = columns.exit_elig; vol_cap = columns.vol_cap;
+    exit_spreads = columns.exit_spreads; exit_points = columns.exit_points;
+    exit_c0 = columns.exit_c0; exit_c1 = columns.exit_c1; exit_c2 = columns.exit_c2;
     if (!scalar_only) { ledger = PyList_New(n); if (!ledger) goto cleanup;
     }
     accepted_out = PyList_New(0); if (!accepted_out) goto cleanup;
@@ -1067,7 +1110,7 @@ static PyObject *fast_size_proof_metrics(PyObject *Py_UNUSED(self), PyObject *ar
         }
     }
     ret_obj = pack_sizing_output(accepted_out, specs, ledger, &sw, p0, scalar_only);
-cleanup: Py_XDECREF(ledger); Py_XDECREF(accepted_out); buf_release_all(buffers, 13); FASTCORE_FREE(specs);
+cleanup: Py_XDECREF(ledger); Py_XDECREF(accepted_out); buf_release_all(columns.buffers, 13); FASTCORE_FREE(specs);
     return ret_obj;
 }
 static PyMethodDef FastCoreMethods[] = {

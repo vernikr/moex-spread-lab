@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from typing import Any, cast
+from typing import Any
 
 from moex_spread_lab.core._fastcore_loader import load_fastcore
 from moex_spread_lab.core.constants import DATE_ISO_LEN, MAX_OPEN_TRADES
-from moex_spread_lab.core.margin import margin_metadata
-from moex_spread_lab.core.w0 import W0Error, run_id
 
-from .costs import SHORTFALL_TOLERANCE, cost_totals
+from .costs import SHORTFALL_TOLERANCE
 from .exit_execution import (
     TradeState,
     add_costs,
@@ -26,10 +24,9 @@ from .sizing_fast import (
     positive,
     size_proof_fast_c,
 )
+from .sizing_report import AUTO_SIZING, SIZING_POLICY, report_replay
+from .sizing_validation import require_executable_exits, require_lqdt_marks, working_copy
 from .volume_cap import reference_volume_and_source, volume_cap_quantity
-
-AUTO_SIZING = "max_affordable"
-SIZING_POLICY = "max-affordable-volume-capped.v1"
 
 
 class _Replay:
@@ -491,135 +488,6 @@ class _Replay:
             )
         proof.update(trades=self.accepted, ledger=self.ledger)
 
-    def report(self, proof: dict[str, Any], unit_id: str) -> None:
-        terms, trades, initial = self.terms, self.accepted, self.initial
-        settings = terms.settings
-        selection = proof["selection"]
-        selection.update(
-            quantity=None, slippage_ticks=settings.slippage_ticks, initial_capital_rub=initial
-        )
-        strategy = selection["strategy"]
-        if terms.native and strategy in {"zscore_mean_reversion", "convergence_to_ruonia"}:
-            editable = (
-                {"entry_z", "exit_z", "window"}
-                if strategy == "zscore_mean_reversion"
-                else {"threshold_pp"}
-            )
-            parameters = selection["parameters"]
-            selection["strategy_conventions"] = {
-                key: value for key, value in parameters.items() if key not in editable
-            }
-            selection["parameters"] = {
-                key: value for key, value in parameters.items() if key in editable
-            }
-        proof["skipped_entries"] = self.rejected
-        proof["sizing"].update(
-            **margin_metadata(),
-            policy=SIZING_POLICY,
-            mode=AUTO_SIZING,
-            entry_capital_ceiling_rub=initial,
-            entry_volume_cap_percent=settings.entry_volume_cap_percent,
-            exit_volume_cap_percent=settings.entry_volume_cap_percent,
-            reference_volume_rule="max(native,min(near,far)); complete-leg-pair-required",
-            exit_volume_allocation="shared FIFO by accepted trade number; unfilled remainder carries",
-            exit_cost_reserve="entry_priced_one_side",
-            additional_funding_rub=0,
-        )
-        closed = [trade for trade in trades if not trade.get("open_at_end")]
-        gross, costs, hurdle = (
-            round(sum(trade[key] for trade in trades), 2)
-            for key in ("gross_rub", "costs_rub", "lqdt_on_margin_rub")
-        )
-        quantities = [trade["quantity"] for trade in trades]
-        for component in ("gross", "costs", "net"):
-            proof["summary"].pop(f"displayed_trade_{component}_rounding_delta_rub", None)
-        proof["summary"].update(
-            trades=len(trades),
-            closed_trades=len(closed),
-            open_positions=len(trades) - len(closed),
-            winners=sum(trade["net_rub"] > 0 for trade in closed),
-            gross_rub=gross,
-            costs_rub=costs,
-            net_rub=round(gross - costs, 2),
-            cost_totals=cost_totals(trades),
-            lqdt_on_margin_rub=hurdle,
-            excess_over_lqdt_rub=round(gross - costs - hurdle - self.topup_hurdle, 2),
-            max_excess_drawdown_rub=round(self.drawdown, 2),
-            ledger_reconciliation_rub=round(gross - costs - self.cumulative, 2),
-            skipped_entries=len(self.rejected),
-            min_quantity=min(quantities, default=0),
-            max_quantity=max(quantities, default=0),
-            cash_shortfall_rows=self.shortfalls,
-        )
-        if terms.native:
-            proof["summary"]["fx_point_value_drift_rub"] = round(
-                sum(
-                    trade["gross_rub"] - trade.get("gross_rub_static", trade["gross_rub"])
-                    for trade in trades
-                ),
-                2,
-            )
-        proof["notes"].extend(
-            [
-                f"Размер каждого входа — максимум целых спредов при положительном свободном капитале (не выше исходного лимита {initial:,.2f} ₽ из общих настроек); открытые позиции удерживаются и закрываются даже при отрицательном свободном капитале, а новые входы возобновляются после восстановления баланса.",
-                "Размер покрывает ГО, комиссию и проскальзывание входа плюс отдельный резерв выхода по ценам входа.",
-                "Каждый вход ограничен долей объёма своей свечи исполнения; пропуски записаны отдельно, а новая попытка требует следующего входного сигнала стратегии.",
-                "Выходы делят лимит той же доли объёма свечи по FIFO: исполняется только доступное количество, а остаток продолжает получать P&L, ГО и фондирование до следующих исполнимых баров.",
-            ]
-        )
-        proof["run_id"] = run_id(
-            {
-                "unit_intents": unit_id,
-                "sizing": proof["sizing"],
-                "settings": settings.metadata(),
-                "trades": trades,
-                "ledger": self.ledger,
-                "skipped_entries": self.rejected,
-            }
-        )
-
-
-def _working_copy(unit: dict[str, Any], *, metrics_only: bool, copy_unit: bool) -> dict[str, Any]:
-    """`copy_unit` must hold for the metrics-only path too: both engines write into trades."""
-    if not copy_unit:
-        return unit
-    if not metrics_only:
-        return deepcopy(unit)
-    return {
-        **unit,
-        "selection": dict(unit["selection"]),
-        "trades": deepcopy(unit.get("trades") or []),
-    }
-
-
-def _require_executable_exits(proof: dict[str, Any]) -> None:
-    """A planned exit must fall on a row the strategy can actually trade out of."""
-    series = cast(list[dict[str, Any]], proof.get("series") or [])
-    trades = cast(list[dict[str, Any]], proof.get("trades") or [])
-    rows = {row["date"]: row for row in series}
-    for trade in trades:
-        if trade.get("open_at_end"):
-            continue
-        exit_date = trade["exit"]["date"]
-        row = rows.get(exit_date)
-        if row is None:
-            raise W0Error(f"Плановая дата выхода {exit_date} отсутствует в окне расчёта.")
-        if not bool(row.get("exit_eligible", True)):
-            raise W0Error(
-                f"Плановая дата выхода {exit_date} не исполнима (exit_eligible=False); "
-                "перенесите выход на исполнимый день."
-            )
-
-
-def _require_lqdt_marks(proof: dict[str, Any], marks: dict[str, float]) -> None:
-    """Every dated side needs a mark, otherwise the carry overlay cannot be priced."""
-    trades = cast(list[dict[str, Any]], proof.get("trades") or [])
-    for trade in trades:
-        for side in ("entry", "exit"):
-            date = trade[side]["date"]
-            if date not in marks:
-                raise W0Error(f"Нет отметки ЛКДТ на дату {date} для расчёта надбавки на ГО.")
-
 
 def size_proof(
     unit: dict[str, Any],
@@ -635,9 +503,9 @@ def size_proof(
 ) -> dict[str, Any]:
     """Replay independent signal intents; all account observations are prefix-causal."""
     initial = positive(settings.initial_capital_rub, "начальный капитал")
-    proof = _working_copy(unit, metrics_only=metrics_only, copy_unit=copy_unit)
-    _require_executable_exits(proof)
-    _require_lqdt_marks(proof, marks)
+    proof = working_copy(unit, metrics_only=metrics_only, copy_unit=copy_unit)
+    require_executable_exits(proof)
+    require_lqdt_marks(proof, marks)
     terms = Terms(proof, contracts, settings)
     state = None
     fc = load_fastcore() if metrics_only else None
@@ -656,7 +524,7 @@ def size_proof(
     proof["initial_capital_rub"] = initial
     proof["sizing"] = {"initial_capital_rub": initial}
     if state is not None and not metrics_only:
-        state.report(proof, unit["run_id"])
+        report_replay(state, proof, unit["run_id"])
     return proof
 
 

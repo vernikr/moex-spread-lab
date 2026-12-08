@@ -1,107 +1,148 @@
-# Архитектура оптимизации производительности (`moex-spread-lab`)
+# Performance optimization blueprint (`moex-spread-lab`)
 
-Это долговременная инженерная справка о численных инвариантах и реализованных техниках оптимизации для `pair_screen` и `calendar_native`, а не текущий план работ или оперативный журнал. Актуальный статус задач и временные отчёты прогонов ведутся только в GitHub Issues/Project #2. Таблица в §8 сохранена как компактная историческая baseline-справка для объяснения архитектуры, а не как live-статус или повторяемый гарантированный замер.
+A durable engineering reference for the performance architecture of the proof
+workbench: parameter search (`Optuna TPESampler`), plateau robustness probing,
+and historical window/period tables across strategy universes. It describes the
+architecture as it exists, in the form of a blueprint: a similar replay/optimizer
+workload can adopt the same design from scratch. Live status and dated reports
+stay in GitHub Issues and Project #2, never here.
 
-> **Note (2026-12-09):** Restored from git history (was `docs/development/performance-optimization.md`, moved to `packages/proof/docs/` in `ac1624de`, deleted in `fe03e371`). Cross-cutting simplification waves for #506 (plain-double, round2, TWR-log, flags, O(1)) are tracked in [`docs/performance-optimization.md`](../../../docs/performance-optimization.md) and GitHub Issues #524–#529. This file remains the durable proof-specific reference for invariants, caches, `_fastcore` and worker pool.
+## 1. Accuracy contract
 
+The single-threaded reference path (`MOEX_PROOF_REFERENCE_EVAL=1`,
+`MOEX_PROOF_DISABLE_C=1`, `MOEX_PROOF_WORKERS=1`) is the definition of correct.
+Every fast path — caches, native kernel, worker pool, streaming — must reproduce
+it. The merge gate is bit-for-bit equality of canonical JSON responses, including
+`run_id` and byte-exact digest goldens.
 
-Документ описывает сквозной набор техник оптимизации производительности, применяемых при подборе параметров стратегий (`Optuna TPESampler`), оценке плато устойчивости и расчёте таблиц исторических/календарных окон во вселенных `pair_screen` и `calendar_native`.
+Two accuracy tiers govern how much exactness machinery each quantity needs:
 
-## 1. Инвариант побитовой эквивалентности
+- **Strict tier (default).** Anything hashed, gated, or compared in tests:
+  bit-for-bit.
+- **Display tier.** Quantities shown to the user (percentage points, money):
+  accuracy to the displayed decimal places (2); intermediate values may drift
+  within that envelope. Relax per quantity, never per pipeline.
 
-Все оптимизации подчиняются строгому контракту: быстрые, кэширующие, нативные и параллельные пути обязаны давать результат, побитово совпадающий с полным однопоточным эталонным вычислением (`MOEX_PROOF_REFERENCE_EVAL=1`, `MOEX_PROOF_DISABLE_C=1`, `MOEX_PROOF_WORKERS=1`):
+Decision thresholds (`entry_z`, `exit_z`) keep exact semantics. Near-threshold
+disagreement is assumed not to occur in real data; epsilon guards are not used —
+shifting a threshold only moves the disagreement zone. If a parity test catches a
+flip: pin the shrunk example, check the margin, resolve explicitly (epsilon or
+exact recalculation for borderline windows), document the case; never widen a
+tolerance silently.
 
-* полностью сохраняется семантика правил допуска, сайзинга `max_affordable`, учёта фондирования, комиссий и риск-лимитов;
-* сохраняется точная арифметика IEEE-754 без дрейфа округления и FMA-контракций, что гарантирует идентичность траектории `Optuna TPESampler(seed=41)`, значений `rank_score`, светофора `plateau`, канонических причин отказа (`canonical reason`) и идентификаторов прогона `run_id`;
-* инвариант контролируется набором тестов `packages/proof/tests/test_perf_equivalence.py`, а также диагностическими переключателями окружения `MOEX_PROOF_REFERENCE_EVAL=1` (отключение fast-path расчёта метрик) и `MOEX_PROOF_DISABLE_C=1` (принудительный откат C-ускорителя на чистый Python).
+Floating-point discipline: IEEE-754 `double` only; compile with
+`-ffp-contract=off`; never use fast-math flags (reassociation breaks compensated
+and double-double summation; FTZ/DAZ is process-wide); divide instead of
+multiplying by reciprocals; match the host algorithm wherever parity is required
+(compensated Neumaier summation, `statistics`-compatible mean/stdev); one unified
+rounding function — round-half-even at the display unit, with NaN/Inf guards and
+`-0.0` preservation.
 
-## 2. Кэширование ввода-вывода и переиспользование общих данных
+## 2. Fingerprint caching layers
 
-### 2.1 Точный файловый кэш по отпечатку `(resolved_path, st_mtime_ns, st_size)`
+Principle: never read or parse the same artifact twice, and make every cache
+invalidate instantly on in-place edits — key by
+`(resolved_path, st_mtime_ns, st_size)`; verified sealed tables by
+`(st_ino, st_size, st_mtime_ns, st_ctime_ns)`; derived snapshots by content hash.
 
-Повторное чтение и разбор JSON-артефактов устранено с помощью ограниченных LRU-кэшей `_HashedJSONCache` (`packages/core/src/moex_spread_lab/core/w0.py`), ключом которых выступает тройка `(resolved_path, st_mtime_ns, st_size)`:
+Layers, coarse to fine:
 
-* `read_hashed_json` (`w0.py`) — кэширует разобранный JSON и его SHA-256 (`_HASHED_JSON_CACHE`) для модулей `analytics.py`, `screener.py`, `validation.py`, `ledger.py` и `proof.py`;
-* `_BENCHMARK_MARKS_CACHE`, `_INSTRUMENTS_CACHE`, `_SHA256_CACHE` (`proof.py`) — исключают повторную загрузку и разбор `current-intake.json`, `historical-contracts.json`, `lqdt-lineage.json` и хэшей внутри когорты и воркеров;
-* `_HISTORY_JSON_CACHE` (4096 записей) и `_BENCHMARK_PARSED_CACHE` (64 записи) в `carry.py` — кэшируют EOD-истории инструментов и разобранные ряды LQDT.
+- Parsed-JSON LRU with SHA-256 digests (capacity tunable) shared by analytics,
+  validation and proof modules; immutable JSON snapshot cache with telemetry.
+- Per-asset lazy EOD histories and hourly candles keyed by file fingerprints —
+  pool workers load only the assets in their shard, not the whole universe.
+- Window-scoped derived data built once per window and reused across all trials:
+  cutoff slices, flags, benchmark marks, metadata; z-score arrays keyed by
+  `(series, lookback, delay)` so threshold sweeps never recompute z; prefix sums
+  of signal eligibility.
+- Browser-side caching of computed window reads.
 
-Включение размера и наносекундного времени модификации в ключ гарантирует мгновенную инвалидацию кэша даже при модификации файлов «на месте» без изменения длины.
+Offline and test modes block network fetches at the loader level; a cache miss
+fails loudly instead of silently refetching.
 
-### 2.2 Разделяемый `CalendarData`, `MarketDataStore` и поактивное ленивое кэширование
+## 3. Metrics-only fast path
 
-* `ProofService(root, calendar=...)` (`proof.py`) хранит и переиспользует экземпляры `CalendarData` и `ScreenerInputs` через `catalog()`, `proof()`, `_prepare_cohort()`, `strategy_search()` и сервисы воркеров вместо повторного создания сторов и повторного сканирования дисковых кэшей на каждый запрос.
-* В `calendar_spreads.py`:
-  * полная и поактивная (`_load_asset(asset)`) загрузки EOD-истории кэшируются по `(st_mtime_ns, st_size)`-подписям кэш-файлов и справочников, благодаря чему воркеры пула загружают только те базовые активы, которые попали в их шард, а не все ~2200 файлов EOD-истории;
-  * часовые окна `_intraday_windows_for(asset)` и свечи `_read_h1_candles(secid)` кэшируются по составному отпечатку EOD-подписи, `SealedH1Reader._snapshot` и `(st_mtime_ns, st_size)` локальных файлов свечей — повторные вызовы `catalog()` и `window()` не перестраивают H1-окна без изменений на диске, но мгновенно инвалидируются при правке любого файла «на месте»;
-  * при `MOEX_OFFLINE_ONLY=1` и в тестовом окружении (`PYTEST_CURRENT_TEST`) сетевые дозагрузки блокируются на уровне `_load`, `_load_asset` и `_fetch_h1_candles`.
-* В `h1_seal.py` (`SealedH1Reader`) и `data_lake.py` (`ParquetBarStore`, `MarketDataStore`) разобранный `manifest.json` индексируется по `dataset_id` и `legacy_path` с инвалидацией по `(st_mtime_ns, st_size)`, а верификация SHA-256 запечатанных Parquet-таблиц и legacy-файлов кэшируется по полному инодно-временному отпечатку `(st_ino, st_size, st_mtime_ns, st_ctime_ns)` независимо от запрашиваемого набора колонок (`columns`).
-* В `screener_app.py` (`catalog`) и `screener.py` (`_normalized_series`) сводки свечей `_candle_summary` и словари таймстампов `_rows_by_ts` кэшируются по `BarSeries.cache_key`, устраняя тройное чтение и повторную нормализацию одних и тех же ног при построении каталога и парных серий.
+The full response — chart series, entry levels, notes, presentation trade
+journal, `run_id` — is built only on final render or a direct replay call. During
+training trials and plateau probing the whole pipeline runs metrics-only: skip
+non-finite cleaning, notes, relative series, JSON serialization, `deepcopy` and
+per-day dictionaries; return compact tuples of scalars plus trade index
+intervals; strictly finalize everything the objective metric depends on. Scans
+are finite automata over precomputed z arrays.
 
-## 3. Устранение повторных вычислений в оркестрации поиска
+## 4. Native C99 kernel
 
-На уровне `StudyWindow`, `ProofService`, `proof_search.py` и `calendar_spreads.py` дорогие операции вынесены из тела цикла испытаний Optuna в ленивые или привязанные к запросу кэши:
+Dense numeric loops live in a single-file C99 extension (`_fastcore`) with no
+external build dependencies. The loader compiles lazily on first import under a
+lock with atomic file replacement, falls back transparently to the pure-Python
+mirror when no compiler or headers exist or the disable flag is set, and supports
+a sanitizer build mode for ASan/UBSan runs.
 
-* **Ленивый `StudyWindow.full` (`cached_property`)** — полный детализированный расчёт базового seed-окна строится ровно один раз при первом обращении (для финального отчёта) и никогда не пересчитывается в процессе перебора кандидатов.
-* **Кэш `through`-срезов и метаданных окна** — нарезанные до даты отсечки обучения входные ряды, отметки бенчмарка, базовые неизменяемые колонки (`base_series`, `scan_cols_cache`) и метаданные баров (`window_meta`) готовятся один раз на окно и переиспользуются во всех испытаниях и проверках плато.
-* **Кэш скользящего z-score (`z_cache`)** — значения `compute_rolling_z` кэшируются по `(key, lookback, delay)` (и `include_current` в `zscore_trades` в `s3_reference.py`). Поскольку `entry_z` и `exit_z` не меняют z-score, перебор порогов на том же `lookback`/`window` переиспользует готовый массив z-значений без повторного прохода по окну.
-* **Префиксные суммы допустимости сигнала** — в `zscore_trades` (`s3_reference.py`) подсчёт допустимых баров в окне опирается на предвычисленные префиксные суммы `signal_eligible`.
+- Interface: zero-copy buffer-protocol columns (typed arrays) prepared once per
+  window — no per-trial unpacking of Python objects; a scalar-only mode returns
+  tuples without allocating per-day ledger dictionaries.
+- Contents: population rolling z with compensated summation; calendar sample and
+  scan engines using double-double arithmetic (106-bit `two_sum`/`two_prod`,
+  `fma`-based, Newton refinement) matching host `statistics` to 0 ULP; the signal
+  automaton; a sizing pass with exact cents rounding (fast floor path away from
+  tie boundaries, host round-half-even inside the tie band, `copysign` for
+  `-0.0`); a recursive NaN/Inf cleaner preserving `-0.0`.
+- Scale-up options, adopted only with a measured error bound far below decision
+  margins and gated by a profile: O(1) sliding running sums for long windows
+  (bounded drift vs per-window recomputation); log-space TWR aggregation
+  (`log1p`) where annualized-percentage accuracy, not bit-exactness, is the
+  criterion.
 
-## 4. Сквозной fast-path симуляции и сайзинга (`metrics_only`)
+## 5. Worker pool
 
-Полный ответ для UI (серии графиков, уровни входа, текстовые заметки, презентационный журнал сделок и канонический `run_id`) требуется только при финальной отрисовке или прямом вызове `replay(..., through=...)`. На обучающих испытаниях Optuna и при зондировании плато весь конвейер переключается в режим `metrics_only=True`:
+Batch work (cohort search, plateau probing, window tables) runs on a long-lived
+`spawn` pool of single-worker executors with explicit shard addressing.
+Activation thresholds (minimum window count and bar total, env override, forced
+mode) keep small workloads sequential. Worker caps are platform-aware (macOS:
+`min(6, cpu/2)` to avoid hyper-thread contention; otherwise `min(8, cpu)`).
 
-* **`analytics.py` (`run_mean_reversion_baseline`)** — при `metrics_only and sizing_intents` включается режим `fast_intents`, в котором пропускаются расчёты комиссий за контракт, начислений LQDT и дневных округлений, поскольку фактические объёмы и денежные потоки всё равно вычисляются позже на этапе сайзинга.
-* **`carry.py` (`build_carry_strategy`)** — пропускает вычисление `statistics.median` для `funding_only`, оценку `assess_vtb_pair`, построение `_benchmark_rows`, `lqdt_overlay_values` и тяжёлой `daily`-серии.
-* **`calendar_spreads.py` (`proof` / `_proof_payload`)** — пропускает очистку не-конечных чисел `_clean`, генерацию `notes`, вычисление относительных серий `_rel_pct` и презентационного журнала, а также кэширует промежуточные `through`/`h1`/`daily_eligible`/`z`/`series` в рамках запроса.
-* **`proof.py` (`_mean_reversion_proof`, `_funding_proof`, `sized_replay`)** — на обучающих прогонах пропускает `_clean`, `attach_entry_levels` и дорогую сериализацию `json.dumps` для `_run_id`, сохраняя для частичных календарных реплеев только минимальные структурные поля (`universe`, облегчённый `run_id`).
-* **`position_sizing.py` (`size_proof`)** — работает без `deepcopy(unit)` (неизменяемые входные ряды переиспользуются между испытаниями без мутации исходных строк), формирует компактный 4-польный `ledger` и пропускает построение `summary`, `_cost_totals`, `notes` и финального `_run_id`, сохраняя строгую финализацию всех структурных величин, от которых зависит целевая метрика.
+Windows are balanced across shards greedily by longest-processing-time using
+cached manifest/file sizes and stay pinned (sticky sharding) for the cohort's
+lifetime; cohort objects are built once per worker and reused by every phase.
+Candidate evaluation uses adaptive one-roundtrip fan-out; on the first failure it
+switches to two-phase canary probing (smallest failing window first) so the
+canonical minimal-index failure reason is guaranteed, then returns to fan-out
+automatically. Cancellation is cooperative (short poll interval), with cleanup in
+`finally`, release and close hooks including `atexit`, and automatic
+single-thread fallback when test doubles replace components.
 
-## 5. C99-акселератор горячих циклов (`_fastcore`)
+## 6. Streaming feedback and client caching
 
-Наиболее плотные числовые циклы и преобразования структур данных вынесены в автономный CPython C99-модуль `packages/core/src/moex_spread_lab/core/_fastcore.c`, не требующий внешних сборочных зависимостей (`Cython`, `setuptools`).
+Progress endpoints stream NDJSON behind an opt-in header, byte-compatible with
+the JSON response for regular clients. The UI keeps independent request channels
+per concern, aborts stale requests, filters responses by settings keys and
+request versions, and caches computed window reads in the browser.
 
-### 5.1 Ленивая сборка и безопасный откат
+## 7. Verification and measurement gates
 
-Загрузчик `_fastcore_loader.py` при первом обращении (с блокировкой и атомарной заменой через `os.replace`) компилирует `_fastcore<EXT_SUFFIX>` с помощью `clang`/`cc` с флагами `-O3 -ffp-contract=off -shared -fPIC`. Флаг `-ffp-contract=off` отключает аппаратное слияние умножения-сложения (FMA), обеспечивая строгое совпадение операций с плавающей точкой со стандартным Python на любой архитектуре. При отсутствии компилятора, `Python.h` или при `MOEX_PROOF_DISABLE_C=1` модуль прозрачно переключается на эквивалентную чистую реализацию на Python.
+The equivalence suite is tiered: a fast default canary with a handful of
+end-to-end cases, plus full-resolution tiers behind a slow marker — pair cohort,
+spawn-pool bit-for-bit and cancellation recovery, streaming parity, C-kernel
+parity. A meta-test pins the tier split so cases cannot silently drop, duplicate,
+or escape the slow profile. Around it: fixture contracts, byte-exact and digest
+goldens, exception-type parity through property-based tests, sanitizer builds,
+bounds tests.
 
-### 5.2 Ускоренные примитивы и zero-copy буферный протокол
+Every optimization change reports in the same shape: performance before/after on
+the same machine, data and parameters (kernel, Python fallback, full-pipeline
+share, bench commands); volume delta (`git diff --stat`, line counts, built
+`.so` size); parity outcome (tier, digest/`run_id` diff). Published benchmark
+tables are machine-tagged historical baselines, not live guarantees.
 
-* **Zero-copy `Py_buffer` (`array('d')`, `array('i')`, `array('B')`)** — неизменяемые колонки окна (`prices`, `spreads`, `points`, `posted_units`, флаги допустимости и временные отметки) подготавливаются один раз на окно в виде типизированных массивов `array` и передаются в C-расширение через буферный протокол Python (`PyObject_GetBuffer`) без копирования и распаковки списков `PyFloat`/`PyBool` на каждом испытании Optuna.
-* **`compute_rolling_z`** — расчёт оконного population z-score с компенсированным суммированием Неумайера (повторяет алгоритм `builtin_sum` в CPython) и делением `/ (double)lookback` вместо умножения на обратную величину, что исключает расхождения в последних битах мантиссы (0 ULP) на пороговых значениях.
-* **`calendar_sample_z`, `calendar_zscore_scan`, `calendar_convergence_scan`** — полный нативный C99-движок календарных стратегий `zscore_mean_reversion` и `convergence_to_ruonia` (`s3_reference.py`). В `calendar_sample_z` реализована 106-битная арифметика двойной точности (`double-double`: `two_sum` и `two_prod` на основе аппаратного/программного `fma` + уточнение корня методом Ньютона), дающая 0 ULP расхождения с эталонными `statistics.mean` и `statistics.stdev` на выборках стандартной библиотеки Python.
-* **`clean_obj`** — рекурсивная санитизация вложенных структур Python с заменой `nan`/`±inf` на `None` и сохранением знака `-0.0` (используется как в `proof.py`, так и в `calendar_spreads.py`).
-* **`mean_reversion_scan`** — проход конечного автомата входов и выходов по массиву `precomputed_z` для режима `fast_intents` (включая принудительное закрытие в конце выборки и учёт ставок фондирования).
-* **`size_proof_metrics` и режим `scalar_only`** — проход динамического сайзинга `size_proof(metrics_only=True)` с функцией `exact_round2` (быстрое `floor(x * 100 + 0.5) / 100` вдали от границ полуокругления `.xx5` и делегирование к Python `__round__(2)` в пограничной полосе `<= 1e-6`, с сохранением `-0.0` через `copysign`). На обучающих прогонах Optuna и зондировании плато активируется скалярный режим `scalar_only=1`, который возвращает компактный кортеж `(p0, end_price, end_wealth, end_cum_net, any_window_shortfall)` и интервалы сделок `(entry_idx, exit_idx)` без аллокации тысяч Python-словарей дневного/часового `ledger` на каждое испытание; в `calendar_spreads.py` при `metrics_only and sizing_intents` аналогично пропускается промежуточный расчёт `account_trades`.
+## 8. Adoption order
 
-## 6. Параллельный пул воркеров (`CohortWorkerPool`)
+For a new project of this class, build in this order — each step gated by the
+equivalence suite and a before/after report:
 
-Для пакетных расчётов (`batch_search`, `strategy_search`, `checked_plateau`, `window_summaries`) используется долгоживущий пул процессов `CohortWorkerPool` (`packages/proof/src/moex_spread_lab/proof/proof_pool.py`), запускаемый в контексте `spawn`:
-
-* **Слотовая архитектура и пороги активации** — для каждого слота создаётся отдельный `ProcessPoolExecutor(max_workers=1)` с явной адресацией шардов (на macOS по умолчанию ограничивается физическими ядрами `min(6, cpu // 2)` во избежание Hyper-Threading-конкуренции, на остальных платформах — до `min(8, cpu)`, переопределяется `MOEX_PROOF_WORKERS`). Пул подключается при наличии не менее `MIN_POOL_WINDOWS` (3) валидных окон и достаточного суммарного числа баров (`>= 1500` или `N >= 4`; либо принудительно через `MOEX_PROOF_FORCE_POOL=1`).
-* **LPT-балансировка и Sticky Sharding** — окна распределяются по воркерам жадным алгоритмом Longest Processing Time на основе закэшированного манифеста запечатанного H1-хранилища или размера файлов свечей, а внутри каждого шарда упорядочиваются по каноническому индексу `idx`. Экземпляры `StudyWindow` создаются внутри назначенных воркеров один раз при инициализации когорты (`_worker_init_cohort`) и сохраняются в памяти воркера (`_WORKER_COHORTS`) на весь цикл оптимизации, оценки плато и формирования финальных отчётов.
-* **Адаптивный однопрыжковый Fan-Out + `Canary` (`eval_point`)** — пока кандидаты проходят без ошибок допуска/капитала, `eval_point` отправляет точку сразу во все активные шарды за **один** параллельный IPC-раундтрип (устраняя двойную латентность сериализации на успешных шагах). При первом же отказе включается двухфазный режим `Canary + Fan-Out`: следующая точка сначала проверяется на минимальном известном окне-отказнике `canary_idx` (с допроверкой только индексов `< canary` при отказе на `canary > 0`), что гарантирует возврат строго канонической причины отказа минимального индекса когорты; после успешного прохождения канарейки пул автоматически возвращается к однопрыжковому Fan-Out.
-* **Пакетный параллелизм** — зондирование соседей плато (`eval_plateau_batch`), сбор финальных отчётов когорты (`report_cohort`) и построение сводок таблицы окон (`/api/proof/windows`) распараллеливаются по тем же закреплённым шардам.
-* **Кооперативная отмена и очистка ресурсов** — ожидание futures ведётся короткими интервалами (`POLL_INTERVAL_SECONDS = 0.05`) с проверкой `check_cancelled()`; при отмене запроса или ошибке незавершённые задачи отменяются, состояние когорты в воркерах освобождается (`release_cohort`) в блоке `finally`, а сам пул закрывается через `ScreenerStore.close()` и `atexit`. При подмене компонентов в тестах (monkeypatch `StudyWindow`/`CalendarData`) пул автоматически уступает место однопоточному пути.
-
-## 7. Потоковая обратная связь и клиентское кэширование (`screener_app.py`, `proof_ui.html`)
-
-* **NDJSON-стриминг прогресса** — при передаче заголовка `X-Progress-Stream: 1` эндпоинты `/api/proof/run`, `/api/proof/optimize`, `/api/proof/plateau` и `/api/proof/windows` отдают поток `application/x-ndjson` со структурированными событиями прогресса по мере завершения этапов, шардов и испытаний Optuna, сохраняя полную обратную совместимость со стандартным JSON-ответом для обычных клиентов.
-* **Защита от гонок и повторных расчётов в UI** — клиентский интерфейс разделяет независимые каналы запросов (`search`, `chart`, `plateau`, `windows`, `boot`), отменяет устаревшие HTTP-запросы через `AbortController`, фильтрует ответы по ключам настроек и версиям запросов и кэширует вычисленные чтения окон на уровне браузера.
-
-## 8. Верифицированные замеры и эквивалентность (macOS Intel Core i7, реальный слепок MOEX)
-
-Контрольные прогоны выполнены на рабочей станции разработчика (`Darwin x86_64`, Python 3.12, реальный запечатанный массив `1h`/`1d` свечей и EOD-истории MOEX) в изолированных окружениях базовой ревизии (`5d52dc3`) и оптимизированной ревизии со 100%-ным побитовым совпадением канонических JSON-ответов (SHA-256 и `run_id` идентичны на всех 13 сценариях):
-
-| Сценарий | База, с | После оптимизации, с | Ускорение |
-| --- | ---: | ---: | ---: |
-| `catalog("1h")` — холодный старт | 10.39 | 7.60 | **1.37x** |
-| `catalog("1h")` — тёплый кэш | 9.45 | 0.57–0.80 | **11.8x–16.5x** |
-| `calendar_native` (`SR`, `1h`, 8 окон, 1 воркер) | 10.79 | 3.92–5.24 | **2.06x–2.75x** |
-| `pair_screen` (`CNY`, `1h`, 17 окон, 1 воркер) | 14.56 | 10.61–11.83 | **1.23x–1.37x** |
-| `pair_screen` (`CNY`, `1d`, 10 окон, 1 воркер) | 2.32 | 1.39–1.67 | **1.39x–1.67x** |
-| `CohortWorkerPool`: `pair_screen` (`CNY`, `1h`, 17 окон, cold / warm) | 5.06 / 4.12 | 4.11 / 2.94 | **1.23x / 1.40x** |
-| `CohortWorkerPool`: `pair_screen` (все пары, `1h`, 110 окон, cold / warm) | 12.87 / 13.55 | 9.28 / 9.23 | **1.39x / 1.47x** |
-| `CohortWorkerPool`: `calendar_native` (`SR`, `1h`, 8 окон, cold / warm) | 7.04 / 4.01 | 4.20 / 3.15 | **1.68x / 1.27x** |
-| `CohortWorkerPool`: `calendar_native` (все активы, `1h`, 79 окон, cold / warm) | 21.56 / 29.04 | 16.70 / 10.17 | **1.29x / 2.86x** |
-
-Побитовая эквивалентность C-расширения `_fastcore` относительно эталонных Python-реализаций и корректная инвалидация всех файловых кэшей при модификации файлов «на месте» контролируются регрессионным набором `packages/proof/tests/test_perf_equivalence.py`.
+1. Single-threaded reference path and the equivalence gate; nothing optimizes
+   before it exists.
+2. Fingerprint caches — I/O is the first multiplier.
+3. Metrics-only fast path — the objective loop is the second.
+4. Native kernel for measured hot loops only; mirror-first, port after profiling.
+5. Worker pool with canonical failure semantics.
+6. Streaming and client caching.

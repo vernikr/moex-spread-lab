@@ -16,6 +16,7 @@ from .exit_execution import (
     scaled_costs,
     total_cost,
 )
+from .rounding import round2
 from .sizing_fast import (
     Terms,
     carry_settlement,
@@ -43,11 +44,11 @@ class _Replay:
         self.ledger: list[dict[str, Any]] = []
 
     def _move(self, state: TradeState, end_mark: float, point: float) -> float:
-        change = round(state.sign * (end_mark - state.mark) * point * state.remaining, 2)
+        change = round2(state.sign * (end_mark - state.mark) * point * state.remaining)
         state.gross += change
         static_point = self.terms.reference_point if self.terms.native else point
-        state.gross_static += round(
-            state.sign * (end_mark - state.mark) * static_point * state.remaining, 2
+        state.gross_static += round2(
+            state.sign * (end_mark - state.mark) * static_point * state.remaining
         )
         state.mark = end_mark
         return change
@@ -159,8 +160,8 @@ class _Replay:
                 "date": self.row["date"],
                 "quantity": 0,
                 "reason": why,
-                "available_capital_rub": round(budget, 2),
-                "margin_per_pair_rub": round(margin, 2),
+                "available_capital_rub": round2(budget),
+                "margin_per_pair_rub": round2(margin),
                 "volume_cap": volume_cap,
                 "signal": candidate.get("signal"),
             }
@@ -180,7 +181,7 @@ class _Replay:
         candidate.update(
             number=len(self.accepted) + 1,
             quantity=quantity,
-            margin_rub=round(margin * quantity, 2),
+            margin_rub=round2(margin * quantity),
             planned_exit=planned_exit,
             exit_fills=[],
             closed_quantity=0,
@@ -193,7 +194,7 @@ class _Replay:
         if not self.metrics_only:
             candidate["sizing"] = {
                 "mode": AUTO_SIZING,
-                "available_capital_rub": round(budget, 2),
+                "available_capital_rub": round2(budget),
                 "margin_per_pair_rub": margin,
                 "entry_cost_per_pair_rub": sum(costs.values()),
                 "reference_volume": self.reference_volume,
@@ -273,13 +274,13 @@ class _Replay:
         for state in self.open_trades:
             # Unit funding is the cash flow of one long-spread contract. Apply
             # each accepted trade's own side and still-open quantity at clearing.
-            payment = round(unit * state.sign * state.remaining, 2)
+            payment = round2(unit * state.sign * state.remaining)
             state.gross += payment
             state.gross_static += payment
             state.funding += payment
             total += payment
             quantity += state.remaining
-        return round(total, 2), quantity
+        return round2(total), quantity
 
     def _terminal_mark(self, state: TradeState) -> tuple[float, float]:
         trade = state.trade
@@ -377,8 +378,8 @@ class _Replay:
         funding: float,
         funding_q: int,
     ) -> None:
-        daily, cost = round(daily, 2), round(cost, 2)
-        self.cumulative = round(self.cumulative + daily - cost, 2)
+        daily, cost = round2(daily), round2(cost)
+        self.cumulative = round2(self.cumulative + daily - cost)
         shortfall = self._update_account(fill_wealth, daily, cost)
         ledger = {
             "date": self.row["date"],
@@ -406,7 +407,7 @@ class _Replay:
         net_quantity = sum(state.sign * state.remaining for state in self.open_trades)
         position = 1 if net_quantity > 0 else -1 if net_quantity < 0 else 0
         payment = funding if row.get("funding_rub") is not None else None
-        row.update(quantity=quantity, margin_rub=round(self.posted, 2), funding_rub=payment)
+        row.update(quantity=quantity, margin_rub=round2(self.posted), funding_rub=payment)
         if "funding_contracts" in row:
             row["funding_contracts"] = funding_q
         ledger.update(
@@ -476,14 +477,14 @@ class _Replay:
             self._run_bar(by_day.get(self.row["date"], []))
         for state in self.states:
             trade = state.trade
-            trade["gross_rub"] = round(state.gross, 2)
+            trade["gross_rub"] = round2(state.gross)
             if self.terms.native:
-                trade["gross_rub_static"] = round(state.gross_static, 2)
+                trade["gross_rub_static"] = round2(state.gross_static)
                 trade["_gross_static_scaled"] = True
             hydrate_trade(
                 trade,
                 marks,
-                funding=None if self.metrics_only else round(state.funding, 2),
+                funding=None if self.metrics_only else round2(state.funding),
                 native=self.terms.native,
             )
         proof.update(trades=self.accepted, ledger=self.ledger)

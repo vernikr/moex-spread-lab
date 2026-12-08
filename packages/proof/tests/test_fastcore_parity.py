@@ -17,6 +17,7 @@ from moex_spread_lab.strategies.calendar_zscore.engine import (
     _compute_sample_z_py,
     zscore_trades,
 )
+from moex_spread_lab.strategies.pair_mean_reversion import fast_scan
 
 # The gate compares these keys to FastCoreMethods and verifies that every named
 # test exists, so a new C export cannot silently miss the Python parity suite.
@@ -116,6 +117,29 @@ def test_calendar_sample_z_constant_window_zero_std(value, window, include_curre
     rows = [{"spread": value, "signal_eligible": True} for _ in range(length)]
     fallback = _compute_sample_z_py(rows, window, include_current)
     assert all(math.isnan(v) for v in fallback[first:]), "constant window must give z==NaN (std==0)"
+
+
+@pytest.mark.parametrize("value", [10.5, 0.1, 12.34])
+def test_pair_rolling_z_constant_window_zero_std(value):
+    """Constant windows must give z None (std exactly 0) on every pair-z path.
+
+    Covers the binary-exact (10.5) and non-binary (0.1, 12.34) cases for the C
+    kernel, the pure-Python fallback and the vol-gaps path (#506 Wave 2).
+    """
+    assert load_fastcore() is not None, "_fastcore extension must load for native parity tests"
+    length, lookback, delay = 80, 20, 1
+    ticks = [value] * length
+    native = load_fastcore().compute_rolling_z(ticks, lookback, delay)
+    assert all(v is None for v in native[lookback + delay :]), (
+        "constant window must give z None (std==0)"
+    )
+    with patch.object(fast_scan, "load_fastcore", return_value=None):
+        fallback = fast_scan.compute_rolling_z(ticks, lookback, delay)
+        gaps = fast_scan.compute_rolling_z(ticks, lookback, delay, vol_ok=[True] * length)
+    assert all(v is None for v in fallback[lookback + delay :]), (
+        "constant window must give z None (std==0)"
+    )
+    assert all(v is None for v in gaps[lookback:]), "constant window must give z None (std==0)"
 
 
 def test_calendar_convergence_matches_python_fallback():

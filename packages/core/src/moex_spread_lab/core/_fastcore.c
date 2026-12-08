@@ -49,49 +49,6 @@ static int exact_round2(double x, double *out) { if (isfinite(x) && fabs(x) < 1e
     PyObject *res = PyObject_CallMethodOneArg(f, s_round_method, py_two); Py_DECREF(f); if (!res) return -1;
     *out = PyFloat_AsDouble(res); Py_DECREF(res); if (*out == -1.0 && PyErr_Occurred()) return -1; return 0;
 }
-/* Double-Double (106-bit) exact helpers */
-/* dd_t/SlidingSum stay for fast_compute_rolling_z (pair z; Wave 2 of #506 retires them there). */
-typedef struct { double hi; double lo;
-} dd_t; static inline dd_t dd_two_sum(double a, double b) { double s = a + b; double bb = s - a;
-    double err = (a - (s - bb)) + (b - bb); dd_t r = {s, err}; return r;
-}
-static inline dd_t dd_quick_two_sum(double a, double b) { double s = a + b; double err = b - (s - a); dd_t r = {s, err};
-    return r;
-}
-static inline dd_t dd_add_d(dd_t a, double b) { dd_t s = dd_two_sum(a.hi, b); s.lo += a.lo;
-    return dd_quick_two_sum(s.hi, s.lo);
-}
-static inline dd_t dd_add(dd_t a, dd_t b) { dd_t s = dd_two_sum(a.hi, b.hi); dd_t t = dd_two_sum(a.lo, b.lo);
-    s.lo += t.hi; s = dd_quick_two_sum(s.hi, s.lo); s.lo += t.lo; return dd_quick_two_sum(s.hi, s.lo);
-}
-static inline dd_t dd_sub_d(double a, dd_t b) { dd_t s = dd_two_sum(a, -b.hi); s.lo -= b.lo;
-    return dd_quick_two_sum(s.hi, s.lo);
-}
-static inline dd_t dd_two_prod(double a, double b) { double p = a * b; double err = fma(a, b, -p); dd_t r = {p, err};
-    return r;
-}
-static inline dd_t dd_sqr(dd_t a) { dd_t p = dd_two_prod(a.hi, a.hi); p.lo += 2.0 * a.hi * a.lo + a.lo * a.lo;
-    return dd_quick_two_sum(p.hi, p.lo);
-}
-static inline dd_t dd_div_d(dd_t a, double b) { double q1 = a.hi / b; dd_t p = dd_two_prod(q1, b);
-    dd_t r = dd_two_sum(a.hi, -p.hi); r.lo = (r.lo + a.lo) - p.lo; double q2 = (r.hi + r.lo) / b;
-    return dd_quick_two_sum(q1, q2);
-}
-typedef struct { dd_t *suf; dd_t pref; Py_ssize_t block, pref_end;
-} SlidingSum;
-/* Preserve accumulation order, including windows skipped by the calendar scan. */
-static inline dd_t sliding_sum(SlidingSum *state, const double *x, Py_ssize_t window,
-                               Py_ssize_t start, Py_ssize_t end) {
-    Py_ssize_t block = end / window, anchor = block * window; if (block != state->block) { state->block = block;
-        state->suf[0] = (dd_t){0.0, 0.0}; Py_ssize_t lim = (anchor < window) ? anchor : window;
-        for (Py_ssize_t k = 1; k <= lim; k++)
-            state->suf[k] = dd_add_d(state->suf[k - 1], x[anchor - k]); state->pref = (dd_t){0.0, 0.0};
-        state->pref_end = anchor;
-    }
-    while (state->pref_end < end) { state->pref = dd_add_d(state->pref, x[state->pref_end]); state->pref_end++;
-    }
-    return state->suf[anchor - start];
-}
 /* Buffer / sequence extraction helpers */
 typedef struct { Py_buffer view; void *owned; int has_view;
 } BufArg; typedef enum { BUF_DOUBLE, BUF_BYTE, BUF_INT32 } BufKind;
@@ -217,7 +174,7 @@ static int buf_get(PyObject *obj, Py_ssize_t n, BufArg *arg, BufKind kind) {
 }
 static void *buf_data(BufArg *arg) { return arg->has_view ? arg->view.buf : arg->owned;
 }
-/* 1. Population rolling z-score — O(1) double-double sliding mean + Neumaier variance; zero-copy Py_buffer. */
+/* 1. Population rolling z-score — plain shifted two-pass (#506 Wave 2), identical op order to `population_rolling_stats`; zero-copy Py_buffer. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static PyObject *fast_compute_rolling_z(PyObject *Py_UNUSED(self), PyObject *args) { PyObject *spread_obj;
     Py_ssize_t lookback, delay; if (!PyArg_ParseTuple(args, "Onn", &spread_obj, &lookback, &delay)) { return NULL;
@@ -233,27 +190,21 @@ static PyObject *fast_compute_rolling_z(PyObject *Py_UNUSED(self), PyObject *arg
     Py_ssize_t start = lookback + delay; Py_ssize_t pre = start < n ? start : n; for (Py_ssize_t i = 0; i < pre; i++) {
         Py_INCREF(Py_None); PyList_SET_ITEM(result, i, Py_None);
     }
-    if (start < n) { double lb = (double)lookback; dd_t suf_stack[256]; dd_t *suf = (lookback + 1 <= 256)
-                        ? suf_stack
-                        : (dd_t *)FASTCORE_MALLOC((size_t)(lookback + 1) * sizeof(dd_t)); if (!suf) {
-            buf_release_all(buffers, 1); Py_DECREF(result); return PyErr_NoMemory();
-        }
-        SlidingSum sums = {suf, {0.0, 0.0}, -1, 0};
+    if (start < n) { double lb = (double)lookback;
+        /* Shifted two-pass: constant window gives exactly std==0; same op order
+           as `population_rolling_stats` — bit-for-bit C↔Python parity. */
         for (Py_ssize_t index = start; index < n; index++) { Py_ssize_t signal_index = index - delay;
-            Py_ssize_t w0 = signal_index - lookback; dd_t s1 = sliding_sum(&sums, x, lookback, w0, signal_index);
-            dd_t tot = dd_two_sum(s1.hi, sums.pref.hi); tot.lo += s1.lo + sums.pref.lo;
-            double mean = (tot.hi + tot.lo) / lb;
-            /* sq >= 0, v_hi >= 0: fabs() redundant */
-            double d0 = x[w0] - mean; double v_hi = d0 * d0; double v_lo = 0.0;
-            for (Py_ssize_t j = w0 + 1; j < signal_index; j++) { double d = x[j] - mean; double sq = d * d;
-                double t = v_hi + sq; v_lo += (v_hi >= sq) ? ((v_hi - t) + sq) : ((sq - t) + v_hi); v_hi = t;
+            Py_ssize_t w0 = signal_index - lookback;
+            double x0 = x[w0];
+            double s = 0.0; for (Py_ssize_t j = w0; j < signal_index; j++) { s += x[j] - x0; }
+            double md = s / lb; double mean = x0 + md;
+            double acc = 0.0; for (Py_ssize_t j = w0; j < signal_index; j++) { double t = (x[j] - x0) - md; acc += t * t;
             }
-            double std = sqrt((v_hi + v_lo) / lb);
+            double std = sqrt(acc / lb);
             PyObject *zf = (std > 0.0) ? PyFloat_FromDouble((x[signal_index] - mean) / std) : Py_NewRef(Py_None);
-            if (!zf) { if (suf != suf_stack) FASTCORE_FREE(suf); buf_release_all(buffers, 1); Py_DECREF(result); return NULL; }
+            if (!zf) { buf_release_all(buffers, 1); Py_DECREF(result); return NULL; }
             PyList_SET_ITEM(result, index, zf);
         }
-        if (suf != suf_stack) FASTCORE_FREE(suf);
     }
     buf_release_all(buffers, 1); return result;
 }

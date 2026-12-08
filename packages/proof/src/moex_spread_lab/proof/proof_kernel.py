@@ -113,8 +113,8 @@ def measure_scalar_train(
     twr_info = proof.get("_scalar_train_twr")
     if anchor is None or not all(math.isfinite(v) and v > 0 for v in (anchor, end_price)):
         annual: dict[str, float] | str = "Непригодная отметка LQDT в расчётном периоде."
-    elif twr_info is not None and twr_info[2]:
-        annual = annualize_twr(twr_info[0], twr_info[1], anchor, end_price, start, end)
+    elif twr_info is not None and twr_info[1]:
+        annual = annualize_twr(twr_info[0], anchor, end_price, start, end)
     else:
         # The strategy opens at its wealth on the first training day — the same
         # anchor as the benchmark — so a ledger that compounded in LQDT before

@@ -271,5 +271,16 @@ near-equal (0.01 tolerance); the full scope proceeds gradually in waves
   digests were re-recorded after diff review: only `rank_score`/`utility`/`by_window_pp` moved,
   each one 9-decimal grid step (+1e-9) from a ~1e-13 pp underlying change; winners, parameters,
   trade indices/quantities and money amounts are unchanged (owner allowance p.3: 0.01).
+- **Decision (Wave 5, #528).** The `_fastcore` build fingerprint hashes the exact compile-flag
+  list, so a flag-only change rebuilds every cached binary (tested end-to-end). Release math
+  flags become `["-O3", "-fno-math-errno"]`: the errno store was keeping `sqrt` in a libm call;
+  dropping it is **bit-identical** on every kernel workload (population z, calendar z, scalar
+  sizing ledger and accepted trades) and 12–19% faster. Rejected with measurements:
+  `-fassociative-math` (+`-fno-signed-zeros`, `-fno-trapping-math`, `-freciprocal-math`) is
+  13–33% faster but changes 65–93% of z values against the Python mirror — it would break the
+  bit-for-bit C↔Python merge gate that Waves 1–2 restored, so parity wins over the remaining
+  speed; `-ffast-math`/`-ffinite-math-only` stay rejected (FTZ/DAZ is process-wide, `isfinite`
+  and NaN-marker semantics change, FMA contraction contract). Any future flag change goes
+  through the fingerprint and this record, never silently.
 - **Parity tiers for later waves.** New-vs-new comparisons use: z abs 1e-9;
   `annualized_excess_pp` abs 0.005 pp; money abs 0.005 ₽; discrete values exact.

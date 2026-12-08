@@ -35,6 +35,21 @@ def _has_asan_runtime() -> bool:
         return False
 
 
+# Release math flags (#506 Wave 5). `-fno-math-errno` lets gcc inline sqrt/sqrtss
+# (no errno store) — measured bit-identical to the plain `-O3` build on every
+# kernel workload. `-ffast-math`/`-ffinite-math-only`/`-fassociative-math` are
+# rejected by contract: they change result bits against the Python mirror and
+# fast-math sets FTZ/DAZ process-wide. Never add them here.
+RELEASE_MATH_FLAGS = ["-O3", "-fno-math-errno"]
+SANITIZE_MATH_FLAGS = ["-O1", "-g"]
+SANITIZE_EXTRA_FLAGS = [
+    "-DMOEX_FASTCORE_SANITIZE=1",
+    "-fno-omit-frame-pointer",
+    "-fsanitize=address,undefined",
+    "-fno-sanitize-recover=all",
+]
+
+
 def _build_compile_command(
     cc: str,
     inc: str,
@@ -46,20 +61,10 @@ def _build_compile_command(
     is_darwin = os.uname().sysname == "Darwin"
     cmd = [cc, "-std=c99"]
     if sanitize:
-        cmd.extend(
-            [
-                "-DMOEX_FASTCORE_SANITIZE=1",
-                "-O1",
-                "-g",
-                "-fno-omit-frame-pointer",
-                "-fsanitize=address,undefined",
-                "-fno-sanitize-recover=all",
-            ]
-        )
+        cmd.extend(SANITIZE_EXTRA_FLAGS)
         if not is_darwin:
             cmd.append("-shared-libasan")
-    else:
-        cmd.append("-O3")
+    cmd.extend(SANITIZE_MATH_FLAGS if sanitize else RELEASE_MATH_FLAGS)
     cmd.extend(
         [
             "-ffp-contract=off",
@@ -105,6 +110,13 @@ def _write_stamp(path: Path, value: str) -> None:
 
 
 def _build_fingerprint(c_bytes: bytes, *, sanitize: bool, cc: str) -> str:
+    """Hash everything a cached `.so` depends on, including the exact flag list.
+
+    A flag-only change (e.g. a new math flag) must invalidate the cached binary,
+    so the fingerprint covers the shared flag constants plus the mode-specific
+    command flags. `-march=native` would additionally require CPU identity; it
+    is not used, so the flags list alone is sufficient.
+    """
     digest = hashlib.sha256()
     digest.update(c_bytes)
     digest.update(b"\x00")
@@ -113,6 +125,11 @@ def _build_fingerprint(c_bytes: bytes, *, sanitize: bool, cc: str) -> str:
     digest.update(sys.version.encode("utf-8"))
     digest.update(b"\x00")
     digest.update(cc.encode("utf-8"))
+    digest.update(b"\x00")
+    digest.update(" ".join(SANITIZE_MATH_FLAGS if sanitize else RELEASE_MATH_FLAGS).encode("utf-8"))
+    if sanitize:
+        digest.update(b"\x00")
+        digest.update(" ".join(SANITIZE_EXTRA_FLAGS).encode("utf-8"))
     return digest.hexdigest()
 
 

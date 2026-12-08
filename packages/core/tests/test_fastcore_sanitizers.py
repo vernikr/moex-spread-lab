@@ -325,3 +325,60 @@ def test_clean_obj_pure_python_fallback_when_c_disabled(
     assert cleaned["bad"][3] == [1, None, {"x": -0.0}]  # tuple -> list fallback
     assert math.copysign(1.0, cleaned["neg_zero"]) == -1.0
     assert cleaned["ok"] == 1.5 and cleaned["text"] == "keep"
+
+
+def test_fingerprint_covers_compile_flags(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A flag-only change must invalidate the cached `.so` (#506 Wave 5).
+
+    The fingerprint hashes the exact flag list next to the source bytes, so a
+    later flag change rebuilds every worker instead of silently loading a binary
+    compiled with different math semantics.
+    """
+    source = b"int x = 0;"
+    base = loader._build_fingerprint(source, sanitize=False, cc="cc")
+    assert loader._build_fingerprint(source, sanitize=False, cc="cc") == base
+    assert loader._build_fingerprint(source, sanitize=True, cc="cc") != base
+    assert loader._build_fingerprint(source, sanitize=False, cc="clang") != base
+    original = list(loader.RELEASE_MATH_FLAGS)
+    monkeypatch.setattr(loader, "RELEASE_MATH_FLAGS", [*original, "-fno-math-errno-x"])
+    flagged = loader._build_fingerprint(source, sanitize=False, cc="cc")
+    assert flagged != base, "a flag-only change must move the fingerprint"
+
+    cmd = loader._build_compile_command(
+        "cc", "/inc", Path("_fastcore.c"), Path("out.so"), sanitize=False
+    )
+    assert "-fno-math-errno" in cmd
+
+
+def test_flag_only_change_triggers_rebuild(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """End-to-end: a stale binary built under old flags must rebuild (new fingerprint)."""
+    c_path = tmp_path / "_fastcore.c"
+    c_path.write_text("int x = 0;\n", encoding="utf-8")
+
+    builds: list[str] = []
+
+    class _FakeCompleted:
+        returncode = 0
+        stderr = ""
+
+    def _fake_run(cmd: list[str], **kwargs: object) -> _FakeCompleted:
+        builds.append(" ".join(cmd))
+        Path(cmd[cmd.index("-o") + 1]).write_bytes(b"binary-" + str(len(builds)).encode())
+        return _FakeCompleted()
+
+    monkeypatch.setattr(loader.shutil, "which", lambda name: "/usr/bin/clang")
+    monkeypatch.setattr(loader.subprocess, "run", _fake_run)
+
+    first = loader._ensure_compiled(tmp_path, ".so", sanitize=False)
+    assert first.read_bytes() == b"binary-1"
+
+    # Same source, same everything: no rebuild.
+    again = loader._ensure_compiled(tmp_path, ".so", sanitize=False)
+    assert again.read_bytes() == b"binary-1"
+    assert len(builds) == 1
+
+    # Flag-only change: the fingerprint moves and the binary rebuilds.
+    monkeypatch.setattr(loader, "RELEASE_MATH_FLAGS", [*loader.RELEASE_MATH_FLAGS, "-O2"])
+    rebuilt = loader._ensure_compiled(tmp_path, ".so", sanitize=False)
+    assert rebuilt.read_bytes() == b"binary-2", "flag-only change must rebuild the cached .so"
+    assert len(builds) == 2

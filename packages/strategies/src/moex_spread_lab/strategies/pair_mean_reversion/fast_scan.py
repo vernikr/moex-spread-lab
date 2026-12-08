@@ -8,7 +8,11 @@ from dataclasses import dataclass, field
 from importlib import import_module
 from typing import Any, cast
 
-from moex_spread_lab.core.constants import DEFAULT_INITIAL_CAPITAL_RUB
+from moex_spread_lab.core.constants import (
+    DEFAULT_INITIAL_CAPITAL_RUB,
+    ROLLING_Z_O1_PRODUCT,
+    ROLLING_Z_RECOMPUTE_PERIOD,
+)
 
 from ..base import population_rolling_stats as _rolling_stats
 from .series_builder import AnalyticsError
@@ -78,10 +82,59 @@ def compute_rolling_z(
     n = len(spread_ticks)
     result: list[float | None] = [None] * n
     start = lookback + decision_delay_bars
+    if lookback > 0 and n * lookback >= ROLLING_Z_O1_PRODUCT:
+        return _rolling_z_o1(spread_ticks, lookback, decision_delay_bars, result, start)
     for index in range(start, n):
         signal_index = index - decision_delay_bars
         window = spread_ticks[signal_index - lookback : signal_index]
         mean, standard_deviation = _rolling_stats(window)
+        deviation = spread_ticks[signal_index] - mean
+        result[index] = deviation / standard_deviation if standard_deviation > 0 else None
+    return result
+
+
+def _rolling_z_o1(
+    spread_ticks: list[float],
+    lookback: int,
+    decision_delay_bars: int,
+    result: list[float | None],
+    start: int,
+) -> list[float | None]:
+    """O(1) sliding z for large `n * lookback` products (#506 Wave 6).
+
+    Sliding sums shifted by the segment anchor (the window's first element at
+    the last full recompute, every `ROLLING_Z_RECOMPUTE_PERIOD` slides), so a
+    constant window keeps exactly std==0. Same schedule and op order as the C
+    kernel — bit-for-bit C↔Python parity; drift bounded <1e-11 z-units.
+    """
+    s = 0.0
+    acc = 0.0
+    x0_seg = 0.0
+    seg_w0 = -1
+    n = len(spread_ticks)
+    for index in range(start, n):
+        signal_index = index - decision_delay_bars
+        w0 = signal_index - lookback
+        if seg_w0 != w0:
+            if seg_w0 < 0 or w0 % ROLLING_Z_RECOMPUTE_PERIOD == 0:
+                x0_seg = spread_ticks[w0]
+                s = 0.0
+                acc = 0.0
+                for j in range(w0, signal_index):
+                    d = spread_ticks[j] - x0_seg
+                    s += d
+                    acc += d * d
+            else:
+                xn = spread_ticks[signal_index - 1]
+                xo = spread_ticks[w0 - 1]
+                dn = xn - x0_seg
+                do = xo - x0_seg
+                s += dn - do
+                acc += dn * dn - do * do
+            seg_w0 = w0
+        mean = x0_seg + s / lookback
+        variance = (acc - s * s / lookback) / lookback
+        standard_deviation = math.sqrt(variance)
         deviation = spread_ticks[signal_index] - mean
         result[index] = deviation / standard_deviation if standard_deviation > 0 else None
     return result

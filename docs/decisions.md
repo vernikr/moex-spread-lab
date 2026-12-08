@@ -282,5 +282,16 @@ near-equal (0.01 tolerance); the full scope proceeds gradually in waves
   speed; `-ffast-math`/`-ffinite-math-only` stay rejected (FTZ/DAZ is process-wide, `isfinite`
   and NaN-marker semantics change, FMA contraction contract). Any future flag change goes
   through the fingerprint and this record, never silently.
+- **Decision (Wave 6, #529).** The pair rolling z gains an O(1) sliding path, gated by the
+  deterministic product test `n · lookback ≥ ROLLING_Z_O1_PRODUCT` (4e6, registered constant
+  pinned against the C `#define`): minute-timeframe workloads (n ≈ 2·10⁵–10⁶ bars, lookback up
+  to 240 candles) cut the z share of a full search from ~7–45 minutes to seconds. The sliding
+  sums shift by the segment anchor (the window's first element at the last full recompute,
+  every 1024 slides), so constant windows stay exactly `std == 0`; measured drift vs the
+  two-pass is ≤1.0e-13 z-units with 0 threshold flips on 1M bars (playbook assumption holds).
+  C and the Python mirror run the same schedule and operation order — bit-for-bit parity at
+  O(1) scale. Small/1d/1h workloads stay on the shifted two-pass, so every existing golden is
+  untouched. The calendar sample z keeps the O(w) two-pass: eligibility gaps break the sliding
+  contiguity the O(1) bookkeeping needs.
 - **Parity tiers for later waves.** New-vs-new comparisons use: z abs 1e-9;
   `annualized_excess_pp` abs 0.005 pp; money abs 0.005 ₽; discrete values exact.

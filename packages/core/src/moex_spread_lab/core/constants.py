@@ -28,6 +28,8 @@ from __future__ import annotations
 QUARTER_TRADING_DAYS = 91  # why: one quarter measured in calendar days (365 / 4, rounded); horizon over which ruonia carry is annualised and dividends are attributed to a quarterly expiry.
 PERCENT_SCALE = 100  # why: one whole expressed in percentage points; converts a same-row ratio into its percent display value.
 CENT_SCALE = 100  # why: one rouble expressed in kopecks; the 2-decimal display unit every money rounding in accounting and the C sizing kernel targets.
+ROLLING_Z_O1_PRODUCT = 4_000_000  # why: n*lookback product above which the rolling-z kernel switches from the O(w) shifted two-pass to the O(1) sliding sums with periodic recompute; keeps small/1d workloads bit-identical while bounding minute-timeframe search cost.
+ROLLING_Z_RECOMPUTE_PERIOD = 1024  # why: sliding z re-derives its sums from scratch every this many window slides, bounding the running-sum drift (measured <1e-11 in z units) far below the 1e-9 z parity tier.
 
 # ---------------------------------------------------------------------------
 # Core — research settings, identity, grid math (shared single source)

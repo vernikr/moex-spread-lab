@@ -50,6 +50,7 @@ static int exact_round2(double x, double *out) { if (isfinite(x) && fabs(x) < 1e
     *out = PyFloat_AsDouble(res); Py_DECREF(res); if (*out == -1.0 && PyErr_Occurred()) return -1; return 0;
 }
 /* Double-Double (106-bit) exact helpers */
+/* dd_t/SlidingSum stay for fast_compute_rolling_z (pair z; Wave 2 of #506 retires them there). */
 typedef struct { double hi; double lo;
 } dd_t; static inline dd_t dd_two_sum(double a, double b) { double s = a + b; double bb = s - a;
     double err = (a - (s - bb)) + (b - bb); dd_t r = {s, err}; return r;
@@ -256,7 +257,7 @@ static PyObject *fast_compute_rolling_z(PyObject *Py_UNUSED(self), PyObject *arg
     }
     buf_release_all(buffers, 1); return result;
 }
-/* 2. Sample rolling z-score — 106-bit Kahan mean + squared-deviation sum + Newton sqrt (statistics parity); returns array('d'). */
+/* 2. Sample rolling z-score — plain shifted two-pass (Wave 1, #524), identical op order to the Python mirror `_compute_sample_z_py` (bit-for-bit); returns array('d'). */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
 static PyObject *fast_calendar_sample_z(PyObject *Py_UNUSED(self), PyObject *args) {
     PyObject *spread_obj, *elig_obj, *elig_pref_obj; Py_ssize_t window; int include_current;
@@ -290,29 +291,23 @@ static PyObject *fast_calendar_sample_z(PyObject *Py_UNUSED(self), PyObject *arg
     spreads = buf_data(&buffers[0]); elig = buf_data(&buffers[1]); elig_pref = buf_data(&buffers[2]);
     Py_ssize_t inc = include_current ? 1 : 0; Py_ssize_t first_idx = window - inc; if (first_idx < 0) first_idx = 0;
     double win_d = (double)window; double win_m1 = (double)(window - 1);
-    /* Van Herk O(1) sliding double-double sum for sample mean */
-    dd_t suf_stack[256]; dd_t *suf = (window + 1 <= 256)
-                    ? suf_stack
-                    : (dd_t *)FASTCORE_MALLOC((size_t)(window + 1) * sizeof(dd_t)); if (!suf) {
-        buf_release_all(buffers, 3); PyBuffer_Release(&out_view); Py_DECREF(out_arr); return PyErr_NoMemory();
-    }
-    SlidingSum sums = {suf, {0.0, 0.0}, -1, 0}; for (Py_ssize_t index = first_idx; index < n; index++) {
+    /* Shifted two-pass: shift by the first window element so a constant window
+       gives exactly std==0 (matches `statistics`); same op order as the Python
+       mirror — bit-for-bit C↔Python parity at plain double precision. */
+    for (Py_ssize_t index = first_idx; index < n; index++) {
         Py_ssize_t start = include_current ? (index - window + 1) : (index - window);
         Py_ssize_t end = include_current ? (index + 1) : index;
         if (!elig[index] || (Py_ssize_t)(elig_pref[end] - elig_pref[start]) != window) { continue;
         }
-        dd_t s1 = sliding_sum(&sums, spreads, window, start, end); dd_t sum = dd_add(s1, sums.pref);
-        dd_t mean = dd_div_d(sum, win_d); double mean_rounded = mean.hi + mean.lo;
-        dd_t ss = {0.0, 0.0}; for (Py_ssize_t j = start; j < end; j++) { dd_t d = dd_sub_d(spreads[j], mean);
-            ss = dd_add(ss, dd_sqr(d));
+        double x0 = spreads[start];
+        double s = 0.0; for (Py_ssize_t j = start; j < end; j++) { s += spreads[j] - x0; }
+        double md = s / win_d; double mean = x0 + md;
+        double acc = 0.0; for (Py_ssize_t j = start; j < end; j++) { double t = (spreads[j] - x0) - md; acc += t * t;
         }
-        dd_t var = dd_div_d(ss, win_m1); double v_hi = var.hi + var.lo; if (v_hi > 0.0) { double y = sqrt(v_hi);
-            dd_t y2 = dd_two_prod(y, y); double rem = (var.hi - y2.hi) + (var.lo - y2.lo);
-            double sd = y + rem / (2.0 * y); z_out[index] = (sd > 0.0) ? ((spreads[index] - mean_rounded) / sd) : NAN;
-        } else { z_out[index] = NAN;
-        }
+        double std = sqrt(acc / win_m1);
+        z_out[index] = (std > 0.0) ? ((spreads[index] - mean) / std) : NAN;
     }
-    if (suf != suf_stack) FASTCORE_FREE(suf); buf_release_all(buffers, 3); PyBuffer_Release(&out_view); return out_arr;
+    buf_release_all(buffers, 3); PyBuffer_Release(&out_view); return out_arr;
 }
 static int append_trade(PyObject *trades, PyObject *tuple) { if (!tuple) return -1;
     int result = PyList_Append(trades, tuple); Py_DECREF(tuple); return result;
@@ -1115,7 +1110,7 @@ cleanup: Py_XDECREF(ledger); Py_XDECREF(accepted_out); buf_release_all(columns.b
 }
 static PyMethodDef FastCoreMethods[] = {
     {"compute_rolling_z", fast_compute_rolling_z, METH_VARARGS, "Exact population rolling z-score."},
-    {"calendar_sample_z", fast_calendar_sample_z, METH_VARARGS, "Exact sample rolling z-score matching statistics.mean/stdev."},
+    {"calendar_sample_z", fast_calendar_sample_z, METH_VARARGS, "Sample rolling z-score, plain shifted two-pass, bit-for-bit with the Python mirror."},
     {"calendar_zscore_scan", fast_calendar_zscore_scan, METH_VARARGS, "Exact calendar zscore_trades scan."},
     {"calendar_convergence_scan", fast_calendar_convergence_scan, METH_VARARGS, "Exact calendar convergence_trades scan."},
     {"clean_obj", fast_clean_obj, METH_O, "Recursively replace non-finite floats with None."},

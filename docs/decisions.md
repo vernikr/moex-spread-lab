@@ -215,3 +215,35 @@ A managed-agent sandbox reported `EINVAL` from `renameat2(..., RENAME_EXCHANGE)`
 - **Tests stay runnable and honest.** The root pytest plugin `fs_exchange_shim.py` (wired through `addopts`, because pytest 9 no longer reads `pytest_plugins` from `pyproject.toml`) probes the real exchange on the test filesystem once. On a capable host it changes nothing. On an incapable host it installs a three-rename fallback for the session and prints the mode in the report header. The fallback preserves the observable post-condition but not crash atomicity, and a green run under it says nothing about runtime publication on that host.
 
 Rejected alternatives: a product fallback (contradicts the fail-closed publication contract and #466's hard-linked candidates); requiring tmpfs through `--basetemp` (an environment contract every caller must remember, and 64 MB `/dev/shm` in default Docker); per-test `skipif` markers (the failure is one host capability, not 90 separate test defects).
+
+## Plain-double calendar sample z — Wave 1 of #506
+
+On 2026-12-09 the owner approved the #506 simplification program: rounding
+divergences are acceptable as long as user-facing numbers keep their target
+accuracy (two decimals for displayed money and percentage points); intermediate
+quantities are free to drift within that envelope; Optuna winners may be
+near-equal (0.01 tolerance); the full scope proceeds gradually in waves
+(sub-issues #524–#529).
+
+- **Decision (Wave 1, #524).** The calendar sample z-score is computed by a plain
+  IEEE-754 double two-pass with the window shifted by its first element, with
+  identical operation order in C (`fast_calendar_sample_z`) and the Python mirror
+  (`_compute_sample_z_py`). This retires `statistics.mean/stdev` from the sample-z
+  path and the 106-bit double-double machinery from it. C↔Python parity stays
+  bit-for-bit (stronger than the 1e-9 z tolerance tier); a constant window yields
+  exactly `std == 0` in both implementations. The entry-band levels keep
+  `statistics` for now (noted in the perf doc); pair rolling z keeps
+  `dd_t`/`SlidingSum` until Wave 2.
+- **Accepted drift.** Values differ from the retired exact path by ≤ ~1e-14 in
+  z units (measured), far below the 1e-9 tier and the 2-decimal display
+  criterion. The cohort golden's `NUMERIC_DIGEST` (9 decimals) is unchanged by
+  this wave; `run_id` values may move only if a payload float crosses a
+  representable boundary, which the golden test verifies did not happen here.
+- **Threshold flips.** By owner decision, `|z|` within ~1e-15 of `entry_z`/`exit_z`
+  is assumed not to occur on real data. No epsilon guard is added: shifting a
+  threshold only moves the disagreement zone. If a parity test ever catches a
+  flip, the Threshold-flip playbook in `docs/performance-optimization.md`
+  applies (pin the shrunk example, check the margin, resolve explicitly, never
+  widen a tolerance silently).
+- **Parity tiers for later waves.** New-vs-new comparisons use: z abs 1e-9;
+  `annualized_excess_pp` abs 0.005 pp; money abs 0.005 ₽; discrete values exact.

@@ -25,8 +25,11 @@ shim = importlib.import_module("fs_exchange_shim")
 @pytest.fixture
 def _restore_seam():
     original = publication.exchange_directories
-    yield
-    publication.exchange_directories = original
+    publication.exchange_directories = fs_exchange.exchange_directories
+    try:
+        yield
+    finally:
+        publication.exchange_directories = original
 
 
 def test_capable_filesystem_is_left_untouched(_restore_seam) -> None:

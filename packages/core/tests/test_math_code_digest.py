@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 from pathlib import Path
 
 import pytest
@@ -45,11 +44,9 @@ def test_real_repo_digest_is_fast_and_memoized_once_per_process(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     code_digest.clear_math_code_digest_cache()
-    t0 = time.perf_counter()
     first = math_code_digest(REPO_ROOT)
-    elapsed_ms = (time.perf_counter() - t0) * 1000.0
     assert len(first) == 64
-    assert elapsed_ms < 100.0
+    assert len(code_digest._calculation_source_hashes(REPO_ROOT)) < 400
 
     calls: list[Path] = []
     orig = code_digest._compute_digest

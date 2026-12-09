@@ -34,30 +34,35 @@ from .workstation import patch_paths as _patch_paths
 
 
 def normalize_provenance(full: Any, root: Path | None) -> Any:
-    if root is None or not isinstance(full, dict):
+    raw = full.get("provenance") if isinstance(full, dict) else None
+    if root is None or not isinstance(raw, dict):
         return full
-    raw = full.get("provenance")
-    if not isinstance(raw, dict):
-        return full
+    base = root.resolve()
     provenance = dict(raw)
     for key, entry in provenance.items():
         if key.endswith("_path") and isinstance(entry, str) and Path(entry).is_absolute():
             # External paths stay unchanged (cannot compare equal by accident).
             with suppress(ValueError):
-                provenance[key] = "$ROOT/" + str(Path(entry).resolve().relative_to(root.resolve()))
+                provenance[key] = "$ROOT/" + str(Path(entry).resolve().relative_to(base))
     return {**full, "provenance": provenance}
 
 
-def _post(port: int, payload: dict[str, Any], root: Path) -> dict[str, Any]:
-    req = urllib.request.Request(
-        f"http://127.0.0.1:{port}/api/dev/probe",
-        data=json.dumps(payload).encode(),
+def _http_json(
+    port: int, route: str, *, payload: dict[str, Any] | None = None, timeout: int
+) -> dict[str, Any]:
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{port}/api/dev/{route}",
+        data=json.dumps(payload).encode() if payload is not None else None,
         headers={"Content-Type": "application/json"},
     )
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        value: dict[str, Any] = json.load(response)
+    return value
+
+
+def _post(port: int, payload: dict[str, Any], root: Path) -> dict[str, Any]:
     try:
-        with urllib.request.urlopen(req, timeout=300) as response:
-            value: dict[str, Any] = json.load(response)
-            return _compact(value, root)
+        return _compact(_http_json(port, "probe", payload=payload, timeout=300), root)
     except urllib.error.HTTPError as exc:
         raise RuntimeError(
             f"benchmark HTTP {exc.code}: {exc.read(1000).decode(errors='replace')}"
@@ -70,15 +75,14 @@ def _compact(value: dict[str, Any], root: Path | None = None) -> dict[str, Any]:
     digest = hashlib.sha256(
         json.dumps(full, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
     ).hexdigest()
-    mapping = full if isinstance(full, dict) else {}
-    summary = mapping.get("summary", {})
     result = {"sha256": digest}
     if isinstance(full, dict):
-        for key in ("run_id", "rank_score", "seed_used", "trial_count"):
-            if key in full:
-                result[key] = full[key]
-    if isinstance(summary, dict) and "ledger_reconciliation_rub" in summary:
-        result["ledger_reconciliation_rub"] = summary["ledger_reconciliation_rub"]
+        result.update(
+            {k: full[k] for k in ("run_id", "rank_score", "seed_used", "trial_count") if k in full}
+        )
+        summary = full.get("summary")
+        if isinstance(summary, dict) and "ledger_reconciliation_rub" in summary:
+            result["ledger_reconciliation_rub"] = summary["ledger_reconciliation_rub"]
     return {"action": value["action"], "result": result, "telemetry": value["telemetry"]}
 
 
@@ -99,18 +103,17 @@ def candidate_worktree(root: Path, revision: str, patch: str) -> Generator[Candi
             isolated = deps_inputs_touched(_patch_paths(patch))
             if isolated:
                 _cmd(path, "uv", "sync", "--frozen")
-            python = path / ".venv/bin/python3" if isolated else root / ".venv/bin/python3"
+            python = (path if isolated else root) / ".venv/bin/python3"
             pythonpath = None if isolated else candidate_pythonpath(path)
             if pythonpath is not None:
                 assert_candidate_python(python, pythonpath, path)
-            candidate = CandidateWorktree(
+            yield CandidateWorktree(
                 path=path,
                 python=python,
                 pythonpath=pythonpath,
                 data_mode=data_mode,
                 isolated_venv=isolated,
             )
-            yield candidate
         finally:
             _cmd(root, "git", "worktree", "remove", "--force", str(path))
 
@@ -170,10 +173,7 @@ def _elapsed_ms(start: float) -> float:
 
 
 def _health() -> dict[str, Any]:
-    url = f"http://127.0.0.1:{WORKSTATION_PORT}/api/dev/health"
-    with urllib.request.urlopen(url, timeout=5) as response:
-        health: dict[str, Any] = json.load(response)
-    return health
+    return _http_json(WORKSTATION_PORT, "health", timeout=5)
 
 
 @contextmanager

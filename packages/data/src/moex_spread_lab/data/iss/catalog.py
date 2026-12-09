@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import urllib.request
+from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
@@ -179,10 +180,6 @@ def normalize_iss_payload(
         (_normalize_single_security(sec, market_by_sec_id) for sec in securities),
         key=lambda item: str(item["stable_id"]),
     )
-    quality_summary: dict[str, int] = {}
-    for instrument in instruments:
-        quality = str(instrument["quote_quality"])
-        quality_summary[quality] = quality_summary.get(quality, 0) + 1
     return {
         "schema_version": ISS_MODULE_SCHEMA,
         "source": {
@@ -195,7 +192,7 @@ def normalize_iss_payload(
             "network_mode": "read_only_probe",
         },
         "instrument_count": len(instruments),
-        "quote_quality_summary": quality_summary,
+        "quote_quality_summary": dict(Counter(str(item["quote_quality"]) for item in instruments)),
         "instruments": instruments,
     }
 

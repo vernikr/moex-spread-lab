@@ -366,3 +366,27 @@ def test_cbr_ruonia_failures_stay_truthfully_empty(monkeypatch):
     offline = fetch_cbr_ruonia_rates("2010-01-01", "2010-12-31", delay_seconds=0)
     assert offline["status"] == "unavailable_or_unparsed"
     assert offline["raw_response_hashes"] == ["request_error:OSError"] * 2
+
+
+@pytest.mark.parametrize(
+    ("raw", "message", "cause"),
+    [
+        (b"\xff", "benchmark response is not JSON", UnicodeDecodeError),
+        (b"{", "benchmark response is not JSON", json.JSONDecodeError),
+        (b"\xef\xbb\xbf{}", "benchmark response is not JSON", json.JSONDecodeError),
+        (b"[]", "benchmark JSON root is not an object", None),
+        (b"null", "benchmark JSON root is not an object", None),
+    ],
+)
+def test_benchmark_json_error_contract(monkeypatch, raw, message, cause):
+    url = "https://example.test/source"
+    monkeypatch.setattr(lineage, "_fetch", lambda *args: (raw, "digest", "application/json"))
+    with pytest.raises(BenchmarkError) as caught:
+        lineage._request_json(url)
+    assert str(caught.value) == f"{message}: {url}"
+    assert type(caught.value.__cause__) is cause if cause else caught.value.__cause__ is None
+
+
+def test_benchmark_json_preserves_payload_and_digest(monkeypatch):
+    monkeypatch.setattr(lineage, "_fetch", lambda *args: (b'{"rows": []}', "digest", ""))
+    assert lineage._request_json("https://example.test/source") == ({"rows": []}, "digest")

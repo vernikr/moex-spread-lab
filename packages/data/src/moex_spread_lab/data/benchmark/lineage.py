@@ -32,7 +32,7 @@ from moex_spread_lab.core.constants import (
 )
 from moex_spread_lab.core.w0 import W0Error
 
-from ..iss.iss_http import decode_rows
+from ..iss.iss_http import decode_json, decode_rows
 
 BENCHMARK_SCHEMA = "lqdt-lineage.v1"
 MOEX_BASE = "https://iss.moex.com"
@@ -206,13 +206,12 @@ def _fetch_or_empty(url: str, accept: str) -> tuple[bytes, str, str]:
 
 def _request_json(url: str) -> tuple[dict[str, Any], str]:
     raw, digest, _ = _fetch(url, "application/json")
-    try:
-        payload = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise BenchmarkError(f"benchmark response is not JSON: {url}") from exc
-    if not isinstance(payload, dict):
-        raise BenchmarkError(f"benchmark JSON root is not an object: {url}")
-    return cast(dict[str, Any], payload), digest
+    return decode_json(
+        raw,
+        error=BenchmarkError,
+        invalid=f"benchmark response is not JSON: {url}",
+        not_object=f"benchmark JSON root is not an object: {url}",
+    ), digest
 
 
 def _fetch_iss_table(

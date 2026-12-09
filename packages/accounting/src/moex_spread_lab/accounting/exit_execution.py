@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from .rounding import round2
+
 
 @dataclass(slots=True)
 class TradeState:
@@ -26,7 +28,7 @@ class TradeState:
 
 def scaled_costs(unit_costs: dict[str, float], quantity: int) -> dict[str, float]:
     """Round every tariff component exactly as a normal side fill does."""
-    return {key: round(value * quantity, 2) for key, value in unit_costs.items()}
+    return {key: round2(value * quantity) for key, value in unit_costs.items()}
 
 
 def total_cost(costs: dict[str, float]) -> float:
@@ -44,7 +46,7 @@ def remaining_reserve(unit_costs: dict[str, float], quantity: int) -> float:
 def add_costs(total: dict[str, float], increment: dict[str, float]) -> None:
     """Accumulate already-rounded fill components without compensated summation."""
     for key, value in increment.items():
-        total[key] = round(total.get(key, 0.0) + value, 2)
+        total[key] = round2(total.get(key, 0.0) + value)
 
 
 __all__ = [

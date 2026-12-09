@@ -252,5 +252,14 @@ near-equal (0.01 tolerance); the full scope proceeds gradually in waves
   exactly `std == 0` (z `None`) on the C, pure-Python and vol-gaps paths. The cohort golden's
   `NUMERIC_DIGEST` stays unchanged. Wide-window O(1) sliding remains a profile-gated option
   (Wave 6), not part of the default path.
+- **Decision (Wave 3, #526).** Every money rounding in the sizing path is one plain half-even
+  operation at the cent unit: C `round2` (`rint(x*100)/100`) and the Python mirror helper
+  `accounting.rounding.round2` (`round(x*100)/100`, `CENT_SCALE` registry constant) are
+  bit-for-bit equivalents; NaN/Inf pass through and `-0.0` is preserved. The `exact_round2`
+  fast-path/tie-band split, its interned Python `__round__` fallback and the 17 per-call error
+  branches are removed. Divergence from `round(x, 2)` is confined to exact decimal tie
+  representations (≤ 0.01 ₽, owner decision p.1: not a defect); continuous data shows zero
+  differences. `round(x, 2)` sites outside the sizing mirror (spread 8/6 dp and ~100
+  accounting/proof sites, #405) are intentionally untouched.
 - **Parity tiers for later waves.** New-vs-new comparisons use: z abs 1e-9;
   `annualized_excess_pp` abs 0.005 pp; money abs 0.005 ₽; discrete values exact.

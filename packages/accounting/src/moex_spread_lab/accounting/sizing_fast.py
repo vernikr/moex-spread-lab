@@ -22,6 +22,7 @@ from .exit_schedule import (
     simulate_exit_schedules,
     trade_margin_hurdle,
 )
+from .rounding import round2
 from .volume_cap import volume_cap_quantity
 
 _COST_KEYS = ("exchange_clearing", "broker", "slippage")
@@ -96,7 +97,7 @@ def maximum_quantity(
     def requirement(qty: int) -> float:
         costs = 0.0
         for value in unit_costs.values():
-            costs += round(value * qty, 2)
+            costs += round2(value * qty)
         return margin * qty + 2 * costs
 
     # Requirement is non-decreasing in quantity, so the exact boundary is found by bisection
@@ -128,18 +129,18 @@ def hydrate_trade(
 ) -> None:
     if costs is None:
         costs = sum(sum(trade[side]["costs"].values()) for side in ("entry", "exit"))
-    trade["costs_rub"] = round(costs, 2)
-    trade["net_rub"] = round(trade["gross_rub"] - trade["costs_rub"], 2)
+    trade["costs_rub"] = round2(costs)
+    trade["net_rub"] = round2(trade["gross_rub"] - trade["costs_rub"])
     hurdle = trade_margin_hurdle(trade, marks) if lqdt_hurdle is None else lqdt_hurdle
-    trade["lqdt_on_margin_rub"] = round(hurdle, 2)
+    trade["lqdt_on_margin_rub"] = round2(hurdle)
     if funding is None:
         return
     if trade.get("funding_rub") is not None or not native:
         trade["funding_rub"] = funding
-    trade["excess_rub"] = round(trade["net_rub"] - trade["lqdt_on_margin_rub"], 2)
+    trade["excess_rub"] = round2(trade["net_rub"] - trade["lqdt_on_margin_rub"])
     trade["result"] = "win" if trade["net_rub"] > 0 else "loss" if trade["net_rub"] < 0 else "flat"
     if "gross_rub_static" in trade and not trade.pop("_gross_static_scaled", False):
-        trade["gross_rub_static"] = round(trade["gross_rub_static"] * trade["quantity"], 2)
+        trade["gross_rub_static"] = round2(trade["gross_rub_static"] * trade["quantity"])
 
 
 class Terms:

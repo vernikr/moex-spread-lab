@@ -20,7 +20,6 @@ static PyObject *k_date = NULL; static PyObject *k_cumulative_net_rub = NULL;
 static PyObject *k_account_value_rub = NULL; static PyObject *k_cash_shortfall = NULL, *k_funding_rub = NULL;
 static PyObject *k_funding_contracts = NULL; static PyObject *k_posted_margin_rub = NULL, *k_free_cash_rub = NULL;
 static PyObject *k_peak_margin_rub = NULL;
-static PyObject *s_round_method = NULL; static PyObject *py_two = NULL;
 static int ensure_interned_keys(void) { if (k_date != NULL) return 0; k_date = PyUnicode_InternFromString("date");
     k_cumulative_net_rub = PyUnicode_InternFromString("cumulative_net_rub");
     k_account_value_rub = PyUnicode_InternFromString("account_value_rub");
@@ -30,24 +29,17 @@ static int ensure_interned_keys(void) { if (k_date != NULL) return 0; k_date = P
     k_posted_margin_rub = PyUnicode_InternFromString("posted_margin_rub");
     k_free_cash_rub = PyUnicode_InternFromString("free_cash_rub");
     k_peak_margin_rub = PyUnicode_InternFromString("peak_margin_rub");
-    s_round_method = PyUnicode_InternFromString("__round__"); py_two = PyLong_FromLong(2);
     if (!k_date || !k_cumulative_net_rub || !k_account_value_rub || !k_cash_shortfall ||
         !k_funding_rub || !k_funding_contracts || !k_posted_margin_rub || !k_free_cash_rub ||
-        !k_peak_margin_rub || !s_round_method || !py_two) { return -1;
+        !k_peak_margin_rub) { return -1;
     }
     return 0;
 }
-static int exact_round2(double x, double *out) { if (isfinite(x) && fabs(x) < 1e13) { double scaled = x * 100.0;
-        double fl = floor(scaled); double diff = fabs((scaled - fl) - 0.5); if (diff > 1e-6) {
-            double r = floor(scaled + 0.5);
-            *out = (r == 0.0) ? copysign(0.0, x) : (r / 100.0); return 0;
-        }
-    }
-    if (!s_round_method || !py_two) { if (ensure_interned_keys() < 0) return -1;
-    }
-    PyObject *f = PyFloat_FromDouble(x); if (!f) return -1;
-    PyObject *res = PyObject_CallMethodOneArg(f, s_round_method, py_two); Py_DECREF(f); if (!res) return -1;
-    *out = PyFloat_AsDouble(res); Py_DECREF(res); if (*out == -1.0 && PyErr_Occurred()) return -1; return 0;
+/* Plain half-even cent rounding (#506 Wave 3): bit-for-bit with the Python
+   `round2` helper (`round(x*100)/100`); NaN/Inf pass through, `-0.0` preserved
+   by `rint` (result `-0.0 / 100.0 == -0.0`). No Python fallback, no errors. */
+static inline double round2(double x) { if (!isfinite(x)) return x;
+    double r = rint(x * 100.0); return r / 100.0;
 }
 /* Buffer / sequence extraction helpers */
 typedef struct { Py_buffer view; void *owned; int has_view;
@@ -540,9 +532,7 @@ static int check_trade_specs(const TradeSpec *specs, Py_ssize_t n_trades, Py_ssi
 }
 static int quantity_requirement(Py_ssize_t q, const double uc[3], double margin,
                                 double *out) { double f0, f1, f2;
-    if (exact_round2(uc[0] * (double)q, &f0) < 0 ||
-        exact_round2(uc[1] * (double)q, &f1) < 0 ||
-        exact_round2(uc[2] * (double)q, &f2) < 0) return -1;
+    f0 = round2(uc[0] * (double)q); f1 = round2(uc[1] * (double)q); f2 = round2(uc[2] * (double)q);
     *out = margin * (double)q + 2.0 * (f0 + f1 + f2); return 0;
 }
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -627,10 +617,7 @@ static int extract_row_funding(PyObject *row, double *out_unit_funding, int *out
     return 0;
 }
 static int scale_cost_triplet(const double src[3], double qd, double dst[3], double *out_fee) {
-    if (exact_round2(src[0] * qd, &dst[0]) < 0 ||
-        exact_round2(src[1] * qd, &dst[1]) < 0 ||
-        exact_round2(src[2] * qd, &dst[2]) < 0) { return -1;
-    }
+    dst[0] = round2(src[0] * qd); dst[1] = round2(src[1] * qd); dst[2] = round2(src[2] * qd);
     *out_fee = dst[0] + dst[1] + dst[2]; return 0;
 }
 static int accumulate_exit_costs(
@@ -639,7 +626,7 @@ static int accumulate_exit_costs(
     double scaled[3]; double ignored = 0.0; *out_fee = 0.0;
     if (scale_cost_triplet(unit_costs, (double)quantity, scaled, &ignored) < 0) return -1;
     for (int j = 0; j < 3; j++) {
-        if (exact_round2(tr->exit_scaled[j] + scaled[j], &tr->exit_scaled[j]) < 0) return -1;
+        tr->exit_scaled[j] = round2(tr->exit_scaled[j] + scaled[j]);
         *out_fee += scaled[j];
     }
     tr->has_exit_costs = 1; return 0;
@@ -668,9 +655,8 @@ static int move_trade(
     TradeSpec *tr, double end_val, double point, double static_point, double *out_change
 ) {
     double qd = (double)tr->remaining; double static_change = 0.0;
-    if (exact_round2(tr->sign * (end_val - tr->pos_mark) * point * qd, out_change) < 0 ||
-        exact_round2(tr->sign * (end_val - tr->pos_mark) * static_point * qd,
-                     &static_change) < 0) return -1;
+    *out_change = round2(tr->sign * (end_val - tr->pos_mark) * point * qd);
+    static_change = round2(tr->sign * (end_val - tr->pos_mark) * static_point * qd);
     tr->gross_rub += *out_change; tr->gross_static += static_change; tr->pos_mark = end_val; return 0;
 }
 static int reduce_trade(TradeSpec *tr, Py_ssize_t quantity) {
@@ -725,8 +711,8 @@ static int open_candidate(
     cand->quantity = quantity; cand->remaining = quantity; cand->terminal_remaining = 0;
     cand->actual_exit_idx = -1; cand->gross_rub = 0.0; cand->gross_static = 0.0;
     cand->pos_mark = cand->entry_spread_fill;
-    if (exact_round2(cand->entry_margin * qd, &cand->margin_rub) < 0 ||
-        scale_cost_triplet(cand->ec, qd, cand->entry_scaled, &entry_fee) < 0 ||
+    cand->margin_rub = round2(cand->entry_margin * qd);
+    if (scale_cost_triplet(cand->ec, qd, cand->entry_scaled, &entry_fee) < 0 ||
         append_ssize_item(st->accepted_out, candidate_index) < 0) { return -1;
     }
     cand->posted_margin = cand->margin_rub; cand->exit_reserve = entry_fee;
@@ -777,10 +763,10 @@ static int step_funding(SizingBarStep *st, double unit_funding, double *out_fund
     *out_funding = 0.0; if (!st->unit_funding_contracts) return 0;
     for (int k = 0; k < st->open_n; k++) {
         TradeSpec *tr = st->open[k]; double payment = 0.0;
-        if (exact_round2(unit_funding * (double)tr->sign * (double)tr->remaining, &payment) < 0) return -1;
+        payment = round2(unit_funding * (double)tr->sign * (double)tr->remaining);
         tr->gross_rub += payment; tr->gross_static += payment; *out_funding += payment;
     }
-    return exact_round2(*out_funding, out_funding);
+    *out_funding = round2(*out_funding); return 0;
 }
 static int step_marks_and_terminals(SizingBarStep *st, int funding_only) {
     for (int k = 0; k < st->open_n; k++) { TradeSpec *tr = st->open[k];
@@ -856,10 +842,7 @@ static PyObject *build_accepted_tuples(
         const TradeSpec *sp = &specs[sp_idx]; PyObject *tup = NULL; if (scalar_only) {
             tup = Py_BuildValue("(nnd)", sp->orig_idx, sp->quantity, sp->margin_rub);
         } else { double gross_rounded = 0.0, static_rounded = 0.0;
-            if (exact_round2(sp->gross_rub, &gross_rounded) < 0 ||
-                exact_round2(sp->gross_static, &static_rounded) < 0) {
-                Py_DECREF(acc_tuples); return NULL;
-            }
+            gross_rounded = round2(sp->gross_rub); static_rounded = round2(sp->gross_static);
             tup = Py_BuildValue(
                 "(nndddddddddinn)",
                 sp->orig_idx, sp->quantity, sp->margin_rub, gross_rounded, static_rounded,
@@ -1040,9 +1023,8 @@ static PyObject *fast_size_proof_metrics(PyObject *Py_UNUSED(self), PyObject *ar
         if (step_marks_and_terminals(&step, funding_only) < 0) goto cleanup;
         posted = persist_open_positions(&step, open_list, &open_n, posted_units[i], is_elig || is_entry_elig);
         double prev_cum = cumulative;
-        if (exact_round2(step.daily + funding, &step.daily) < 0 ||
-            exact_round2(step.cost, &step.cost) < 0 ||
-            exact_round2(cumulative + step.daily - step.cost, &cumulative) < 0) goto cleanup;
+        step.daily = round2(step.daily + funding); step.cost = round2(step.cost);
+        cumulative = round2(cumulative + step.daily - step.cost);
         topup_h = advance_topup_hurdle(topup_h, prev_free, growth);
         double open_w = step.fill_wealth; wealth = open_w + step.daily - step.cost;
         free_cash = wealth - posted; int shortfall = (free_cash < -SHORTFALL_TOLERANCE);

@@ -3,7 +3,7 @@ name = "msl-proof"
 version = "0.9.0"
 description = "MOEX Spread Lab execution-proof and cohort optimization"
 requires-python = ">=3.15"
-dependencies = ["msl-core", "msl-data", "msl-accounting", "msl-strategies", "rustuna>=0.3.1,<0.4"]
+dependencies = ["msl-core", "msl-data", "msl-accounting", "msl-strategies", "rustuna>=0.3.1"]
 
 [build-system]
 requires = ["setuptools>=68"]

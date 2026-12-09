@@ -399,7 +399,7 @@ requires-dist = [
     { name = "msl-web", editable = "packages/web" },
     { name = "openpyxl", specifier = ">=3.1,<4" },
     { name = "pyarrow", specifier = ">=26.0.1" },
-    { name = "rustuna", specifier = ">=0.3.1,<0.4" },
+    { name = "rustuna", specifier = ">=0.3.1" },
 ]
 
 [package.metadata.requires-dev]
@@ -476,7 +476,7 @@ requires-dist = [
     { name = "msl-core", editable = "packages/core" },
     { name = "msl-data", editable = "packages/data" },
     { name = "msl-strategies", editable = "packages/strategies" },
-    { name = "rustuna", specifier = ">=0.3.1,<0.4" },
+    { name = "rustuna", specifier = ">=0.3.1" },
 ]
 
 [[package]]

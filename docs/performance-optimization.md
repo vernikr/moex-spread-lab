@@ -4,7 +4,7 @@ Durable factual record of performance simplifications. Proof-specific durable re
 measured before/after, and code/doc volume delta. Live plans and bench
 evidence per wave stay in GitHub Issues (#506 and sub-issues); this file
 keeps only the compact, lasting description. Update the relevant section
-after every wave (cite the closing commit SHA).
+after every wave (cite the closing commit SHA). Proof search uses Rustuna.
 
 ## #506 — Plain-double simplification of `_fastcore` and Python mirrors
 

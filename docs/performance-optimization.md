@@ -1,6 +1,6 @@
 # Performance optimization
 
-Durable factual record of performance simplifications. Proof-specific durable reference (invariants, caches, `_fastcore`, worker pool, §8 benchmarks) restored in PR #531 at `packages/proof/docs/performance-optimization.md` (was deleted in `fe03e371`). what changed,
+Durable factual record of performance simplifications. Proof-specific durable reference (invariants, caches, `_fastcore`, worker pool, §8 benchmarks) restored in PR #531 at `packages/proof/docs/performance-optimization.md` (was deleted in `fe03e371`). Each wave documents what changed,
 measured before/after, and code/doc volume delta. Live plans and bench
 evidence per wave stay in GitHub Issues (#506 and sub-issues); this file
 keeps only the compact, lasting description. Update the relevant section

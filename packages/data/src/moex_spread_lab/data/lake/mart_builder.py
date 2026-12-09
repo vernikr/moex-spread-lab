@@ -28,6 +28,7 @@ from .history_refresh import (
     history_requirements_digest,
     validate_required_history,
 )
+from .history_reuse import HISTORY_FOLDERS as HISTORY_DIRS
 from .history_reuse import read_views, validate_view
 from .inputs_manifest import INPUTS_MANIFEST_SCHEMA, manifest_path, resolve_candle_source
 from .io import atomic_write_json
@@ -38,8 +39,6 @@ from .mart_manifest import MART_MANIFEST, MART_SCHEMA, verify_mart
 from .mart_ruonia import RUONIA_TABLE, ruonia_table
 from .mart_sources import FileDigests, source_fingerprint
 from .refresh_progress import Progress, phase
-
-HISTORY_DIRS = ("spread-history-cache", "carry-history-cache", "carry-screen-history-cache")
 
 
 def _load_manifest(root: Path) -> dict[str, Any]:

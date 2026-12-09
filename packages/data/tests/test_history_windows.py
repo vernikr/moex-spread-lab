@@ -125,3 +125,23 @@ def test_refresh_publishes_post_cutoff_window_and_readers_follow_it(tmp_path, op
     # The plan is a pure function of the explicit horizon: no wall clock offline.
     plan = required_inputs(tmp_path, registry=(PAIR,), timeframes=("1d",), as_of=later)
     assert required_history(plan["required"]) == document["queries"]
+
+
+@pytest.mark.parametrize("value", [None, [], "bad", {}, {"schema_version": "obsolete"}])
+@pytest.mark.parametrize("reader", [history_windows.published_windows, validate_required_history])
+def test_history_readers_reject_invalid_document_schema(tmp_path, value, reader):
+    path = tmp_path / HISTORY_REQUIREMENTS
+    path.parent.mkdir(parents=True)
+    path.write_bytes(canonical_bytes(value))
+    with pytest.raises(DataLakeError, match=r"^invalid history requirements$"):
+        reader(tmp_path)
+
+
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16", "utf-32"])
+def test_history_readers_preserve_json_byte_encodings(tmp_path, encoding):
+    path = tmp_path / HISTORY_REQUIREMENTS
+    path.parent.mkdir(parents=True)
+    document = {"schema_version": history_windows.REQUIREMENTS_SCHEMA, "queries": []}
+    path.write_bytes(json.dumps(document).encode(encoding))
+    assert history_windows.published_windows(tmp_path) == {}
+    validate_required_history(tmp_path, expected=[])

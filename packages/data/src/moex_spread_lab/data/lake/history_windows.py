@@ -67,6 +67,16 @@ def _query_keys(queries: list[object]) -> set[tuple[object, ...]]:
     return keys
 
 
+def decode_requirements(raw: bytes) -> dict[str, Any]:
+    value: object = json.loads(raw)
+    if not isinstance(value, dict):
+        raise DataLakeError("invalid history requirements")
+    document = cast(dict[str, Any], value)
+    if document.get("schema_version") != REQUIREMENTS_SCHEMA:
+        raise DataLakeError("invalid history requirements")
+    return document
+
+
 def document_windows(document: dict[str, Any]) -> dict[str, tuple[str, str]]:
     raw: object = document.get("windows", {})
     queries: object = document.get("queries")
@@ -95,13 +105,7 @@ def published_windows(root: Path) -> dict[str, tuple[str, str]]:
         return {}
     if raw in _published:
         return dict(_published[raw])
-    value: object = json.loads(raw)
-    if not isinstance(value, dict):
-        raise DataLakeError("invalid history requirements")
-    document = cast(dict[str, Any], value)
-    if document.get("schema_version") != REQUIREMENTS_SCHEMA:
-        raise DataLakeError("invalid history requirements")
-    windows = document_windows(document)
+    windows = document_windows(decode_requirements(raw))
     _published.clear()
     _published[raw] = windows
     return dict(windows)

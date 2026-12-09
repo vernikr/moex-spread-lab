@@ -15,7 +15,7 @@ from pathlib import Path
 from moex_spread_lab.core.constants import DIGEST_RACY_WINDOW_NS
 from moex_spread_lab.core.w0 import canonical_bytes, sha256_bytes, sha256_file
 
-HISTORY_FOLDERS = ("spread-history-cache", "carry-history-cache", "carry-screen-history-cache")
+from .history_reuse import HISTORY_FOLDERS as HISTORY_FOLDERS
 
 
 class FileDigests:

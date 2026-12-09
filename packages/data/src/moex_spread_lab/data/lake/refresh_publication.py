@@ -22,6 +22,7 @@ from moex_spread_lab.core.w0 import canonical_bytes, sha256_bytes
 from .bar_types import DataLakeError
 from .contract_refresh import validate_required_terms
 from .history_refresh import HISTORY_GENERATION, validate_required_history
+from .history_reuse import HISTORY_FOLDERS
 from .inputs_manifest import build_inputs_manifest, read_inputs_manifest
 from .io import atomic_write_bytes, atomic_write_json, dataset_lock
 from .mart_builder import build_mart
@@ -61,7 +62,7 @@ def _copy_inputs(root: Path, candidate: Path) -> None:
         target.mkdir(parents=True)
     # Promote retained funding evidence into the atomic generation once. Never mutate
     # the serving legacy cache while fetching or publish newly downloaded pages there.
-    for folder in ("spread-history-cache", "carry-history-cache", "carry-screen-history-cache"):
+    for folder in HISTORY_FOLDERS:
         source_cache = root / "data" / folder
         generation_cache = candidate / HISTORY_GENERATION / folder
         if source_cache.is_dir() and not generation_cache.exists():

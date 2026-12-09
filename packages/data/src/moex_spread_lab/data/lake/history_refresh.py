@@ -36,6 +36,7 @@ from .history_reuse import (
 from .history_windows import (
     HISTORY_REQUIREMENTS,
     REQUIREMENTS_SCHEMA,
+    decode_requirements,
     document_windows,
     planned_windows,
 )
@@ -271,9 +272,9 @@ def _required_result(
 ) -> dict[str, Any]:
     _validate_query(query)
     view = views.get(query_key(query))
-    if view is not None and view["target"] != query:
-        raise DataLakeError("history view does not match required query")
     if view is not None:
+        if view["target"] != query:
+            raise DataLakeError("history view does not match required query")
         return validate_view(root, view)
     return _verified(root / HISTORY_GENERATION / query["folder"], query)
 
@@ -285,12 +286,7 @@ def validate_required_history(root: Path, expected: list[dict[str, Any]] | None 
         if expected:
             raise DataLakeError("required history inventory missing")
         return  # Older offline-only generations predate explicit required-query intake.
-    value: object = json.loads(path.read_bytes())
-    if not isinstance(value, dict):
-        raise DataLakeError("invalid history requirements")
-    document = cast(dict[str, Any], value)
-    if document.get("schema_version") != REQUIREMENTS_SCHEMA:
-        raise DataLakeError("invalid history requirements")
+    document = decode_requirements(path.read_bytes())
     queries: object = document.get("queries")
     if not isinstance(queries, list) or (expected is not None and queries != expected):
         raise DataLakeError("required history inventory differs from refresh plan")

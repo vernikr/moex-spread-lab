@@ -95,13 +95,14 @@ def _execute_cached(
     epoch = require_mart(root).digest
     registry = get_strategy_registry()
     settings = ResearchSettings.load(root)
+    environment = _env_snapshot()
     key = {
         "selection": selection,
         # Cached routes are deterministic proofs, plateaus and window readings: the
         # search-only preferences never reach them, so they must not split the key.
         "settings": settings.metadata(),
         "runtime": runtime_signature(),
-        "environment": _env_snapshot(),
+        "environment": environment,
     }
     eligible = (
         cache_enabled
@@ -120,12 +121,12 @@ def _execute_cached(
     check_cancelled()
     if hit is not None:
         _verify_snapshot(root, epoch, registry)
-        _verify_environment(key["environment"])
+        _verify_environment(environment)
         return hit
     result = calculate(settings)
     check_cancelled()
     _verify_snapshot(root, epoch, registry)
-    _verify_environment(key["environment"])
+    _verify_environment(environment)
     if (
         cache is not None
         and os.environ.get("MOEX_DERIVED_CACHE") != "0"

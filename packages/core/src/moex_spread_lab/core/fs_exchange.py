@@ -41,9 +41,7 @@ def load_policy() -> dict[str, object]:
         policy: object = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise FsExchangeContractError(f"cannot read exchange policy: {exc}") from exc
-    if not isinstance(policy, dict):
-        raise FsExchangeContractError("unsupported or malformed exchange policy")
-    document = cast("dict[str, object]", policy)
+    document = cast("dict[str, object]", policy) if isinstance(policy, dict) else {}
     if document.get("schema_version") != "msl.fs-exchange-contract/1":
         raise FsExchangeContractError("unsupported or malformed exchange policy")
     return document
@@ -88,14 +86,13 @@ def probe_errno(directory: Path | str = ".") -> int | None:
     `None` means the real exchange worked. The scratch tree is always removed.
     """
     scratch = Path(tempfile.mkdtemp(prefix=".exchange-probe-", dir=directory))
-    failure: OSError | None = None
     try:
         left, right = scratch / "left", scratch / "right"
         left.mkdir()
         right.mkdir()
         exchange_directories(left, right)
     except OSError as error:
-        failure = error
+        return error.errno
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
-    return None if failure is None else failure.errno
+    return None

@@ -34,11 +34,10 @@ from moex_spread_lab.core.constants import (
     TRIALS_PER_STRATEGY,
 )
 from moex_spread_lab.core.constants import (
+    # Redundant aliases keep the historical settings export for downstream modules.
     MAX_QUANTITY as MAX_QUANTITY,
 )
 from moex_spread_lab.core.constants import (
-    # Redundant aliases keep the historical settings export for downstream
-    # modules that read these from here (issue #401 keeps the values single-sourced).
     MIN_DAILY_VOLUME as MIN_DAILY_VOLUME,
 )
 
@@ -234,9 +233,7 @@ class ResearchSettings:
 
     @classmethod
     def load(cls, root: Path) -> ResearchSettings:
-        stored = read_settings(root)
-        stored.pop("schema", None)
-        return cls(**stored)
+        return cls(**read_settings(root))
 
 
 DEFAULT_RESEARCH_SETTINGS = ResearchSettings()
@@ -269,8 +266,8 @@ def settings_with_override(
     """Build a validated in-memory snapshot without persisting research preferences."""
     settings = read_settings(root)
     if override:
-        settings = cast(dict[str, float | bool | str], settings | _validated_patch(override))
-    return ResearchSettings(**cast(dict[str, Any], settings))
+        settings.update(_validated_patch(override))
+    return ResearchSettings(**settings)
 
 
 def settings_path(root: Path) -> Path:

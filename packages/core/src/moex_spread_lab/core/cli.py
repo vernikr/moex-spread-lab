@@ -25,13 +25,13 @@ def run(args: Any) -> int:
         except W0Error as exc:
             print(json.dumps({"status": "error", "detail": str(exc)}, sort_keys=True))
             return 2
-        findings, skipped = report["findings"], report["skipped"]
+        findings = report["findings"]
         print(
             json.dumps(
                 {
                     "status": "failed" if findings else "passed",
                     "findings": findings,
-                    "skipped": skipped,
+                    "skipped": report["skipped"],
                 },
                 sort_keys=True,
             )

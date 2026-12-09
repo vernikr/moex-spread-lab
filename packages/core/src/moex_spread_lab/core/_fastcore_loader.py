@@ -17,9 +17,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any, NamedTuple, cast
 
-from moex_spread_lab.core.constants import (
-    FASTCORE_STDERR_TAIL_CHARS,
-)
+from moex_spread_lab.core.constants import FASTCORE_STDERR_TAIL_CHARS
 
 _LOCK = threading.Lock()
 _CACHE: dict[bool, Any] = {}
@@ -149,29 +147,22 @@ def _build_fingerprint(c_bytes: bytes, *, sanitize: bool, cc: str, inc: str | No
     args.remove("_fastcore.c")
     output = args.index("-o")
     del args[output : output + 2]
-    digest = hashlib.sha256()
-    digest.update(c_bytes)
-    digest.update(b"\x00")
-    digest.update(b"sanitize" if sanitize else b"release")
-    digest.update(b"\x00")
-    digest.update(sys.version.encode("utf-8"))
-    digest.update(b"\x00")
-    digest.update(cc.encode("utf-8"))
-    digest.update(b"\x00")
-    digest.update(_compiler_identity(cc))
-    digest.update(b"\x00")
-    digest.update(sys.platform.encode("utf-8"))
-    digest.update(b"\x00")
-    digest.update(sysconfig.get_platform().encode("utf-8"))
-    digest.update(b"\x00")
+    parts = [
+        c_bytes,
+        b"sanitize" if sanitize else b"release",
+        sys.version.encode("utf-8"),
+        cc.encode("utf-8"),
+        _compiler_identity(cc),
+        sys.platform.encode("utf-8"),
+        sysconfig.get_platform().encode("utf-8"),
+    ]
     for name in _COMPILER_FINGERPRINT_ENV:
-        digest.update(name.encode("ascii"))
-        digest.update(b"=")
         value = os.environ.get(name)
-        digest.update(b"<unset>" if value is None else os.fsencode(value))
-        digest.update(b"\x00")
-    digest.update(b"\x00".join(arg.encode("utf-8") for arg in args))
-    return digest.hexdigest()
+        parts.append(
+            name.encode("ascii") + b"=" + (b"<unset>" if value is None else os.fsencode(value))
+        )
+    parts.append(b"\x00".join(arg.encode("utf-8") for arg in args))
+    return hashlib.sha256(b"\x00".join(parts)).hexdigest()
 
 
 def _drop_stale_binary(so_path: Path, stamp_path: Path) -> None:

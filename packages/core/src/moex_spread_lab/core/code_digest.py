@@ -42,24 +42,21 @@ def _is_calculation_source(path: Path) -> bool:
     return not path.name.startswith(".") and path.suffix in _SOURCE_SUFFIXES and path.is_file()
 
 
-def _walk_package_sources(code_root: Path, src_dir: Path) -> list[tuple[str, str]]:
-    found: list[tuple[str, str]] = []
-    for current, dirnames, filenames in os.walk(src_dir):
-        dirnames[:] = sorted(d for d in dirnames if not _excluded_dirname(d))
-        current_path = Path(current)
-        for name in sorted(filenames):
-            file_path = current_path / name
-            if _is_calculation_source(file_path):
-                found.append((file_path.relative_to(code_root).as_posix(), sha256_file(file_path)))
-    return found
-
-
 def _calculation_source_hashes(code_root: Path) -> list[tuple[str, str]]:
     entries: list[tuple[str, str]] = []
     for pkg in CALCULATION_PACKAGES:
         src_dir = code_root / "packages" / pkg / "src"
-        if src_dir.is_dir():
-            entries.extend(_walk_package_sources(code_root, src_dir))
+        if not src_dir.is_dir():
+            continue
+        for current, dirnames, filenames in os.walk(src_dir):
+            dirnames[:] = sorted(d for d in dirnames if not _excluded_dirname(d))
+            current_path = Path(current)
+            for name in sorted(filenames):
+                file_path = current_path / name
+                if _is_calculation_source(file_path):
+                    entries.append(
+                        (file_path.relative_to(code_root).as_posix(), sha256_file(file_path))
+                    )
     entries.sort(key=lambda item: item[0])
     return entries
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import os
@@ -16,9 +15,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any, cast
 
-from moex_spread_lab.core.constants import (
-    W0_ID_HASH_PREFIX_BYTES,
-)
+from moex_spread_lab.core.constants import DIGEST_RACY_WINDOW_NS, W0_ID_HASH_PREFIX_BYTES
 
 from .derived_cache import (
     HashedJSONCache as _HashedJSONCache,
@@ -106,7 +103,6 @@ class W0Error(ValueError):
 # deep copy, so in-place mutation can never poison the cache.
 
 _HASHED_JSON_CACHE_CAPACITY = int(os.environ.get("MOEX_HASHED_JSON_CACHE_CAPACITY", "256"))
-_HASHED_JSON_MIN_AGE_NS = 2 * 1_000_000_000
 
 
 _HASHED_JSON_CACHE: _HashedJSONCache[tuple[str, int, int, int, int], tuple[dict[str, Any], str]] = (
@@ -126,7 +122,7 @@ def read_hashed_json(
     except OSError as exc:
         raise error(f"cannot stat {label} {path}: {exc}") from exc
     key = (str(resolved), stat.st_mtime_ns, stat.st_ctime_ns, stat.st_ino, stat.st_size)
-    fresh = (time.time_ns() - stat.st_ctime_ns) < _HASHED_JSON_MIN_AGE_NS
+    fresh = (time.time_ns() - stat.st_ctime_ns) < DIGEST_RACY_WINDOW_NS
     if not fresh:
         cached = _HASHED_JSON_CACHE.get(key)
         if cached is not None:
@@ -171,7 +167,7 @@ def _run_id(identity: dict[str, Any]) -> str:
     return sha256_bytes(canonical_bytes(identity))[:W0_ID_HASH_PREFIX_BYTES]
 
 
-# Public name for cross-package use; retain the existing private entry point.
+# Public name for cross-package use.
 run_id = _run_id
 
 
@@ -311,7 +307,7 @@ def load_contracts(
         instruments, Path(path).parent / "historical-contracts.json", error
     )
     if historical_digest is not None:
-        digest = hashlib.sha256(f"{digest}:{historical_digest}".encode("ascii")).hexdigest()
+        digest = sha256_bytes(f"{digest}:{historical_digest}".encode("ascii"))
     selected = {
         secid: _selected_contract(secid, instruments.get(secid), historical_secids, error)
         for secid in (near, far)
@@ -331,9 +327,8 @@ def iter_scan_files(root: Path) -> Iterable[Path]:
     # parts relative to root, so a root living under e.g. node_modules still scans.
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames[:] = sorted(d for d in dirnames if d not in SCAN_EXCLUDED_DIRS)
-        base = Path(dirpath)
         for name in sorted(filenames):
-            yield base / name
+            yield Path(dirpath) / name
 
 
 def _scan_relpath(path: Path, root: Path) -> str:

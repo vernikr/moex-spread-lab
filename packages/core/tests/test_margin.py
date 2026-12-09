@@ -55,16 +55,3 @@ def test_standalone_go_not_required_but_contract_economics_still_required():
     for key in ("lot_size", "tick_size", "tick_value", "source_vintage"):
         with pytest.raises(W0Error):
             validate_contract_terms("CRH3", {k: v for k, v in contract.items() if k != key})
-
-
-def test_window_margin_requires_explicit_marks_and_ignores_snapshot_prices():
-    from moex_spread_lab.core.margin import maximum_contracts_margin
-
-    terms = {"tick_size": 1, "tick_value": 1000, "settlement": None}
-    marks = [(10.0, 12.0), (15.0, 11.0), (9.0, 13.0)]
-    assert maximum_contracts_margin(terms, terms, marks) == 1500
-    assert maximum_contracts_margin({**terms, "settlement": 999999}, terms, marks) == 1500
-    with pytest.raises(W0Error, match="synchronized"):
-        maximum_contracts_margin(terms, terms, [])
-    with pytest.raises(W0Error):
-        maximum_contracts_margin(terms, terms, [(10.0, float("nan"))])

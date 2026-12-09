@@ -258,14 +258,14 @@ class W0Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "x.json"
             path.write_text('{"a": 1}', encoding="utf-8")
-            original_min_age = w0._HASHED_JSON_MIN_AGE_NS
-            w0._HASHED_JSON_MIN_AGE_NS = 0
+            original_min_age = w0.DIGEST_RACY_WINDOW_NS
+            w0.DIGEST_RACY_WINDOW_NS = 0
             try:
                 first, digest = w0.read_hashed_json(path, error=E)
                 first["a"] = 999
                 second, second_digest = w0.read_hashed_json(path, error=E)
             finally:
-                w0._HASHED_JSON_MIN_AGE_NS = original_min_age
+                w0.DIGEST_RACY_WINDOW_NS = original_min_age
             self.assertEqual(second, {"a": 1})
             self.assertEqual(second_digest, digest)
 

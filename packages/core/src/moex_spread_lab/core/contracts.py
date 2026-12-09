@@ -17,10 +17,6 @@ from moex_spread_lab.core.constants import (
 from .settings import ResearchSettings
 
 
-def _empty_mapping() -> dict[str, Any]:
-    return {}
-
-
 def _shape_errors(spec: ParameterSpec) -> list[str]:
     errors: list[str] = []
     name = cast(object, spec.name)
@@ -54,12 +50,11 @@ def _bounded_errors(spec: ParameterSpec) -> list[str]:
         ("step", spec.step),
         ("default", spec.default),
     )
-    finite_errors: list[str] = [
+    errors = [
         f"{label} must be a finite number" for label, value in bounded if not _finite_number(value)
     ]
-    if finite_errors:
-        return finite_errors
-    errors: list[str] = []
+    if errors:
+        return errors
     if spec.min_value > spec.max_value:
         errors.append("min_value must not exceed max_value")
     if spec.step <= 0:
@@ -67,9 +62,11 @@ def _bounded_errors(spec: ParameterSpec) -> list[str]:
     if not spec.min_value <= spec.default <= spec.max_value:
         errors.append("default must lie within [min_value, max_value]")
     if spec.kind == "int":
-        for label, value in bounded:
-            if int(value) != value:
-                errors.append(f"{label} must be integral for kind='int'")
+        errors.extend(
+            f"{label} must be integral for kind='int'"
+            for label, value in bounded
+            if int(value) != value
+        )
     return errors
 
 
@@ -165,7 +162,7 @@ class WindowSnapshot:
     timeframe: str = "1d"
     asset: str | None = None
     rows: tuple[dict[str, Any], ...] | list[dict[str, Any]] = ()
-    contracts: Mapping[str, Any] = field(default_factory=_empty_mapping)
+    contracts: Mapping[str, Any] = field(default_factory=dict[str, Any])
     near: str = ""
     far: str = ""
     funding_swaprates: Mapping[str, float] | None = None
@@ -176,11 +173,11 @@ class WindowSnapshot:
     slippage_ticks: float = DEFAULT_SLIPPAGE_TICKS
     native_spread_order: bool = True
     far_point_value_rub: float = DEFAULT_FAR_POINT_VALUE_RUB
-    extra: Mapping[str, Any] = field(default_factory=_empty_mapping)
+    extra: Mapping[str, Any] = field(default_factory=dict[str, Any])
 
     def truncated(self, count: int) -> WindowSnapshot:
         """Return a causal prefix copy containing only the first ``count`` rows."""
-        if not count >= 0:
+        if count < 0:
             raise ValueError(f"count must be >= 0, got {count!r}")
         prefix_rows = tuple(self.rows[:count])
         prefix_dates = {str(row["date"]) for row in prefix_rows if "date" in row}
@@ -211,7 +208,7 @@ class StrategyIntentRun:
     fill: str
     parameters: dict[str, Any]
     intents: tuple[dict[str, Any], ...]
-    metadata: dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict[str, Any])
 
 
 @runtime_checkable

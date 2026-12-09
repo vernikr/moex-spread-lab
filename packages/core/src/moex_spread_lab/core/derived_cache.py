@@ -12,9 +12,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
-from moex_spread_lab.core.constants import (
-    READ_CHUNK_BYTES,
-)
+from moex_spread_lab.core.constants import READ_CHUNK_BYTES
 
 
 def canonical_bytes(value: Any) -> bytes:

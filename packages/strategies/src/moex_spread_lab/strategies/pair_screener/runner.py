@@ -271,15 +271,12 @@ def build_result(
         raise ScreenerError(
             entry["data_reasons"].get(strategy, "Не пройдено правило ликвидности пары.")
         )
-    share = (
-        (
-            float(read_settings(inputs.root)["validation_percent"])
-            if validation_share is None
-            else float(validation_share)
-        )
-        if through is None
-        else 0.0
-    )
+    if through is not None:
+        share = 0.0
+    elif validation_share is None:
+        share = float(settings["validation_percent"])
+    else:
+        share = float(validation_share)
     req = _BranchReq(
         inputs=inputs,
         pair=pair,

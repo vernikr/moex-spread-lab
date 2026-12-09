@@ -39,7 +39,6 @@ __all__ = [
     "W0Error",
     "_bar_within_through",
     "_candle_summary",
-    "_history_source",
     "_leg_summary_through",
     "_make_proof_funding",
     "_pair",
@@ -230,23 +229,13 @@ def _session_volumes(
     return {pair["near"]: dict(near_sum["volumes"]), pair["far"]: dict(far_sum["volumes"])}
 
 
-def _history_source(
-    inputs: ScreenerInputs,
-    pair_id: str,
-    secid: str,
-    *,
-    fetch_fn: Callable[..., dict[str, Any]] = fetch_history,
-) -> dict[str, Any]:
-    return history_source(inputs.root, pair_id, secid, fetch_fn=fetch_fn)
-
-
 def _make_proof_funding(
     inputs: ScreenerInputs,
     *,
     fetch_fn: Callable[..., dict[str, Any]] = fetch_history,
 ) -> ProofFunding:
     def _history(inp: ScreenerInputs, pid: str, secid: str) -> dict[str, Any]:
-        return _history_source(inp, pid, secid, fetch_fn=fetch_fn)
+        return history_source(inp.root, pid, secid, fetch_fn=fetch_fn)
 
     return ProofFunding(
         inputs,

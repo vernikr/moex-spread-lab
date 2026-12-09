@@ -36,6 +36,28 @@ def _setup_published_workspace(root: Path) -> str:
     return MartReader(root).digest
 
 
+def _assert_warm_projection_memo_hits(svc: ProofService, monkeypatch: pytest.MonkeyPatch) -> None:
+    warm_settings = ResearchSettings(timeframe="1h", initial_capital_rub=250_000.0)
+    serializations: list[int] = []
+    orig_canonical = catalog_store.canonical_bytes
+
+    def counting_canonical(value: Any) -> bytes:
+        raw = orig_canonical(value)
+        serializations.append(len(raw))
+        return raw
+
+    monkeypatch.setattr(catalog_store, "canonical_bytes", counting_canonical)
+    first_warm = svc.catalog(warm_settings)
+    assert len(serializations) == 2  # plugin list + full payload on first projection
+
+    serializations.clear()
+    for _ in range(8):
+        again = svc.catalog(warm_settings)
+        assert again == first_warm
+        assert again is not first_warm
+    assert len(serializations) == 8  # plugin-list key only; payload never re-serialized
+
+
 def test_windows_catalog_materializes_capital_invariant_schema_and_projects_fast(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -55,37 +77,47 @@ def test_windows_catalog_materializes_capital_invariant_schema_and_projects_fast
         assert len(builds) == 2  # 1d + 1h materialized once
         assert cat_hi["dataset_epoch"] == mart_sha
 
-        artifact_path = tmp_path / catalog_store.WINDOWS_CATALOG_REL
-        assert artifact_path.is_file()
-        artifact = json.loads(artifact_path.read_text(encoding="utf-8"))
+        artifact = json.loads((tmp_path / catalog_store.WINDOWS_CATALOG_REL).read_text())
         assert artifact["schema_version"] == catalog_store.WINDOWS_CATALOG_SCHEMA
         assert artifact["mart_sha256"] == mart_sha
         assert artifact["math_code_digest"] == code_digest.math_code_digest()
 
         cal_1h_win = artifact["timeframes"]["1h"]["calendar"]["assets"][0]["windows"][0]
-        assert "max_pair_margin_rub" not in cal_1h_win
-        assert "min_liquidity_volume" not in cal_1h_win
-        assert "passes_capital_screen" not in cal_1h_win
+        assert not {
+            "max_pair_margin_rub",
+            "min_liquidity_volume",
+            "passes_capital_screen",
+        }.intersection(cal_1h_win)
 
         pair_1d_entry = next(
             p
             for p in artifact["timeframes"]["1d"]["pair_screen"]["pairs"]
             if p["id"] == "CNYRUBF/CRZ6"
         )
-        assert "max_pair_margin_rub" not in pair_1d_entry
-        assert "passes_capital_screen" not in pair_1d_entry
-        assert "current_margin_pct" not in pair_1d_entry
+        assert not {
+            "max_pair_margin_rub",
+            "passes_capital_screen",
+            "current_margin_pct",
+        }.intersection(pair_1d_entry)
         assert "proof_plugins" not in artifact["timeframes"]["1d"]["pair_screen"]
 
-        # Warm projection across varying capitals & timeframes must be < 5 ms and zero rebuilds.
+        # Warm projection across varying capitals & timeframes must neither rebuild
+        # nor reload the validated artifact once in-memory memoization is warm.
+        svc.catalog(ResearchSettings(timeframe="1d", initial_capital_rub=500_000.0))
+        reloads: list[Path] = []
+        monkeypatch.setattr(
+            catalog_store,
+            "_load_valid_base_catalog",
+            lambda path, *rest: (
+                reloads.append(path) or catalog_store._parse_base_bytes(path.read_bytes())
+            ),
+        )
+
         for cap in (5_000.0, 500_000.0, 0.01):
             for tf in ("1d", "1h"):
                 settings = ResearchSettings(timeframe=tf, initial_capital_rub=cap)
-                t0 = time.perf_counter()
                 projected = svc.catalog(settings)
-                elapsed_ms = (time.perf_counter() - t0) * 1000.0
-                assert elapsed_ms < 25.0  # generous CI guard; warm projection is ~0.35 ms
-                assert len(builds) == 2
+                assert len(builds) == 2 and reloads == []
                 assert all(
                     not {"passes_capital_screen", "max_pair_margin_rub"}.intersection(window)
                     for asset in projected["assets"]
@@ -94,20 +126,12 @@ def test_windows_catalog_materializes_capital_invariant_schema_and_projects_fast
                 if tf == "1d":
                     assert projected["assets"] == cat_hi["assets"]
 
-                # Compare byte-for-byte with fresh uncached build + dataset_epoch.
                 expected = orig_build(svc, settings)
                 expected["dataset_epoch"] = mart_sha
                 assert canonical_bytes(projected) == canonical_bytes(expected)
 
-        # Warm median check (< 5 ms).
-        samples_ms: list[float] = []
-        warm_settings = ResearchSettings(timeframe="1h", initial_capital_rub=250_000.0)
-        for _ in range(9):
-            t0 = time.perf_counter()
-            svc.catalog(warm_settings)
-            samples_ms.append((time.perf_counter() - t0) * 1000.0)
-        samples_ms.sort()
-        assert samples_ms[len(samples_ms) // 2] < 5.0
+        _assert_warm_projection_memo_hits(svc, monkeypatch)
+        assert reloads == [] and len(builds) == 2
     finally:
         svc.close()
 

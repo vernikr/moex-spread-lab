@@ -210,6 +210,40 @@ def _resolved_marks(evidence: FundingEvidence) -> tuple[dict[str, float], list[s
     return rates, no_clearing
 
 
+def _resolve_daily_funding(
+    dates: Sequence[str], window: FundingWindow, through: str | None
+) -> tuple[FundingEvidence, dict[str, float], list[str]]:
+    from moex_spread_lab.strategies.funding_carry.proof_funding import FundingWindow
+
+    if not isinstance(cast(object, window), FundingWindow) or not dates:
+        raise W0Error("Для дневного расчёта нужны окно и даты фондирования.")
+    _validate_daily_dates(dates, through)
+    expected = [day for day in window.days if through is None or day <= through]
+    if list(dates) != expected or len(set(dates)) != len(dates):
+        raise W0Error("Даты баров не совпадают с разрешённым окном фондирования.")
+    evidence = window.resolve(through)
+    if set(evidence.marks) != set(dates):
+        raise W0Error("Неполное покрытие ставок фондирования.")
+    rates, no_clearing = _resolved_marks(evidence)
+    return evidence, rates, no_clearing
+
+
+def _build_daily_funding_replay(
+    base_rows: Sequence[_FundingRow], evidence: FundingEvidence
+) -> _DailyFundingReplay:
+    from copy import deepcopy
+
+    rows: list[_DailyFundingRow] = [
+        {
+            **row,
+            "rate_kind": evidence.marks[row["date"]].kind,
+            "rate": evidence.marks[row["date"]].value,
+        }
+        for row in base_rows
+    ]
+    return {"daily": rows, "provenance": deepcopy(evidence.provenance)}
+
+
 def replay_daily_pair_funding(
     dates: Sequence[str],
     trades: Sequence[Mapping[str, object]],
@@ -225,20 +259,7 @@ def replay_daily_pair_funding(
     The existing resolver enforces availability and the train/prefix cutoff; this
     function never invents intraday clearing times or fills unresolved gaps.
     """
-    from copy import deepcopy
-
-    from moex_spread_lab.strategies.funding_carry.proof_funding import FundingWindow
-
-    if not isinstance(cast(object, window), FundingWindow) or not dates:
-        raise W0Error("Для дневного расчёта нужны окно и даты фондирования.")
-    _validate_daily_dates(dates, through)
-    expected = [day for day in window.days if through is None or day <= through]
-    if list(dates) != expected or len(set(dates)) != len(dates):
-        raise W0Error("Даты баров не совпадают с разрешённым окном фондирования.")
-    evidence = window.resolve(through)
-    if set(evidence.marks) != set(dates):
-        raise W0Error("Неполное покрытие ставок фондирования.")
-    rates, no_clearing = _resolved_marks(evidence)
+    evidence, rates, no_clearing = _resolve_daily_funding(dates, window, through)
     base_rows = replay_pair_funding(
         dates,
         trades,
@@ -247,15 +268,7 @@ def replay_daily_pair_funding(
         quantity=quantity,
         no_clearing_dates=no_clearing,
     )
-    rows: list[_DailyFundingRow] = [
-        {
-            **row,
-            "rate_kind": evidence.marks[row["date"]].kind,
-            "rate": evidence.marks[row["date"]].value,
-        }
-        for row in base_rows
-    ]
-    return {"daily": rows, "provenance": deepcopy(evidence.provenance)}
+    return _build_daily_funding_replay(base_rows, evidence)
 
 
 _SCALARS = (str, int, float, bool, type(None))
@@ -283,33 +296,10 @@ def _daily_unit_funding(
     applies the sign and accepted quantity of each trade that is actually live at
     clearing, so overlapping or rejected candidates cannot distort the unit rate.
     """
-    from copy import deepcopy
-
-    from moex_spread_lab.strategies.funding_carry.proof_funding import FundingWindow
-
-    if not isinstance(cast(object, window), FundingWindow) or not dates:
-        raise W0Error("Для дневного расчёта нужны окно и даты фондирования.")
-    _validate_daily_dates(dates, through)
-    expected = [day for day in window.days if through is None or day <= through]
-    if list(dates) != expected or len(set(dates)) != len(dates):
-        raise W0Error("Даты баров не совпадают с разрешённым окном фондирования.")
-    evidence = window.resolve(through)
-    if set(evidence.marks) != set(dates):
-        raise W0Error("Неполное покрытие ставок фондирования.")
-    rates, no_clearing = _resolved_marks(evidence)
+    evidence, rates, no_clearing = _resolve_daily_funding(dates, window, through)
     no_clearing_set = set(no_clearing)
-    rows: list[_DailyFundingRow] = [
-        cast(
-            _DailyFundingRow,
-            {
-                **_funding_row(day, 1, rates, no_clearing_set, near_lot_size, 1),
-                "rate_kind": evidence.marks[day].kind,
-                "rate": evidence.marks[day].value,
-            },
-        )
-        for day in dates
-    ]
-    return {"daily": rows, "provenance": deepcopy(evidence.provenance)}
+    base_rows = [_funding_row(day, 1, rates, no_clearing_set, near_lot_size, 1) for day in dates]
+    return _build_daily_funding_replay(base_rows, evidence)
 
 
 def attach_daily_unit_funding(

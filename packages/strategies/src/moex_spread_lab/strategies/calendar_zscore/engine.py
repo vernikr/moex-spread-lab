@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-import statistics
+import statistics  # retained for entry-band levels only (see #506 Wave 1)
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -97,9 +97,18 @@ def _compute_sample_z_py(
         h = index + c
         if a[h] - a[g] != window:
             continue
-        i = d[g:h]
-        j = statistics.stdev(i)
-        z[index] = (d[index] - statistics.mean(i)) / j if j > 0 else math.nan
+        x0 = d[g]
+        s = 0.0
+        for v in d[g:h]:
+            s += v - x0
+        md = s / window
+        mean = x0 + md
+        acc = 0.0
+        for v in d[g:h]:
+            t = (v - x0) - md
+            acc += t * t
+        j = math.sqrt(acc / (window - 1))
+        z[index] = (d[index] - mean) / j if j > 0 else math.nan
     return z
 
 

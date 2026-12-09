@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 import json
+import math
 import os
+from array import array
 from datetime import date, timedelta
 from unittest.mock import patch
 
+import pytest
+
 from moex_spread_lab.core._fastcore_loader import load_fastcore
 from moex_spread_lab.strategies.calendar_ruonia.engine import convergence_trades
-from moex_spread_lab.strategies.calendar_zscore.engine import zscore_trades
+from moex_spread_lab.strategies.calendar_zscore.engine import (
+    _compute_sample_z_py,
+    zscore_trades,
+)
 
 # The gate compares these keys to FastCoreMethods and verifies that every named
 # test exists, so a new C export cannot silently miss the Python parity suite.
@@ -85,6 +92,30 @@ def test_calendar_zscore_matches_python_fallback():
         )
     )
     assert result, "fixture should exercise at least one calendar z-score trade"
+
+
+@pytest.mark.parametrize("include_current", [False, True])
+@pytest.mark.parametrize("window", [2, 3, 60])
+@pytest.mark.parametrize("value", [0.1, 12.34, 1234.5678])
+def test_calendar_sample_z_constant_window_zero_std(value, window, include_current):
+    """A constant window must give exactly std==0 (z==NaN) in both implementations.
+
+    The shifted two-pass keeps the shift exact, so the deviator sum is exactly
+    zero; before Wave 1 only the double-double path and `statistics` were exact.
+    """
+    assert load_fastcore() is not None, "_fastcore extension must load for native parity tests"
+    length = 80
+    spreads = array("d", [value] * length)
+    elig = array("B", [1] * length)
+    pref = array("i", [0] * (length + 1))
+    for i in range(length):
+        pref[i + 1] = pref[i] + 1
+    native = load_fastcore().calendar_sample_z(spreads, elig, pref, window, include_current)
+    first = window - (1 if include_current else 0)
+    assert all(math.isnan(v) for v in native[first:]), "constant window must give z==NaN (std==0)"
+    rows = [{"spread": value, "signal_eligible": True} for _ in range(length)]
+    fallback = _compute_sample_z_py(rows, window, include_current)
+    assert all(math.isnan(v) for v in fallback[first:]), "constant window must give z==NaN (std==0)"
 
 
 def test_calendar_convergence_matches_python_fallback():

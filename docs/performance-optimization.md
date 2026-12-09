@@ -8,7 +8,7 @@ after every wave (cite the closing commit SHA).
 
 ## #506 — Plain-double simplification of `_fastcore` and Python mirrors
 
-**Status:** planned (owner decisions 2026-12-09, waves 1–6 as sub-issues of #506).
+**Status:** Wave 1 implemented (2026-12-09, PR → #524); Waves 2–6 planned (owner decisions 2026-12-09, sub-issues #525–#529).
 **Criterion:** user-facing numbers to 2 decimals (`annualized_excess_pp`,
 RUB amounts); intermediate accuracy does not matter. Rounding divergences
 acceptable if user-facing accuracy preserved. Optuna winner: near-equal
@@ -29,7 +29,9 @@ comment and here. Do not silently widen tolerance.
 
 | Wave | Change | Perf before → after | LOC/doc delta (`size`) | Goldens |
 |---|---|---|---|---|
-| 1 Calendar z | `statistics`+dd → plain shifted two-pass | _pending_ | _pending_ | _pending_ |
+| 1 Calendar z (#524, 2026-12-09) | `statistics`+dd → plain shifted two-pass, identical op order in C and Python; entry-band levels keep `statistics` for now | C `calendar_sample_z` 1.68→0.21 / 1.75→0.17 / 6.95→0.72 ms (**~8–10×**); Python mirror 248.2→10.0 / 392.1→11.8 / 1564.1→47.5 ms (**~25–33×**) [^1] | `_fastcore.c` −5 lines, `engine.py` +9, parity test +33 (net production +2); `.so` 62 184→62 144 B | C↔Python **bit-exact** on all datasets; old-vs-new z drift ≤1.3e-14 (tier 1e-9); constant windows exactly `std==0` both sides; `NUMERIC_DIGEST` unchanged |
+
+[^1]: Bench n×w = 2000×60, 5000×20, 20000×20, ~0.2% ineligible bars, `include_current=False`; gcc 14.2, `-O3 -ffp-contract=off`, min of 5 reps; data fixed across before/after (`bench/bench_wave1.py` in the agent workspace).
 | 2 Pair z | compensated `sum()`+dd/Neumaier → plain shifted two-pass | _pending_ | _pending_ | _pending_ |
 | 3 Round2 | `exact_round2`+fallback → `rint(x*100)/100` unified | _pending_ | _pending_ | _pending_ |
 | 4 TWR | `frexp(mant,exp)` → `twr_log` sum | _pending_ | _pending_ | _pending_ |

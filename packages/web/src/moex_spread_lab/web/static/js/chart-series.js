@@ -40,7 +40,7 @@ import { COLORS, axisDateParts, axisDateText, chartTime, el, fmt, px, rub } from
 import { spreadDisplayValues } from './normalizations.js';
 import { isIntraday, legQuoteIsRuble, state } from './state.js';
 
-function tradeExitFills(t) {
+export function tradeExitFills(t) {
   if (Array.isArray(t.exit_fills) && t.exit_fills.length) return t.exit_fills;
   return [{
     ...t.exit,

@@ -315,3 +315,37 @@ console.log(JSON.stringify({
   tableHtml: collect(tableRoot).join("|"),
 }));
 """
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node is optional")
+def test_trade_exit_fills_legacy_and_explicit_fills() -> None:
+    script = f"""
+const {{ tradeExitFills }} = await import({json.dumps((_JS_DIR / "chart-series.js").as_uri())});
+const fills = [{{ kind: 'partial', quantity: 1 }}, {{ kind: 'final', quantity: 2 }}];
+const base = {{ exit: {{ date: '2026-01-01', quantity: 99 }}, quantity: 3 }};
+console.log(JSON.stringify({{
+  explicit: tradeExitFills({{ ...base, exit_fills: fills }}) === fills,
+  closed: tradeExitFills({{ ...base, exit_fills: [] }}),
+  open: tradeExitFills({{ ...base, open_at_end: true }}),
+}}));
+"""
+    out = _node_json(script)
+    assert out["explicit"] is True
+    assert out["closed"] == [
+        {
+            "date": "2026-01-01",
+            "quantity": 3,
+            "remaining_quantity": 0,
+            "kind": "final",
+            "executed": True,
+        }
+    ]
+    assert out["open"] == [
+        {
+            "date": "2026-01-01",
+            "quantity": 3,
+            "remaining_quantity": 3,
+            "kind": "terminal_mark",
+            "executed": False,
+        }
+    ]

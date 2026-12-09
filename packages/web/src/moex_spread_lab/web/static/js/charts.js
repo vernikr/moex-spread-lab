@@ -14,20 +14,9 @@ import { $, cls, COLORS, chartTime, displayTime, escapeHtml, fmt, humanCost, min
 import { buildFreeSeries, indexUnderwaterEpisodes } from './free-capital.js';
 import { NORM_PANEL, applyNormHint, spreadDisplayValues } from './normalizations.js';
 import { isIntraday, legPrice, state } from './state.js';
-import { buildMarkers, buildSeries, chartOpts, makePane, markValidationStart, paneOptions } from './chart-series.js';
+import { buildMarkers, buildSeries, chartOpts, makePane, markValidationStart, paneOptions, tradeExitFills } from './chart-series.js';
 
 export { applyNormHint };
-
-function tradeExitFills(t) {
-  if (Array.isArray(t.exit_fills) && t.exit_fills.length) return t.exit_fills;
-  return [{
-    ...t.exit,
-    quantity: t.quantity,
-    remaining_quantity: t.open_at_end ? t.quantity : 0,
-    kind: t.open_at_end ? 'terminal_mark' : 'final',
-    executed: !t.open_at_end,
-  }];
-}
 
 export function ledgerIndex() {
   const m = {};

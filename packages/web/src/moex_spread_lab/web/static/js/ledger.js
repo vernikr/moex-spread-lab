@@ -9,22 +9,12 @@ import {
   OBJECT_URL_REVOKE_MS,
 } from './constants.js';
 import { applySelectionToRows, ledgerIndex, refreshSelection } from './charts.js';
+import { tradeExitFills } from './chart-series.js';
 import { $, FILL_RU, GROUP_RU, cls, displayTime, el, escapeHtml, fmt, humanCost, humanReason, minus, pct, pp, px, rub, signed, status, underwaterDiagnostics } from './dom.js';
 import { isIntraday, proofLabel, rowPeriod, state, strategyLabel, timeframeLabel } from './state.js';
 
 const HR = '<hr style="border:0;border-top:1px solid #233648;margin:6px 0">';
 const CHIP = { win: ['win-chip', 'ПРИБЫЛЬ'], loss: ['loss-chip', 'УБЫТОК'], flat: ['flat-chip', 'В НОЛЬ'] };
-
-function tradeExitFills(t) {
-  if (Array.isArray(t.exit_fills) && t.exit_fills.length) return t.exit_fills;
-  return [{
-    ...t.exit,
-    quantity: t.quantity,
-    remaining_quantity: t.open_at_end ? t.quantity : 0,
-    kind: t.open_at_end ? 'terminal_mark' : 'final',
-    executed: !t.open_at_end,
-  }];
-}
 
 function exitBadge(fill, t) {
   if (fill.executed === false) return 'ОТМЕТКА';

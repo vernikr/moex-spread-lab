@@ -17,6 +17,7 @@ from ..base import (
     calendar_row_buffers,
     elapsed_calendar_days,
     make_calendar_trade,
+    reject_unknown_options,
 )
 
 _ZSCORE_EXTRA_OPTS = frozenset(
@@ -275,9 +276,7 @@ def _zscore_fastcore(
 def zscore_trades(
     rows: list[dict[str, Any]], *, delay: int, fill: str, **options: Any
 ) -> list[dict[str, Any]]:
-    a = set(options) - _ZSCORE_EXTRA_OPTS
-    if a:
-        raise TypeError(f"unexpected keyword argument(s): {sorted(a)}")
+    reject_unknown_options(options, _ZSCORE_EXTRA_OPTS)
     cfg = _ZscoreParams(
         delay=delay,
         fill=fill,

@@ -19,6 +19,7 @@ from moex_spread_lab.core.timeframes import get_timeframe, timeframe_for_interva
 from moex_spread_lab.core.w0 import W0Error, read_hashed_json
 from moex_spread_lab.data.lake import BarSeries
 
+from ..base import reject_unknown_options
 from ..mart_sources import mart_benchmark_rows_for
 from ..pair_mean_reversion.engine import load_contracts
 
@@ -172,9 +173,7 @@ def _normalized_series(
     far: str,
     **options: Any,
 ) -> dict[str, Any]:
-    unknown = set(options) - _NORM_EXTRA_OPTS
-    if unknown:
-        raise TypeError(f"unexpected keyword argument(s): {sorted(unknown)}")
+    reject_unknown_options(options, _NORM_EXTRA_OPTS)
     prior_dates: Collection[str] = options.get("prior_benchmark_dates", ())
     timeframe: str | None = options.get("timeframe")
     near_series = _validated_series(near_source)

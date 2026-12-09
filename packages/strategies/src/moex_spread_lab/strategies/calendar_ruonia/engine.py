@@ -15,7 +15,12 @@ from moex_spread_lab.core.constants import (
 )
 from moex_spread_lab.core.contracts import EntryBandPoint
 
-from ..base import CALENDAR_EXIT_REASONS, calendar_row_buffers, make_calendar_trade
+from ..base import (
+    CALENDAR_EXIT_REASONS,
+    calendar_row_buffers,
+    make_calendar_trade,
+    reject_unknown_options,
+)
 
 SBER_EX_DATES: tuple[tuple[date, float], ...] = (
     (date(2023, 5, 9), 25.0),
@@ -112,9 +117,7 @@ def _convergence_trades_py(
 def convergence_trades(
     rows: list[dict[str, Any]], *, threshold: float, delay: int, fill: str, **options: Any
 ) -> list[dict[str, Any]]:
-    a = set(options) - _CONVERGENCE_EXTRA_OPTS
-    if a:
-        raise TypeError(f"unexpected keyword argument(s): {sorted(a)}")
+    reject_unknown_options(options, _CONVERGENCE_EXTRA_OPTS)
     exit_days = int(options.get("exit_days", 2))
     close_at_end = bool(options.get("close_at_end", False))
     z_cache: dict[Any, Any] | None = options.get("z_cache")

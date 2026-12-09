@@ -15,6 +15,7 @@ from moex_spread_lab.core.constants import (
 )
 
 from ..base import population_rolling_stats as _rolling_stats
+from ..base import reject_unknown_options
 from .series_builder import AnalyticsError
 from .series_builder import round_value as _round
 
@@ -187,9 +188,7 @@ def _strict_str(val: Any) -> str:
 
 def parse_baseline_params(options: dict[str, Any]) -> BaselineParams:
     allowed = set(BaselineParams.__dataclass_fields__)
-    unknown = set(options) - allowed
-    if unknown:
-        raise TypeError(f"unexpected keyword argument(s): {sorted(unknown)}")
+    reject_unknown_options(options, allowed)
     raw_funding = options.get("funding_swaprates")
     if raw_funding is not None and not isinstance(raw_funding, Mapping):
         raise AnalyticsError("invalid baseline parameters")

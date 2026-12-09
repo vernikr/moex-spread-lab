@@ -30,6 +30,7 @@ from .base import (
     ZSCORE_CALENDAR_OPTIONS,
     calendar_price,
     check_calendar_observations,
+    reject_unknown_options,
     validate_parameter_map,
 )
 
@@ -330,9 +331,7 @@ def account_trades(
     profile: dict[str, Any] | None,
     **options: Any,
 ) -> dict[str, Any]:
-    f = set(options) - _ACCOUNT_OPTS
-    if f:
-        raise TypeError(f"unexpected keyword argument(s): {sorted(f)}")
+    reject_unknown_options(options, _ACCOUNT_OPTS)
     native_spread = bool(options.get("native_spread", False))
     quantity = int(options.get("quantity", 1))
     benchmark_dates: list[str] | None = options.get("benchmark_dates")
@@ -387,9 +386,7 @@ def strategy_runner(
     from .calendar_ruonia.engine import convergence_trades
     from .calendar_zscore.engine import zscore_trades
 
-    a = set(options) - _RUNNER_OPTS
-    if a:
-        raise TypeError(f"unexpected keyword argument(s): {sorted(a)}")
+    reject_unknown_options(options, _RUNNER_OPTS)
     b = float(options.get("threshold", 1.0))
     zscore_options: dict[str, Any] = options.get("zscore_options") or {}
     z_cache: dict[Any, Any] | None = options.get("z_cache")
@@ -424,9 +421,7 @@ def evaluate_variants(
     profile: dict[str, Any],
     **options: Any,
 ) -> list[dict[str, Any]]:
-    a = set(options) - _EVAL_OPTS
-    if a:
-        raise TypeError(f"unexpected keyword argument(s): {sorted(a)}")
+    reject_unknown_options(options, _EVAL_OPTS)
     native_spread = bool(options.get("native_spread", False))
     b = bool(options.get("reference_cost", True))
     c = bool(options.get("skip_dividend_windows_in_zscore", True))

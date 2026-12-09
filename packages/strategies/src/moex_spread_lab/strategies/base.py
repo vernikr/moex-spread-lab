@@ -204,6 +204,11 @@ def validate_parameter_map(
     return resolved
 
 
+def reject_unknown_options(options: Mapping[str, Any], allowed: set[str] | frozenset[str]) -> None:
+    if unknown := set(options) - allowed:
+        raise TypeError(f"unexpected keyword argument(s): {sorted(unknown)}")
+
+
 def require_finite_number(
     value: Any,
     msg: str = "Требуется конечное числовое значение.",
@@ -415,6 +420,7 @@ __all__ = [
     "evaluate_plugin_intents",
     "make_calendar_trade",
     "population_rolling_stats",
+    "reject_unknown_options",
     "require_finite_number",
     "row_ts_days",
     "validate_parameter_map",

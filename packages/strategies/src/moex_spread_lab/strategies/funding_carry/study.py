@@ -22,6 +22,7 @@ from moex_spread_lab.data.iss.catalog import (
 )
 from moex_spread_lab.data.iss.catalog import fetch_history as _iss_fetch_history
 
+from ..base import reject_unknown_options
 from ..pair_data import mart_fetch_history, mart_pair_contracts
 
 CARRY_SCHEMA = "carry-study.v1"
@@ -274,9 +275,7 @@ def build_carry_study(
         "no_clearing_dates",
         "through",
     }
-    unknown = set(options) - allowed
-    if unknown:
-        raise TypeError(f"unexpected keyword argument(s): {sorted(unknown)}")
+    reject_unknown_options(options, allowed)
     near = str(options.get("near", "CNYRUBF"))
     far = str(options.get("far", "CRZ6"))
     funding_regimes: tuple[dict[str, Any], ...] | None = options.get("funding_regimes")

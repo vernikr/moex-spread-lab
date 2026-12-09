@@ -86,6 +86,12 @@ class MartReader:
     def _table(self, name: str) -> pa.Table:
         return self._tables[name]
 
+    def _candle_table(self, relative: str) -> pa.Table:
+        return cast(
+            "pa.Table",
+            cast(Any, self._table("candles.parquet")).slice(*self._candle_ranges[relative]),
+        )
+
     def _cached(self, key: tuple[Any, ...]) -> Any:
         with self._cache_lock:
             value = self._cache.get(key)
@@ -162,10 +168,7 @@ class MartReader:
         cached: BarSeries | None = self._cached(key)
         if cached is not None:
             return cached
-        table = cast(
-            "pa.Table",
-            cast(Any, self._table("candles.parquet")).slice(*self._candle_ranges[relative]),
-        )
+        table = self._candle_table(relative)
         if requested is None:
             result = candle_series(self.root, record, _rows(table), self.digest)
         else:
@@ -192,10 +195,7 @@ class MartReader:
         cached: dict[str, list[Any]] | None = self._cached(key)
         if cached is not None:
             return cached
-        table = cast(
-            "pa.Table",
-            cast(Any, self._table("candles.parquet")).slice(*self._candle_ranges[relative]),
-        )
+        table = self._candle_table(relative)
         values = {name: table.column(name).to_pylist() for name in names}
         self._remember(key, values)
         return values
@@ -215,7 +215,7 @@ class MartReader:
         )
         if any(name not in table.column_names for name in wanted):
             raise DataLakeError(f"history page columns missing from mart: {page}")
-        result = _rows(table.select(wanted))
+        result = _rows(cast(Any, table).select(wanted))
         self._remember(key, result)
         return result
 

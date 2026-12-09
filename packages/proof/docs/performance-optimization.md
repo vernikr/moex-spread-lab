@@ -30,13 +30,18 @@ flip: pin the shrunk example, check the margin, resolve explicitly (epsilon or
 exact recalculation for borderline windows), document the case; never widen a
 tolerance silently.
 
-Floating-point discipline: IEEE-754 `double` only; compile with
-`-ffp-contract=off`; never use fast-math flags (reassociation breaks compensated
-and double-double summation; FTZ/DAZ is process-wide); divide instead of
-multiplying by reciprocals; match the host algorithm wherever parity is required
-(compensated Neumaier summation, `statistics`-compatible mean/stdev); one unified
-rounding function — round-half-even at the display unit, with NaN/Inf guards and
-`-0.0` preservation.
+Floating-point discipline: IEEE-754 `double`; compile with `-ffp-contract=off`.
+The release build also uses `-fno-math-errno`, measured bit-identical on the
+covered workloads. `-ffast-math`, `-ffinite-math-only`, `-fassociative-math`,
+and `-freciprocal-math` remain rejected. The measured associative configuration
+changed 65–93% of z values despite its speed gain. Preserve the
+reference operation order wherever strict parity is required. Pair population
+rolling z uses shifted two-pass below `n * lookback = 4e6` and the segment-anchored
+O(1) path above it (full recompute every 1024 slides); calendar sample z uses
+shifted two-pass. Calendar entry-band levels still use `statistics.mean/stdev`.
+The sizing mirror uses half-even `round2` at cents; exact decimal ties may differ
+from `round(x, 2)` by up to 0.01 RUB under the recorded owner decision. Do not
+infer broad tolerances from display precision.
 
 ## 2. Fingerprint caching layers
 
@@ -73,25 +78,27 @@ are finite automata over precomputed z arrays.
 ## 4. Native C99 kernel
 
 Dense numeric loops live in a single-file C99 extension (`_fastcore`) with no
-external build dependencies. The loader compiles lazily on first import under a
-lock with atomic file replacement, falls back transparently to the pure-Python
-mirror when no compiler or headers exist or the disable flag is set, and supports
-a sanitizer build mode for ASan/UBSan runs.
+additional Python-package dependency. On a cache miss, the loader compiles lazily
+with a host C compiler and matching Python headers under a lock, then atomically
+installs the module. It uses the Python mirror when C is disabled or no usable
+binary can be built; build failures warn. Sanitizer mode supports ASan/UBSan
+runs (LeakSanitizer is enabled in the Linux runner and disabled on macOS).
 
-- Interface: zero-copy buffer-protocol columns (typed arrays) prepared once per
-  window — no per-trial unpacking of Python objects; a scalar-only mode returns
-  tuples without allocating per-day ledger dictionaries.
-- Contents: population rolling z with compensated summation; calendar sample and
-  scan engines using double-double arithmetic (106-bit `two_sum`/`two_prod`,
-  `fma`-based, Newton refinement) matching host `statistics` to 0 ULP; the signal
-  automaton; a sizing pass with exact cents rounding (fast floor path away from
-  tie boundaries, host round-half-even inside the tie band, `copysign` for
-  `-0.0`); a recursive NaN/Inf cleaner preserving `-0.0`.
-- Scale-up options, adopted only with a measured error bound far below decision
-  margins and gated by a profile: O(1) sliding running sums for long windows
-  (bounded drift vs per-window recomputation); log-space TWR aggregation
-  (`log1p`) where annualized-percentage accuracy, not bit-exactness, is the
-  criterion.
+- Interface: typed buffer-protocol inputs avoid per-element Python conversion;
+  Python-list inputs are checked and copied into a C buffer. Scalar-only mode
+  returns compact tuples rather than per-day ledger dictionaries.
+- Contents: pair population rolling z uses shifted two-pass below the 4M
+  `n * lookback` gate and the adopted segment-anchored O(1) path above it (full
+  recompute every 1024 slides); calendar sample z uses shifted two-pass. The
+  kernel also contains calendar scan automata, sizing with `round2`, and the
+  recursive `clean_obj` cleaner. Double-double/Neumaier and `exact_round2` are
+  historical, removed machinery; strict parity tests compare the current C and
+  Python paths.
+- Adopted scale-ups: the O(1) pair path is profile-gated by `n * lookback >= 4e6`;
+  its measured drift against per-window two-pass is bounded and has no observed
+  threshold flips in the documented 1M-bar check. The log-space TWR aggregation
+  is also adopted; its current error/parity contract is recorded in
+  `docs/decisions.md` and the dated performance table.
 
 ## 5. Worker pool
 

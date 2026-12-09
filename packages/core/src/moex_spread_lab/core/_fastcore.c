@@ -716,21 +716,39 @@ static int reject_ineligible_planned_exits(const SizingBarStep *st) {
     }
     return 0;
 }
+static int apply_regular_exit(SizingBarStep *st, TradeSpec *tr) {
+    int planned = (st->i == tr->exit_idx);
+    double end_val = st->exit_spread_i;
+    double point = st->exit_point_i;
+    const double *unit_costs = st->exit_cost_i;
+    if (planned) {
+        end_val = tr->exit_spread_fill;
+        point = tr->exit_point;
+        unit_costs = tr->xc;
+    }
+    double change = 0.0;
+    if (move_trade(tr, end_val, point, st->static_point, &change) < 0) return -1;
+    Py_ssize_t quantity = tr->remaining < st->exit_capacity ? tr->remaining : st->exit_capacity;
+    double fee = 0.0;
+    if (accumulate_exit_costs(tr, unit_costs, quantity, &fee) < 0 ||
+        reduce_trade(tr, quantity) < 0) return -1;
+    st->daily += change;
+    st->cost += fee;
+    st->exit_capacity -= quantity;
+    return 0;
+}
 static int step_regular_exits(SizingBarStep *st) {
     if (!st->is_exit_elig) return reject_ineligible_planned_exits(st);
     if (st->exit_capacity <= 0) return 0;
-    for (int k = 0; k < st->open_n && st->exit_capacity > 0; k++) { TradeSpec *tr = st->open[k];
+    for (int k = 0; k < st->open_n && st->exit_capacity > 0; k++) {
+        TradeSpec *tr = st->open[k];
         if (tr->open_at_end || st->i < tr->exit_idx) continue;
-        int planned = (st->i == tr->exit_idx); double chg = 0.0;
-        double end_val = planned ? tr->exit_spread_fill : st->exit_spread_i;
-        double point = planned ? tr->exit_point : st->exit_point_i;
-        const double *unit_costs = planned ? tr->xc : st->exit_cost_i;
-        if (move_trade(tr, end_val, point, st->static_point, &chg) < 0) return -1;
-        Py_ssize_t quantity = tr->remaining < st->exit_capacity ? tr->remaining : st->exit_capacity;
-        double fee = 0.0; if (accumulate_exit_costs(tr, unit_costs, quantity, &fee) < 0 ||
-            reduce_trade(tr, quantity) < 0) return -1;
-        st->daily += chg; st->cost += fee; st->exit_capacity -= quantity;
-        if (tr->remaining == 0) { tr->actual_exit_idx = st->i; remove_open_at(st, k); k--; }
+        if (apply_regular_exit(st, tr) < 0) return -1;
+        if (tr->remaining == 0) {
+            tr->actual_exit_idx = st->i;
+            remove_open_at(st, k);
+            k--;
+        }
     }
     return 0;
 }

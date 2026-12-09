@@ -97,6 +97,7 @@ def test_ensure_compiled_uses_distinct_asan_artifact_and_scrubs_compiler_env(
     monkeypatch.setenv("LD_PRELOAD", "/tmp/libclang_rt.asan.so")
     monkeypatch.setenv("ASAN_OPTIONS", "detect_leaks=1:halt_on_error=1")
     monkeypatch.setattr(loader.shutil, "which", lambda name: "/usr/bin/clang")
+    monkeypatch.setattr(loader, "_compiler_identity", lambda cc: b"test-compiler")
     monkeypatch.setattr(loader.subprocess, "run", _fake_run)
 
     san_path = loader._ensure_compiled(tmp_path, ".so", sanitize=True)
@@ -123,6 +124,7 @@ def test_failed_rebuild_drops_stale_binary_and_warns(
         stderr = "error: expected identifier"
 
     monkeypatch.setattr(loader.shutil, "which", lambda name: "/usr/bin/clang")
+    monkeypatch.setattr(loader, "_compiler_identity", lambda cc: b"test-compiler")
     monkeypatch.setattr(loader.subprocess, "run", lambda *a, **k: _FakeCompleted())
 
     with pytest.warns(RuntimeWarning, match="falling back to pure Python"):
@@ -155,6 +157,7 @@ def test_freshness_is_content_hash_not_mtime(
         return _FakeCompleted()
 
     monkeypatch.setattr(loader.shutil, "which", lambda name: "/usr/bin/clang")
+    monkeypatch.setattr(loader, "_compiler_identity", lambda cc: b"test-compiler")
     monkeypatch.setattr(loader.subprocess, "run", _fake_run)
 
     so = loader._ensure_compiled(tmp_path, ".so", sanitize=False)
@@ -328,26 +331,45 @@ def test_clean_obj_pure_python_fallback_when_c_disabled(
 
 
 def test_fingerprint_covers_compile_flags(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A flag-only change must invalidate the cached `.so` (#506 Wave 5).
-
-    The fingerprint hashes the exact flag list next to the source bytes, so a
-    later flag change rebuilds every worker instead of silently loading a binary
-    compiled with different math semantics.
-    """
+    """A change to any effective compiler argument must invalidate the cache."""
+    monkeypatch.setattr(loader, "_compiler_identity", lambda cc: b"test-compiler")
     source = b"int x = 0;"
-    base = loader._build_fingerprint(source, sanitize=False, cc="cc")
-    assert loader._build_fingerprint(source, sanitize=False, cc="cc") == base
-    assert loader._build_fingerprint(source, sanitize=True, cc="cc") != base
-    assert loader._build_fingerprint(source, sanitize=False, cc="clang") != base
-    original = list(loader.RELEASE_MATH_FLAGS)
-    monkeypatch.setattr(loader, "RELEASE_MATH_FLAGS", [*original, "-fno-math-errno-x"])
-    flagged = loader._build_fingerprint(source, sanitize=False, cc="cc")
-    assert flagged != base, "a flag-only change must move the fingerprint"
+    base = loader._build_fingerprint(source, sanitize=False, cc="cc", inc="/inc")
+    assert loader._build_fingerprint(source, sanitize=False, cc="cc", inc="/inc") == base
+    assert loader._build_fingerprint(source, sanitize=True, cc="cc", inc="/inc") != base
+    assert loader._build_fingerprint(source, sanitize=False, cc="clang", inc="/inc") != base
+    assert loader._build_fingerprint(source, sanitize=False, cc="cc", inc="/other") != base
 
-    cmd = loader._build_compile_command(
-        "cc", "/inc", Path("_fastcore.c"), Path("out.so"), sanitize=False
+    original = loader._build_compile_command
+
+    def changed_common_flag(
+        cc: str, inc: str, c_path: Path, tmp_so: Path, *, sanitize: bool
+    ) -> list[str]:
+        command = original(cc, inc, c_path, tmp_so, sanitize=sanitize)
+        command[command.index("-ffp-contract=off")] = "-ffp-contract=on"
+        return command
+
+    monkeypatch.setattr(loader, "_build_compile_command", changed_common_flag)
+    assert loader._build_fingerprint(source, sanitize=False, cc="cc", inc="/inc") != base
+
+
+def test_fingerprint_covers_compiler_identity_and_build_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = b"int x = 0;"
+    monkeypatch.setenv("SDKROOT", "/sdk/first")
+    monkeypatch.setattr(loader, "_compiler_identity", lambda cc: b"clang version one")
+    base = loader._build_fingerprint(source, sanitize=False, cc="/toolchain/clang", inc="/inc")
+
+    monkeypatch.setattr(loader, "_compiler_identity", lambda cc: b"clang version two")
+    assert (
+        loader._build_fingerprint(source, sanitize=False, cc="/toolchain/clang", inc="/inc") != base
     )
-    assert "-fno-math-errno" in cmd
+    monkeypatch.setattr(loader, "_compiler_identity", lambda cc: b"clang version one")
+    monkeypatch.setenv("SDKROOT", "/sdk/second")
+    assert (
+        loader._build_fingerprint(source, sanitize=False, cc="/toolchain/clang", inc="/inc") != base
+    )
 
 
 def test_flag_only_change_triggers_rebuild(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -367,6 +389,7 @@ def test_flag_only_change_triggers_rebuild(tmp_path: Path, monkeypatch: pytest.M
         return _FakeCompleted()
 
     monkeypatch.setattr(loader.shutil, "which", lambda name: "/usr/bin/clang")
+    monkeypatch.setattr(loader, "_compiler_identity", lambda cc: b"test-compiler")
     monkeypatch.setattr(loader.subprocess, "run", _fake_run)
 
     first = loader._ensure_compiled(tmp_path, ".so", sanitize=False)
@@ -377,8 +400,17 @@ def test_flag_only_change_triggers_rebuild(tmp_path: Path, monkeypatch: pytest.M
     assert again.read_bytes() == b"binary-1"
     assert len(builds) == 1
 
-    # Flag-only change: the fingerprint moves and the binary rebuilds.
-    monkeypatch.setattr(loader, "RELEASE_MATH_FLAGS", [*loader.RELEASE_MATH_FLAGS, "-O2"])
+    # A command flag outside the math-flag lists must also invalidate the binary.
+    original = loader._build_compile_command
+
+    def changed_common_flag(
+        cc: str, inc: str, source: Path, output: Path, *, sanitize: bool
+    ) -> list[str]:
+        command = original(cc, inc, source, output, sanitize=sanitize)
+        command[command.index("-ffp-contract=off")] = "-ffp-contract=on"
+        return command
+
+    monkeypatch.setattr(loader, "_build_compile_command", changed_common_flag)
     rebuilt = loader._ensure_compiled(tmp_path, ".so", sanitize=False)
     assert rebuilt.read_bytes() == b"binary-2", "flag-only change must rebuild the cached .so"
     assert len(builds) == 2

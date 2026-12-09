@@ -96,6 +96,37 @@ def _compiler_env() -> dict[str, str]:
     return {key: value for key, value in os.environ.items() if key not in excluded}
 
 
+_COMPILER_FINGERPRINT_ENV = (
+    "CPATH",
+    "C_INCLUDE_PATH",
+    "LIBRARY_PATH",
+    "COMPILER_PATH",
+    "GCC_EXEC_PREFIX",
+    "CCC_OVERRIDE_OPTIONS",
+    "SDKROOT",
+    "DEVELOPER_DIR",
+    "MACOSX_DEPLOYMENT_TARGET",
+    "MACOSX_SDK_VERSION",
+)
+
+
+def _compiler_identity(cc: str) -> bytes:
+    """Return the compiler driver's version/target identity for cache invalidation."""
+    try:
+        result = subprocess.run(
+            [cc, "--version"],
+            env=_compiler_env(),
+            check=False,
+            capture_output=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"{type(exc).__name__}:{exc}".encode("utf-8", errors="replace")
+    return (
+        str(result.returncode).encode("ascii") + b"\x00" + result.stdout + b"\x00" + result.stderr
+    )
+
+
 def _read_stamp(path: Path) -> str | None:
     try:
         return path.read_text(encoding="utf-8").strip() or None
@@ -109,14 +140,15 @@ def _write_stamp(path: Path, value: str) -> None:
         path.write_text(value + "\n", encoding="utf-8")
 
 
-def _build_fingerprint(c_bytes: bytes, *, sanitize: bool, cc: str) -> str:
-    """Hash everything a cached `.so` depends on, including the exact flag list.
-
-    A flag-only change (e.g. a new math flag) must invalidate the cached binary,
-    so the fingerprint covers the shared flag constants plus the mode-specific
-    command flags. `-march=native` would additionally require CPU identity; it
-    is not used, so the flags list alone is sufficient.
-    """
+def _build_fingerprint(c_bytes: bytes, *, sanitize: bool, cc: str, inc: str | None = None) -> str:
+    """Hash source, interpreter, compiler and the effective compile arguments."""
+    include = inc if inc is not None else (sysconfig.get_path("include") or "")
+    args = _build_compile_command(
+        cc, include, Path("_fastcore.c"), Path("_fastcore.so"), sanitize=sanitize
+    )[1:]
+    args.remove("_fastcore.c")
+    output = args.index("-o")
+    del args[output : output + 2]
     digest = hashlib.sha256()
     digest.update(c_bytes)
     digest.update(b"\x00")
@@ -126,10 +158,19 @@ def _build_fingerprint(c_bytes: bytes, *, sanitize: bool, cc: str) -> str:
     digest.update(b"\x00")
     digest.update(cc.encode("utf-8"))
     digest.update(b"\x00")
-    digest.update(" ".join(SANITIZE_MATH_FLAGS if sanitize else RELEASE_MATH_FLAGS).encode("utf-8"))
-    if sanitize:
+    digest.update(_compiler_identity(cc))
+    digest.update(b"\x00")
+    digest.update(sys.platform.encode("utf-8"))
+    digest.update(b"\x00")
+    digest.update(sysconfig.get_platform().encode("utf-8"))
+    digest.update(b"\x00")
+    for name in _COMPILER_FINGERPRINT_ENV:
+        digest.update(name.encode("ascii"))
+        digest.update(b"=")
+        value = os.environ.get(name)
+        digest.update(b"<unset>" if value is None else os.fsencode(value))
         digest.update(b"\x00")
-        digest.update(" ".join(SANITIZE_EXTRA_FLAGS).encode("utf-8"))
+    digest.update(b"\x00".join(arg.encode("utf-8") for arg in args))
     return digest.hexdigest()
 
 
@@ -160,7 +201,7 @@ def _ensure_compiled(pkg_dir: Path, ext: str, *, sanitize: bool) -> Path:
                 "MOEX_FASTCORE_SANITIZE=1 requires clang and Python development headers"
             )
         return so_path
-    desired = _build_fingerprint(c_bytes, sanitize=sanitize, cc=cc)
+    desired = _build_fingerprint(c_bytes, sanitize=sanitize, cc=cc, inc=inc)
     if so_path.is_file() and _read_stamp(stamp_path) == desired:
         return so_path
     if _read_stamp(fail_path) == desired:

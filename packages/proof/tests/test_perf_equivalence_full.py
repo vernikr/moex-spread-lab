@@ -146,7 +146,7 @@ class ProofPerfEquivalenceFastcoreTests(unittest.TestCase):
             )
 
             # 5) Calendar 1h strategy_search (zscore_mean_reversion + convergence_to_ruonia)
-            #    C double-double sample stdev/mean + scalar_only sizing vs pure Python fallback
+            #    C shifted two-pass sample stdev/mean + round2 sizing vs pure-Python fallback
             cal_req = calendar_spread_request(
                 optimize_strategy=True,
                 targets=[

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from array import array
 from copy import deepcopy
-from datetime import date, timedelta
 from typing import Any
 from unittest.mock import patch
 
@@ -16,86 +15,13 @@ from moex_spread_lab.accounting.sizing_fast import Terms, size_proof_fast_c
 from moex_spread_lab.core import _fastcore_loader as loader
 from moex_spread_lab.core.constants import MAX_OPEN_TRADES
 from moex_spread_lab.core.settings import ResearchSettings
+from unit_fixtures import unit_proof as _make_unit
 
 
-def _make_unit(
-    near: tuple[float, ...],
-    entries: tuple[tuple[int, int], ...],
-    *,
-    margin: float = 5000.0,
-    marks: tuple[float, ...] | None = None,
-    fill: str = "next_open",
-) -> tuple[dict, dict[str, float], dict[str, dict]]:
-    days = [(date(2026, 1, 1) + timedelta(days=i)).isoformat() for i in range(len(near))]
-    rows = [
-        {
-            "date": day,
-            "near": px,
-            "far": 50000.0,
-            "spread": px - 50000.0,
-            "near_open": px,
-            "far_open": 50000.0,
-            "volume_eligible": True,
-            "spread_volume": 1_000_000,
-            "near_volume": 1_000_000,
-            "far_volume": 1_000_000,
-            "funding_rub": None,
-            "funding_contracts": 0,
-        }
-        for day, px in zip(days, near, strict=True)
-    ]
-
-    def _fill(idx: int) -> dict:
-        return {
-            "date": days[idx],
-            "near_price": near[idx],
-            "far_price": 50000.0,
-            "spread_fill": near[idx] - 50000.0,
-            "costs": {},
-        }
-
-    trades = [
-        {
-            "number": num,
-            "quantity": 1,
-            "side": "long_spread",
-            "entry": _fill(a),
-            "exit": _fill(b),
-            "margin_rub": margin,
-            "open_at_end": False,
-            "signal": {"kind": "synthetic", "date": days[a]},
-        }
-        for num, (a, b) in enumerate(entries, 1)
-    ]
-    unit = {
-        "run_id": "unit-v4",
-        "universe": "pair_screen",
-        "selection": {
-            "universe": "pair_screen",
-            "strategy": "mean_reversion",
-            "parameters": {},
-            "fill": fill,
-        },
-        "instrument": {"near": "SRZ6", "far": "GZZ6"},
-        "contract": {},
-        "window": {},
-        "series": rows,
-        "trades": trades,
-        "summary": {},
-        "notes": [],
-    }
-    contracts = {
-        secid: {
-            "secid": secid,
-            "tick_size": 1.0,
-            "tick_value": margin / 5000.0,
-            "initial_margin": None,
-            "tariff_group": "stock",
-        }
-        for secid in ("SRZ6", "GZZ6")
-    }
-    day_marks = dict(zip(days, marks, strict=True)) if marks else dict.fromkeys(days, 1.0)
-    return unit, day_marks, contracts
+def _set_volumes(unit: dict, volumes: float | tuple[float, ...]) -> None:
+    for index, row in enumerate(unit["series"]):
+        volume = volumes[index] if isinstance(volumes, tuple) else volumes
+        row.update(spread_volume=volume, near_volume=volume, far_volume=volume)
 
 
 def _assert_three_way_parity(
@@ -275,8 +201,7 @@ def test_concurrent_entry_dates_are_sized_against_one_shared_budget() -> None:
     # A tiny reference volume makes the entry volume cap bind at 1 spread, so the
     # first same-day trade does not consume the whole account and the second can
     # still open against the wealth left over.
-    for row in unit["series"]:
-        row.update(spread_volume=20.0, near_volume=20.0, far_volume=20.0)
+    _set_volumes(unit, 20.0)
     settings = ResearchSettings()
     # The two same-day entries must both be accepted (not fail-closed).
     full = size_proof(deepcopy(unit), marks, settings, contracts, metrics_only=False)
@@ -299,8 +224,7 @@ def test_prior_bar_margin_and_exit_cost_reserve_cannot_be_reused() -> None:
         entries=((0, 3), (1, 4), (2, 5)),
         margin=5000.0,
     )
-    for row in unit["series"]:
-        row.update(spread_volume=40.0, near_volume=40.0, far_volume=40.0)
+    _set_volumes(unit, 40.0)
     settings = ResearchSettings(initial_capital_rub=12000.0, entry_volume_cap_percent=5.0)
     proof = _assert_three_way_parity(unit, marks, contracts, settings)
     assert [trade["quantity"] for trade in proof["trades"]] == [2]
@@ -314,8 +238,7 @@ def test_partial_exit_releases_its_stored_margin_on_an_unmarkable_row() -> None:
         entries=((0, 1), (0, 2)),
         margin=5000.0,
     )
-    for row in unit["series"]:
-        row.update(spread_volume=20.0, near_volume=20.0, far_volume=20.0)
+    _set_volumes(unit, 20.0)
     unit["series"][1].update(volume_eligible=False, entry_eligible=False, exit_eligible=True)
     proof = _assert_three_way_parity(unit, marks, contracts)
     assert [row["posted_margin_rub"] for row in proof["ledger"]] == [10000.0, 5000.0, 0.0]
@@ -328,8 +251,7 @@ def test_remaining_trade_close_mark_cannot_finance_an_earlier_reentry() -> None:
         margin=4000.0,
     )
     unit["trades"][1]["side"] = "short_spread"
-    for row in unit["series"]:
-        row.update(spread_volume=20.0, near_volume=20.0, far_volume=20.0)
+    _set_volumes(unit, 20.0)
     settings = ResearchSettings(initial_capital_rub=10000.0, entry_volume_cap_percent=5.0)
     proof = _assert_three_way_parity(unit, marks, contracts, settings)
     assert len(proof["trades"]) == 2
@@ -351,8 +273,7 @@ def test_funding_applies_to_every_trade_live_at_clearing() -> None:
         entries=((0, 3), (1, 3)),
         margin=5000.0,
     )
-    for row in unit["series"]:
-        row.update(spread_volume=20.0, near_volume=20.0, far_volume=20.0)
+    _set_volumes(unit, 20.0)
     unit["series"][2].update(funding_rub=10.0, funding_contracts=1)
     proof = _assert_three_way_parity(unit, marks, contracts)
     assert [(trade["quantity"], trade["funding_rub"]) for trade in proof["trades"]] == [
@@ -369,8 +290,7 @@ def test_open_trade_capacity_is_identical_in_python_and_c99() -> None:
         entries=tuple((0, 2) for _ in range(MAX_OPEN_TRADES + 1)),
         margin=100.0,
     )
-    for row in unit["series"]:
-        row.update(spread_volume=1.0, near_volume=1.0, far_volume=1.0)
+    _set_volumes(unit, 1.0)
     settings = ResearchSettings(
         initial_capital_rub=1_000_000.0,
         entry_volume_cap_percent=100.0,
@@ -573,8 +493,7 @@ def test_zero_cap_exit_stays_live_then_liquidates_across_later_bars() -> None:
         entries=((0, 1),),
         margin=5000.0,
     )
-    for row, volume in zip(unit["series"], (100.0, 12.0, 40.0, 20.0, 40.0), strict=True):
-        row.update(spread_volume=volume, near_volume=volume, far_volume=volume)
+    _set_volumes(unit, (100.0, 12.0, 40.0, 20.0, 40.0))
     unit["series"][1].update(funding_rub=10.0, funding_contracts=1)
     unit["series"][2].update(funding_rub=10.0, funding_contracts=1)
 
@@ -609,8 +528,7 @@ def test_competing_exits_share_fifo_capacity_for_34_plus_1_contracts() -> None:
         entries=((0, 2), (1, 2)),
         margin=5000.0,
     )
-    for row, volume in zip(unit["series"], (680.0, 20.0, 12.0, 20.0, 680.0), strict=True):
-        row.update(spread_volume=volume, near_volume=volume, far_volume=volume)
+    _set_volumes(unit, (680.0, 20.0, 12.0, 20.0, 680.0))
     settings = ResearchSettings(initial_capital_rub=180000.0, entry_volume_cap_percent=5.0)
 
     proof = _assert_three_way_parity(unit, marks, contracts, settings)
@@ -638,8 +556,7 @@ def test_unfilled_remainder_is_terminally_marked_but_not_reported_as_executed() 
         entries=((0, 1),),
         margin=5000.0,
     )
-    for row, volume in zip(unit["series"], (100.0, 12.0, 20.0, 12.0), strict=True):
-        row.update(spread_volume=volume, near_volume=volume, far_volume=volume)
+    _set_volumes(unit, (100.0, 12.0, 20.0, 12.0))
     unit["series"][2].update(funding_rub=10.0, funding_contracts=1)
 
     proof = _assert_three_way_parity(unit, marks, contracts)

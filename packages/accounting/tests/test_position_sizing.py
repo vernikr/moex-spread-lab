@@ -5,11 +5,11 @@ import tempfile
 import time
 import unittest
 from copy import deepcopy
-from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
 from moex_spread_lab.accounting.position_sizing import maximum_quantity, size_proof
+from moex_spread_lab.core import _fastcore_loader as loader
 from moex_spread_lab.core.settings import (
     ResearchSettings,
     read_settings,
@@ -17,79 +17,7 @@ from moex_spread_lab.core.settings import (
     settings_path,
 )
 from moex_spread_lab.core.w0 import W0Error
-
-
-def unit_proof(near=(50000, 49000, 49000, 49200), entries=((0, 1), (2, 3)), *, margin=5000):
-    days = [(date(2026, 1, 1) + timedelta(days=i)).isoformat() for i in range(len(near))]
-    rows = [
-        {
-            "date": d,
-            "near": n,
-            "far": 50000,
-            "spread": n - 50000,
-            "near_open": n,
-            "far_open": 50000,
-            "volume_eligible": True,
-            "spread_volume": 1_000_000,
-            "near_volume": 1_000_000,
-            "far_volume": 1_000_000,
-            "funding_rub": None,
-            "funding_contracts": 0,
-        }
-        for d, n in zip(days, near, strict=True)
-    ]
-    trades = []
-    for number, (a, b) in enumerate(entries, 1):
-
-        def fill(i):
-            return {
-                "date": days[i],
-                "near_price": near[i],
-                "far_price": 50000,
-                "spread_fill": near[i] - 50000,
-                "costs": {},
-            }
-
-        trades.append(
-            {
-                "number": number,
-                "quantity": 1,
-                "side": "long_spread",
-                "entry": fill(a),
-                "exit": fill(b),
-                "margin_rub": margin,
-                "open_at_end": False,
-                "signal": {"kind": "synthetic", "date": days[a]},
-            }
-        )
-    proof = {
-        "run_id": "unit-intents",
-        "universe": "pair_screen",
-        "selection": {
-            "universe": "pair_screen",
-            "strategy": "mean_reversion",
-            "parameters": {},
-            "fill": "next_open",
-        },
-        "instrument": {"near": "SRZ6", "far": "GZZ6"},
-        "contract": {},
-        "window": {},
-        "series": rows,
-        "trades": trades,
-        "summary": {},
-        "notes": [],
-    }
-    contracts = {
-        s: {
-            "secid": s,
-            "tick_size": 1.0,
-            "tick_value": margin / 5000,
-            "initial_margin": None,
-            "tariff_group": "stock",
-        }
-        for s in ("SRZ6", "GZZ6")
-    }
-    return proof, dict.fromkeys(days, 1.0), contracts
+from unit_fixtures import direct_kernel_metrics, unit_proof
 
 
 def native_proof(*, entries=((0, 1),)):
@@ -572,33 +500,10 @@ class SameBarRoundTripTests(unittest.TestCase):
 
         # The kernel refuses too (defense in depth for direct callers, e.g. plugins):
         # it must not silently leave the position open and misreport "overlap" later.
-        from array import array
-
-        from moex_spread_lab.core import _fastcore_loader as loader
-
-        fastcore = loader.load_fastcore()
-        if fastcore is None:
+        if loader.load_fastcore() is None:
             self.skipTest("_fastcore extension must load for the direct-kernel check")
-        dates = [f"2026-01-0{i + 1}" for i in range(6)]
-        rows = [{"funding_rub": None, "funding_contracts": 0} for _ in range(6)]
-        specs = [(0, 1, 3, 1, False, 10.0, 12.0, 2500.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0)]
         with self.assertRaisesRegex(ValueError, "exit bar is not exit-eligible"):
-            fastcore.size_proof_metrics(
-                dates,
-                array("d", [100.0] * 6),
-                array("d", [0.0] * 6),
-                array("d", [1.0] * 6),
-                array("d", [1000.0] * 6),
-                array("B", [1, 1, 1, 1, 1, 1]),
-                array("B", [1, 1, 1, 1, 1, 1]),
-                array("B", [1, 1, 1, 0, 1, 1]),
-                array("i", [100000] * 6),
-                rows,
-                specs,
-                30000.0,
-                False,
-                True,
-            )
+            direct_kernel_metrics([1, 1, 1, 0, 1, 1], [100000] * 6, 30000.0)
 
 
 class SizingSettingsTests(unittest.TestCase):
@@ -652,32 +557,10 @@ class BoundedQuantitySearchTests(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 2.0)
 
     def test_kernel_and_python_stop_at_the_same_ceiling(self):
-        from array import array
-
-        from moex_spread_lab.core import _fastcore_loader as loader
         from moex_spread_lab.core.constants import SIZING_QUANTITY_CEILING
 
-        fastcore = loader.load_fastcore()
-        if fastcore is None:
+        if loader.load_fastcore() is None:
             self.skipTest("_fastcore extension must load for the direct-kernel check")
-        dates = [f"2026-01-0{i + 1}" for i in range(6)]
-        rows = [{"funding_rub": None, "funding_contracts": 0} for _ in range(6)]
-        specs = [(0, 1, 3, 1, False, 10.0, 12.0, 2500.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0)]
-        _, trades = fastcore.size_proof_metrics(
-            dates,
-            array("d", [100.0] * 6),
-            array("d", [0.0] * 6),
-            array("d", [1.0] * 6),
-            array("d", [1000.0] * 6),
-            array("B", [1] * 6),
-            array("B", [1] * 6),
-            array("B", [1, 1, 1, 1, 1, 1]),
-            array("i", [10_000_000] * 6),
-            rows,
-            specs,
-            1e300,
-            False,
-            True,
-        )
+        _, trades = direct_kernel_metrics([1] * 6, [10_000_000] * 6, 1e300)
         self.assertEqual(trades[0][1], SIZING_QUANTITY_CEILING)
         self.assertEqual(trades[0][1], maximum_quantity(1e300, 2500.0, {}))

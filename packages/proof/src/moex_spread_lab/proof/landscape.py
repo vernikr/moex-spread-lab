@@ -4,7 +4,7 @@ numeric search domain for one tunable strategy or execution parameter."""
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol, cast
 
@@ -95,14 +95,13 @@ class Landscape:
         return self.cache[key]
 
     def profile(self, values: _Point, name: str) -> _Payload:
-        axis, value = self.axes[name], values[name]
+        axis = self.axes[name]
+        value = values[name]
         base = self.measure(values)
-        readings: list[_Payload] = []
-        for offset in (-2, -1, 1, 2):
-            neighbor = round(value + offset * axis.step, 6)
-            other: dict[str, float] = {**values, name: neighbor}
-            if axis.contains(neighbor) and ordered(other):
-                readings.append({"value": neighbor, **self.measure(other)})
+        readings: list[_Payload] = [
+            {"value": neighbor, **self.measure(other)}
+            for neighbor, other in _neighbors(self, values, name)
+        ]
         valid: list[float] = [
             cast(float, r["utility"]) for r in readings if r["utility"] is not None
         ]
@@ -136,6 +135,18 @@ class Landscape:
         }
 
 
+def _neighbors(
+    land: Landscape, point: _Point, name: str
+) -> Iterator[tuple[float, dict[str, float]]]:
+    """In-grid, in-order neighbour values of ``point`` along one axis, nearest first."""
+    axis, value = land.axes[name], point[name]
+    for offset in (-2, -1, 1, 2):
+        neighbor = round(value + offset * axis.step, 6)
+        other: dict[str, float] = {**point, name: neighbor}
+        if axis.contains(neighbor) and ordered(other):
+            yield neighbor, other
+
+
 def probe_points(land: Landscape, point: _Point) -> list[_Point]:
     # Count deterministic neighbor probes upfront for monotonic progress updates.
     probe_points: list[_Point] = []
@@ -144,16 +155,12 @@ def probe_points(land: Landscape, point: _Point) -> list[_Point]:
     if center_key not in land.cache:
         seen.add(center_key)
         probe_points.append(point)
-    for name, axis in land.axes.items():
-        value = point[name]
-        for offset in (-2, -1, 1, 2):
-            neighbor = round(value + offset * axis.step, 6)
-            other: dict[str, float] = {**point, name: neighbor}
-            if axis.contains(neighbor) and ordered(other):
-                key = tuple(other[n] for n in land.axes)
-                if key not in land.cache and key not in seen:
-                    seen.add(key)
-                    probe_points.append(other)
+    for name in land.axes:
+        for _, other in _neighbors(land, point, name):
+            key = tuple(other[n] for n in land.axes)
+            if key not in land.cache and key not in seen:
+                seen.add(key)
+                probe_points.append(other)
     return probe_points
 
 

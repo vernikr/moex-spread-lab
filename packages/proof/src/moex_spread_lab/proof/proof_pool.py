@@ -13,13 +13,13 @@ import weakref
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from pathlib import Path
-from statistics import fmean
 from typing import Any, cast
 
 from moex_spread_lab.core.constants import MIN_POOL_BARS, MIN_POOL_WINDOWS, POLL_INTERVAL_S
 from moex_spread_lab.core.settings import ResearchSettings
 from moex_spread_lab.data.lake.bar_types import resolve_h1_source
 
+from .cohort_reporting import score_payload
 from .worker_cohort import (
     worker_eval_indices,
     worker_eval_plateau_batch,
@@ -134,19 +134,6 @@ def await_chunks[*Ts](
 
 def failure_payload(failure: EvalFailure) -> Obj:
     return {"utility": None, "rank_score": None, "reason": f"{failure[1]}: {failure[2]}"}
-
-
-def score_payload(scores: list[EvalScore]) -> Obj:
-    scores.sort(key=lambda item: item[0])
-    ordered = [item[1] for item in scores]
-    exposed = any(item[2] for item in scores)
-    score = ordered[0] if len(ordered) == 1 else fmean(ordered)
-    return {
-        "rank_score": score,
-        "by_window_pp": ordered,
-        "utility": score if exposed else None,
-        **({} if exposed else {"reason": "Открытого спреда не было на обучении."}),
-    }
 
 
 def combine_shards(

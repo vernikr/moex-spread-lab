@@ -63,6 +63,17 @@ def _has_unavailable(value: Any) -> bool:
     return False
 
 
+def _env_snapshot() -> dict[str, str | None]:
+    """The environment variables that can change a cached proof result."""
+    return {name: os.environ.get(name) for name in _ENV_KEYS}
+
+
+def _verify_environment(snapshot: dict[str, str | None]) -> None:
+    """Refuse a cached result computed under a different calculation environment."""
+    if snapshot != _env_snapshot():
+        raise W0Error("Calculation environment changed during proof calculation")
+
+
 def _verify_snapshot(root: Path, epoch: str, registry: Any) -> None:
     if require_mart(root).digest != epoch:
         raise W0Error("Data Mart changed during proof calculation")
@@ -90,7 +101,7 @@ def _execute_cached(
         # search-only preferences never reach them, so they must not split the key.
         "settings": settings.metadata(),
         "runtime": runtime_signature(),
-        "environment": {name: os.environ.get(name) for name in _ENV_KEYS},
+        "environment": _env_snapshot(),
     }
     eligible = (
         cache_enabled
@@ -109,14 +120,12 @@ def _execute_cached(
     check_cancelled()
     if hit is not None:
         _verify_snapshot(root, epoch, registry)
-        if key["environment"] != {name: os.environ.get(name) for name in _ENV_KEYS}:
-            raise W0Error("Calculation environment changed during proof calculation")
+        _verify_environment(key["environment"])
         return hit
     result = calculate(settings)
     check_cancelled()
     _verify_snapshot(root, epoch, registry)
-    if key["environment"] != {name: os.environ.get(name) for name in _ENV_KEYS}:
-        raise W0Error("Calculation environment changed during proof calculation")
+    _verify_environment(key["environment"])
     if (
         cache is not None
         and os.environ.get("MOEX_DERIVED_CACHE") != "0"

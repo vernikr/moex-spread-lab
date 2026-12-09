@@ -192,3 +192,17 @@ _unavailable = unavailable
 
 # Typed internal exports used by other proof modules.
 shared_unavailable = _unavailable
+
+
+def score_payload(scores: list[tuple[int, float, bool]]) -> dict[str, Any]:
+    """Aggregate member scores in window order: mean rank, exposed flag, by-window list."""
+    scores.sort(key=lambda item: item[0])
+    ordered = [item[1] for item in scores]
+    exposed = any(item[2] for item in scores)
+    score = ordered[0] if len(ordered) == 1 else fmean(ordered)
+    return {
+        "rank_score": score,
+        "by_window_pp": ordered,
+        "utility": score if exposed else None,
+        **({} if exposed else {"reason": "Открытого спреда не было на обучении."}),
+    }

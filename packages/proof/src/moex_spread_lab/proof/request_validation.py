@@ -56,6 +56,16 @@ def compact_result(proof: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def check_sizing_request(request: Mapping[str, Any]) -> None:
+    """Reject sizing modes a request-scoped replay cannot honour."""
+    if request.get("sizing") not in (None, AUTO_SIZING):
+        raise W0Error("Неизвестный режим расчёта размера позиции.")
+    if request.get("quantity") is not None:
+        raise W0Error(
+            "Фиксированное количество контрактов не поддерживается: размер всегда по свободному капиталу."
+        )
+
+
 def _validate_options(request: _Request) -> None:
     if "optimize_strategy" in request and type(request["optimize_strategy"]) is not bool:
         raise W0Error("optimize_strategy: укажите true или false.")
@@ -72,12 +82,7 @@ def _validate_options(request: _Request) -> None:
         "same_day_settlement",
     ):
         raise W0Error("Неизвестное исполнение.")
-    if request.get("sizing") not in (None, AUTO_SIZING):
-        raise W0Error("Неизвестный режим расчёта размера позиции.")
-    if request.get("quantity") is not None:
-        raise W0Error(
-            "Фиксированное количество контрактов не поддерживается: размер всегда по свободному капиталу."
-        )
+    check_sizing_request(request)
 
 
 def _validate_parameters(request: _Request, registry: StrategyRegistry | None) -> None:

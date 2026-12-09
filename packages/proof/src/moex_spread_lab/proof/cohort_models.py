@@ -41,16 +41,17 @@ class _LocalMemberCase(_MemberCase, Protocol):
     def report(self, point: PointValues) -> dict[str, Any]: ...
 
 
-def _translate_parameters(params: PointValues, strategy: str) -> dict[str, Any]:
+def translate[ValueT](params: Mapping[str, ValueT], strategy: str) -> dict[str, ValueT]:
     """Rename shared parameter names to ``strategy``'s declared spelling."""
-    result = dict(params)
+    aliases: Mapping[str, str]
     try:
         from .strategy_catalog import resolve_strategy_registry
 
-        plugin = resolve_strategy_registry(None).get(strategy)
+        aliases = plugin_parameter_aliases(resolve_strategy_registry(None).get(strategy))
     except W0Error:
-        return result
-    for source, target in plugin_parameter_aliases(plugin).items():
+        aliases = {}
+    result = dict(params)
+    for source, target in aliases.items():
         if source in result:
             result[target] = result.pop(source)
     return result
@@ -117,7 +118,7 @@ class Cohort:
         for idx, (target, case) in enumerate(self.members, start=1):
             check_cancelled()
             member = cast(_LocalMemberCase, case)
-            local = _translate_parameters(point, member.request["strategy"])
+            local = translate(point, member.request["strategy"])
             selection: dict[str, Any] = {
                 **member.full["selection"],
                 "parameters": {k: local[k] for k in member.strategy_axes},
@@ -186,7 +187,7 @@ class RemoteCohort(Cohort):
         return [
             (
                 tuple(probe[name] for name in self.land.axes),
-                {strat: _translate_parameters(probe, strat) for strat in self.distinct_strategies},
+                {strat: translate(probe, strat) for strat in self.distinct_strategies},
             )
             for probe in probe_points(self.land, point)
         ]
@@ -223,9 +224,7 @@ class RemoteCohort(Cohort):
         check_cancelled: CancelCheck,
         on_progress: ProgressCallback | None = None,
     ) -> tuple[list[dict[str, Any]], bool, dict[str, Any] | None]:
-        point_by_strat = {
-            strat: _translate_parameters(point, strat) for strat in self.distinct_strategies
-        }
+        point_by_strat = {strat: translate(point, strat) for strat in self.distinct_strategies}
         results = cast("CohortWorkerPool", self.pool).report_cohort(
             cast(dict[str, Any], self.cohort_state),
             point_by_strat,

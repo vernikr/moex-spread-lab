@@ -48,6 +48,11 @@ def _row_free_and_posted(row: dict[str, Any]) -> tuple[float, float]:
     return float(row["free_cash_rub"]), float(row["posted_margin_rub"])
 
 
+_NO_ANNUAL_ESTIMATE = (
+    "Нет положительного капитала или календарного интервала для годовой доходности."
+)
+
+
 def _topup_hurdle_series(
     rows: list[dict[str, Any]], marks: dict[str, float], initial: float
 ) -> list[float]:
@@ -94,7 +99,7 @@ def excess_curve(proof: dict[str, Any], marks: dict[str, float]) -> dict[str, fl
     start: float = marks[ledger[0]["date"]]
     topups = _topup_hurdle_series(ledger, marks, initial)
     return {
-        r["date"]: r["account_value_rub"] - initial * marks[r["date"]] / start - (h if h else 0.0)
+        r["date"]: r["account_value_rub"] - initial * marks[r["date"]] / start - h
         for r, h in zip(ledger, topups, strict=True)
     }
 
@@ -176,13 +181,18 @@ def _annual_result(strategy: float, benchmark: float, days: float) -> dict[str, 
     }
 
 
+def _calendar_days(start: str, end: str) -> float:
+    """Fractional calendar days between two ISO timestamps."""
+    return (as_datetime(end) - as_datetime(start)).total_seconds() / 86400
+
+
 def annualize(
     opening: float, closing: float, anchor_price: float, end_price: float, start: str, end: str
 ) -> dict[str, float] | str:
     """Annualized strategy and LQDT returns, or the reason no finite estimate exists."""
-    days = (as_datetime(end) - as_datetime(start)).total_seconds() / 86400
+    days = _calendar_days(start, end)
     if days <= 0 or min(opening, closing) <= 0:
-        return "Нет положительного капитала или календарного интервала для годовой доходности."
+        return _NO_ANNUAL_ESTIMATE
     try:
         strategy = _growth(closing / opening, 365 / days)
         benchmark = _growth(end_price / anchor_price, 365 / days)
@@ -204,14 +214,14 @@ def annualize_twr(
     identical between the Python and C99 scalar engines (same libm `log` on the
     platform, same operation order), so no mantissa quantization is needed.
     """
-    days = (as_datetime(end) - as_datetime(start)).total_seconds() / 86400
+    days = _calendar_days(start, end)
     # Python and the C99 scalar kernel can differ by one or two binary ULPs in the
     # accumulated log sum (frexp products quantized the same drift away before
     # Wave 4). Quantize below material precision so both public rankings stay
     # byte-identical across engines; the grid costs <=1e-13 pp of annualized value.
     log_factor = round(log_factor, 15)
     if days <= 0 or not math.isfinite(log_factor):
-        return "Нет положительного капитала или календарного интервала для годовой доходности."
+        return _NO_ANNUAL_ESTIMATE
     try:
         strategy = 100 * math.expm1((365 / days) * log_factor)
         benchmark = _growth(end_price / anchor_price, 365 / days)

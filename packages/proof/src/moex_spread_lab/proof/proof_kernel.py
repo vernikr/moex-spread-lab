@@ -12,7 +12,7 @@ import secrets
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import Any
+from typing import Any, cast
 
 import rustuna
 
@@ -28,6 +28,7 @@ from moex_spread_lab.core.settings import (
 )
 from moex_spread_lab.core.timeframes import get_timeframe as get_timeframe
 from moex_spread_lab.core.w0 import W0Error, run_id
+from moex_spread_lab.strategies.funding_carry.study import CarryStrategyError
 
 from .evaluation import METHOD, annualize, annualize_twr, excess_curve
 from .evaluation import account_checks as account_checks
@@ -133,6 +134,27 @@ def measure_scalar_train(
 
 
 SEED = PROOF_SEED
+
+
+def clamped_case[WindowT](
+    window_factory: Callable[..., WindowT],
+    service: Any,
+    native: dict[str, Any],
+    strategy_axes: Mapping[str, Any],
+    *tail: Any,
+) -> WindowT:
+    """Clamp the seed to the strategy axes, retrying ``funding_only`` with lookback 5."""
+    strategy = cast(str, native["strategy"])
+    initial: dict[str, Any] = dict(cast(Mapping[str, Any], native["parameters"]))
+    for name, axis in strategy_axes[strategy].items():
+        if name in initial:
+            initial[name] = min(axis.high, max(axis.low, initial[name]))
+    try:
+        return window_factory(service, {**native, "parameters": initial}, *tail)
+    except CarryStrategyError:
+        if strategy != "funding_only" or initial["lookback"] == 5:
+            raise
+        return window_factory(service, {**native, "parameters": {"lookback": 5}}, *tail)
 
 
 def resolve_seed(configured: int | None) -> int:

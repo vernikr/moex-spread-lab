@@ -4,13 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, MutableMapping, Sized
 from dataclasses import dataclass
-from statistics import fmean
 from typing import Any, cast
 
 from moex_spread_lab.core.constants import MAX_TARGETS
 from moex_spread_lab.core.contracts import (
     InstrumentContext,
-    plugin_parameter_aliases,
     plugin_required_asset_capability,
 )
 from moex_spread_lab.core.settings import ResearchSettings
@@ -18,11 +16,13 @@ from moex_spread_lab.core.universe import CALENDAR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.strategies import StrategyRegistry
 from moex_spread_lab.strategies.calendar.calendar_spreads import CalendarData
-from moex_spread_lab.strategies.funding_carry.study import CarryStrategyError
 
 from .cohort_models import Cohort as _Cohort
 from .cohort_models import RemoteCohort as _RemoteCohort
+from .cohort_models import translate as _translate
+from .cohort_reporting import score_payload
 from .landscape import Axis, Landscape
+from .proof_kernel import clamped_case
 from .request_validation import identity as _identity
 from .strategy_catalog import get_strategy_axes, resolve_strategy_registry
 
@@ -129,29 +129,15 @@ def _prepare_remote(ctx: _Preparation) -> _RemoteCohort | _Obj:
 def _local_case(ctx: _Preparation, target: _Obj, native: _Obj) -> Any:
     inputs = ctx.inputs
     # Initialization is not a trial; a clamped seed must not drop a window.
-    initial: _Obj = dict(cast(Mapping[str, Any], native["parameters"]))
-    strategy = cast(str, native["strategy"])
-    for name, axis in ctx.strategy_axes[strategy].items():
-        if name in initial:
-            initial[name] = min(axis.high, max(axis.low, initial[name]))
-    try:
-        return inputs.window_factory(
-            inputs.service,
-            {**native, "parameters": initial},
-            inputs.settings,
-            inputs.benchmark,
-            ctx.calendar,
-        )
-    except CarryStrategyError:
-        if strategy != "funding_only" or initial["lookback"] == 5:
-            raise
-        return inputs.window_factory(
-            inputs.service,
-            {**native, "parameters": {"lookback": 5}},
-            inputs.settings,
-            inputs.benchmark,
-            ctx.calendar,
-        )
+    return clamped_case(
+        inputs.window_factory,
+        inputs.service,
+        native,
+        ctx.strategy_axes,
+        inputs.settings,
+        inputs.benchmark,
+        ctx.calendar,
+    )
 
 
 def _admit_local(
@@ -197,9 +183,8 @@ def _local_cohort(ctx: _Preparation, members: list[_Member]) -> _Cohort:
     inputs = ctx.inputs
 
     def average(point: _Obj) -> _Obj:
-        scores: list[float] = []
-        exposed = False
-        for target, case in members:
+        scores: list[tuple[int, float, bool]] = []
+        for idx, (target, case) in enumerate(members):
             inputs.check_cancelled()
             m = cast(_Obj, case.fit.measure(_translate(point, case.request["strategy"])))
             if m.get("rank_score") is None:
@@ -208,15 +193,8 @@ def _local_cohort(ctx: _Preparation, members: list[_Member]) -> _Cohort:
                     "rank_score": None,
                     "reason": f"{target['pair']}: {m.get('reason', 'нет допустимого результата')}",
                 }
-            scores.append(cast(float, m["rank_score"]))
-            exposed |= m["utility"] is not None
-        score = fmean(scores)
-        return {
-            "rank_score": score,
-            "by_window_pp": scores,
-            "utility": score if exposed else None,
-            **({} if exposed else {"reason": "Открытого спреда не было на обучении."}),
-        }
+            scores.append((idx, cast(float, m["rank_score"]), m["utility"] is not None))
+        return score_payload(scores)
 
     land = Landscape(ctx.axes, average)
     return _Cohort(ctx.active, ctx.axes, ctx.seed, members, land)
@@ -302,20 +280,6 @@ class _RemoteCase:
 
     def lamp_warning(self):
         return self._lamp_warning
-
-
-def _translate[ValueT](params: Mapping[str, ValueT], strategy: str) -> dict[str, ValueT]:
-    """Incoming-parameter renames declared by the plugin behind ``strategy``."""
-    aliases: Mapping[str, str]
-    try:
-        aliases = plugin_parameter_aliases(resolve_strategy_registry(None).get(strategy))
-    except W0Error:
-        aliases = {}
-    result = dict(params)
-    for source, target in aliases.items():
-        if source in result:
-            result[target] = result.pop(source)
-    return result
 
 
 def _native_request(

@@ -11,7 +11,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, cast
 
-from moex_spread_lab.accounting.position_sizing import AUTO_SIZING
 from moex_spread_lab.core.contracts import (
     StrategyIntentRun,
     WindowSnapshot,
@@ -41,17 +40,8 @@ from .market_window import ReplaySpec, cached, chart_signal_z, resolve_window
 from .pair_payload import full_payload, merge_pair_series_row
 from .pair_plugin_accounting import prepare_daily_pair_unit as _prepare_unit
 from .payload_tools import benchmark_marks, load_instruments, sha256_bytes
+from .request_validation import check_sizing_request
 from .sized_payload import enrich_sized_payload
-
-
-def check_sizing_request(selection: dict[str, Any]) -> None:
-    """Reject sizing modes a request-scoped replay cannot honour."""
-    if selection.get("sizing") not in (None, AUTO_SIZING):
-        raise W0Error("Неизвестный режим расчёта размера позиции.")
-    if selection.get("quantity") is not None:
-        raise W0Error(
-            "Фиксированное количество контрактов не поддерживается: размер всегда по свободному капиталу."
-        )
 
 
 def prepare_native(

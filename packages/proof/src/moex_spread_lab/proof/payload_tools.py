@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 from bisect import bisect_right
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -177,18 +178,14 @@ def rel_pct(value: Any, base: Any) -> float | None:
     return round(numerator / denominator * 100, 6)
 
 
-def load_instruments(contracts_path: Path) -> dict[str, dict[str, Any]]:
-    """Current and historical contract terms keyed by secid, memoised on file identity."""
-    mart_res = mart_instruments_for_path(contracts_path)
-    if mart_res is not None:
-        return mart_res
-    try:
-        resolved = contracts_path.resolve()
-        stat = resolved.stat()
-        historical_path = resolved.parent / "historical-contracts.json"
-        h_stat = historical_path.stat() if historical_path.is_file() else None
-    except OSError:
-        return {}
+def _contracts_identity(
+    contracts_path: Path,
+) -> tuple[Path, Path, os.stat_result | None, tuple[str, int, int, int | None, int | None]]:
+    """Resolved contracts file, its historical sibling, that file's stat and the cache key."""
+    resolved = contracts_path.resolve()
+    stat = resolved.stat()
+    historical_path = resolved.parent / "historical-contracts.json"
+    h_stat = historical_path.stat() if historical_path.is_file() else None
     key = (
         str(resolved),
         stat.st_mtime_ns,
@@ -196,6 +193,18 @@ def load_instruments(contracts_path: Path) -> dict[str, dict[str, Any]]:
         h_stat.st_mtime_ns if h_stat else None,
         h_stat.st_size if h_stat else None,
     )
+    return resolved, historical_path, h_stat, key
+
+
+def load_instruments(contracts_path: Path) -> dict[str, dict[str, Any]]:
+    """Current and historical contract terms keyed by secid, memoised on file identity."""
+    mart_res = mart_instruments_for_path(contracts_path)
+    if mart_res is not None:
+        return mart_res
+    try:
+        resolved, historical_path, h_stat, key = _contracts_identity(contracts_path)
+    except OSError:
+        return {}
     cached = _INSTRUMENTS_CACHE.get(key)
     if cached is not None:
         return cached[0]
@@ -236,17 +245,7 @@ def load_contracts_for_side_cost(
     mart_res = mart_instruments_for_path(contracts_path)
     if mart_res is not None:
         return {secid: row for secid, row in mart_res.items() if secid in (near, far)}
-    resolved = contracts_path.resolve()
-    stat = resolved.stat()
-    historical_path = resolved.parent / "historical-contracts.json"
-    h_stat = historical_path.stat() if historical_path.is_file() else None
-    key = (
-        str(resolved),
-        stat.st_mtime_ns,
-        stat.st_size,
-        h_stat.st_mtime_ns if h_stat else None,
-        h_stat.st_size if h_stat else None,
-    )
+    resolved, historical_path, h_stat, key = _contracts_identity(contracts_path)
     cached = _SIDE_CONTRACTS_CACHE.get(key)
     if cached is None:
         payload = json.loads(resolved.read_text(encoding="utf-8"))

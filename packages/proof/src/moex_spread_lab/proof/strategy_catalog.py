@@ -9,6 +9,7 @@ accept an explicit ``registry`` so callers inject a registry instead of patching
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Any
 
 from moex_spread_lab.core.contracts import plugin_is_builtin
 from moex_spread_lab.strategies import (
@@ -29,6 +30,12 @@ Derived = tuple[StrategyRegistry, frozenset[str], dict[str, dict[str, Axis]]]
 _registry: StrategyRegistry | None = None
 
 
+def _bound(spec: Any, field: str) -> Any:
+    """Integer axes keep integer bounds; every other kind keeps its declared value."""
+    value = getattr(spec, field)
+    return int(value) if spec.kind == "int" else value
+
+
 @lru_cache(maxsize=8)
 def _derive(registry: StrategyRegistry) -> Derived:
     """Built-in engines plus explicitly declared, narrowly scoped intent adapters.
@@ -44,9 +51,9 @@ def _derive(registry: StrategyRegistry) -> Derived:
     axes = {
         plugin.strategy_id: {
             spec.name: Axis(
-                int(spec.min_value) if spec.kind == "int" else spec.min_value,
-                int(spec.max_value) if spec.kind == "int" else spec.max_value,
-                int(spec.step) if spec.kind == "int" else spec.step,
+                _bound(spec, "min_value"),
+                _bound(spec, "max_value"),
+                _bound(spec, "step"),
                 kind=spec.kind,
             )
             for spec in plugin.parameter_schema()
@@ -88,9 +95,9 @@ def resolve_strategy_registry(registry: StrategyRegistry | None = None) -> Strat
 
 def get_proof_adapter_ids(registry: StrategyRegistry | None = None) -> frozenset[str]:
     """Ids the proof engines may replay: built-ins plus the validated intent adapters."""
-    return _derive(get_strategy_registry() if registry is None else registry)[1]
+    return _derive(resolve_strategy_registry(registry))[1]
 
 
 def get_strategy_axes(registry: StrategyRegistry | None = None) -> dict[str, dict[str, Axis]]:
     """Tunable search domain per proof-enabled strategy, in registry order."""
-    return _derive(get_strategy_registry() if registry is None else registry)[2]
+    return _derive(resolve_strategy_registry(registry))[2]

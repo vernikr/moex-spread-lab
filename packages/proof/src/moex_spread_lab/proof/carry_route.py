@@ -129,33 +129,29 @@ def strategy_name_of(spec: ReplaySpec) -> str:
     return plugin.strategy_id if plugin is not None else "funding_only"
 
 
-def row_costs(state: CarryWindowState, row: Mapping[str, Any]) -> dict[str, float]:
-    """One-unit taker cost at a specific row's settlement, by cost component."""
+def _unit_costs(
+    state: CarryWindowState, near_settle: float, far_settle: float, as_of: str
+) -> dict[str, float]:
+    """One-unit taker cost of both legs at the given settlements, by cost component."""
     spec = state.spec
     near, far = spec.pair["near"], spec.pair["far"]
     leg_contracts = load_contracts_for_side_cost(spec.inputs.contracts, near, far)
     return side_cost(
         tariff_profile(float(spec.execution["slippage_ticks"])),
-        [
-            (leg_contracts[near], float(row["near_settle"])),
-            (leg_contracts[far], float(row["far_settle"])),
-        ],
+        [(leg_contracts[near], near_settle), (leg_contracts[far], far_settle)],
         1,
-        as_of=str(row["date"]),
+        as_of=as_of,
     )
+
+
+def row_costs(state: CarryWindowState, row: Mapping[str, Any]) -> dict[str, float]:
+    """One-unit taker cost at a specific row's settlement, by cost component."""
+    return _unit_costs(state, float(row["near_settle"]), float(row["far_settle"]), str(row["date"]))
 
 
 def reference_costs(state: CarryWindowState) -> dict[str, float]:
     """One-unit taker cost at the reference settlement, by cost component."""
-    spec = state.spec
-    near, far = spec.pair["near"], spec.pair["far"]
-    leg_contracts = load_contracts_for_side_cost(spec.inputs.contracts, near, far)
-    return side_cost(
-        tariff_profile(float(spec.execution["slippage_ticks"])),
-        [(leg_contracts[near], state.ref_near), (leg_contracts[far], state.ref_far)],
-        1,
-        as_of=str(state.study["rows"][-1]["date"]),
-    )
+    return _unit_costs(state, state.ref_near, state.ref_far, str(state.study["rows"][-1]["date"]))
 
 
 def _pluginreport_for(

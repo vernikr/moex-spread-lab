@@ -29,7 +29,6 @@ from .proof_kernel import tune as _tune
 from .proof_kernel import validate as _validate
 from .proof_pool import service_pool_factory
 from .proof_pool import shared_estimate_weight as _estimate_weight
-from .request_validation import identity
 from .service import shared_benchmark_marks as _benchmark_marks
 from .strategy_catalog import get_strategy_axes
 from .strategy_catalog import resolve_strategy_registry as resolve_strategy_registry
@@ -71,7 +70,6 @@ class _CohortLike(Protocol):
 
 _Cohort = Cohort
 _RemoteCohort = RemoteCohort
-_identity = identity
 
 _DEFAULT_STUDY_WINDOW = StudyWindow
 

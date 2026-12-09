@@ -16,7 +16,6 @@ from .carry_route import (
     PERPETUAL_OPEN_STATUS,
     CarryWindowState,
     carry_plugin_of,
-    funding_head,
     reference_costs,
     report_for,
     row_costs,
@@ -26,6 +25,9 @@ from .carry_route import (
 )
 from .ledger_blocks import funding_ledger
 from .market_window import ReplaySpec
+from .pair_payload import (
+    NATIVE_OPEN_POSITION_NOTE as OPEN_POSITION_NOTE,
+)
 from .pair_payload import SPREAD_NOTES, PairPayloadSpec, pair_payload
 from .payload_tools import (
     UNIT_QUANTITY,
@@ -48,10 +50,6 @@ SWAPRATE_NOTE = (
     "число удерживаемых контрактов; положительный итог здесь означает получение шортом ближнего "
     "перпетуала. Базовый источник — итог клиринга ISS; оценки помечены отдельно. Это не брокерская "
     "выписка."
-)
-OPEN_POSITION_NOTE = (
-    "Открытая на конец выборки позиция отмечается как принудительный прокси-выход, а не как "
-    "исполняемая сделка."
 )
 
 
@@ -218,21 +216,6 @@ def _notes(state: CarryWindowState, trades: list[dict[str, Any]]) -> list[str]:
     ]
 
 
-def _metrics_payload(
-    state: CarryWindowState,
-    trades: list[dict[str, Any]],
-    ledger: list[dict[str, Any]],
-    strategy_name: str,
-) -> dict[str, Any]:
-    """Tuning-search shape: trades and ledger only."""
-    return {
-        **funding_head(state, strategy_name),
-        "trades": trades,
-        "ledger": ledger,
-        "provenance": state.evidence.provenance,
-    }
-
-
 def run_carry(spec: ReplaySpec, *, metrics_only: bool = False) -> dict[str, Any]:
     """Run the funding/carry replay for one prepared window and cut-off."""
     state = study_cut(spec)
@@ -241,9 +224,6 @@ def run_carry(spec: ReplaySpec, *, metrics_only: bool = False) -> dict[str, Any]
     if metrics_only:
         return sizing_intent_payload(state, report, strategy_name)
     trades = _trade_rows(state, report)
-    if metrics_only:
-        ledger = funding_ledger(report["daily"], trades)
-        return _metrics_payload(state, trades, ledger, strategy_name)
     series_rows = _series_rows(state, report)
     ledger = funding_ledger(report["daily"], trades)
     _, near_source, far_source, _, source_hashes = spec.prepared

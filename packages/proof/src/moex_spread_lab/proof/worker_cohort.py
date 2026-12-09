@@ -7,9 +7,8 @@ from typing import TYPE_CHECKING, Any
 
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.strategies.calendar.calendar_spreads import CalendarData
-from moex_spread_lab.strategies.funding_carry.study import CarryStrategyError
 
-from .proof_kernel import StudyWindow
+from .proof_kernel import StudyWindow, clamped_case
 from .request_validation import compact_result
 from .strategy_catalog import get_strategy_axes
 
@@ -47,19 +46,9 @@ def _prepare_worker_case(
     calendar: CalendarData | None,
 ) -> StudyWindow:
     # Worker startup is lazy: discovery happens here, not at import time.
-    strategy_axes = get_strategy_axes()
-    initial: _Obj = dict(native["parameters"])
-    for name, axis in strategy_axes[native["strategy"]].items():
-        if name in initial:
-            initial[name] = min(axis.high, max(axis.low, initial[name]))
-    try:
-        return StudyWindow(svc, {**native, "parameters": initial}, settings, benchmark, calendar)
-    except CarryStrategyError:
-        if native["strategy"] != "funding_only" or initial["lookback"] == 5:
-            raise
-        return StudyWindow(
-            svc, {**native, "parameters": {"lookback": 5}}, settings, benchmark, calendar
-        )
+    return clamped_case(
+        StudyWindow, svc, native, get_strategy_axes(), settings, benchmark, calendar
+    )
 
 
 def worker_init_cohort(

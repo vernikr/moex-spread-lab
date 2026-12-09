@@ -12,6 +12,10 @@
 #define FASTCORE_FREE(ptr) PyMem_Free(ptr)
 #endif
 #define SHORTFALL_TOLERANCE 1e-7
+/* O(1) sliding-z gate and recompute period (#506 Wave 6); pinned against
+   constants.ROLLING_Z_O1_PRODUCT by test_fastcore_constant_parity. */
+#define ROLLING_Z_O1_PRODUCT 4e6
+#define ROLLING_Z_RECOMPUTE_PERIOD 1024
 // Mirrors SIZING_QUANTITY_CEILING in core/constants.py; the C kernel cannot import the registry.
 #define SIZING_QUANTITY_CEILING 1000000
 // Mirrors MAX_OPEN_TRADES in core/constants.py; the bound on concurrently open trades per window.
@@ -165,6 +169,38 @@ static int buf_get(PyObject *obj, Py_ssize_t n, BufArg *arg, BufKind kind) {
 }
 static void *buf_data(BufArg *arg) { return arg->has_view ? arg->view.buf : arg->owned;
 }
+/* O(1) sliding z for large n*lookback products (#506 Wave 6): sliding sums
+   shifted by the segment anchor (the window's first element at the last full
+   recompute, every 1024 slides) so a constant window keeps exactly std==0.
+   Same schedule and op order as `_rolling_z_o1` — bit-for-bit C↔Python parity;
+   drift bounded by the recompute period (measured <1e-13 z-units). */
+static int rolling_z_slide_o1(
+    const double *x, Py_ssize_t n, Py_ssize_t lookback, Py_ssize_t delay,
+    Py_ssize_t start, PyObject *result
+) {
+    double lb = (double)lookback;
+    double s = 0.0, acc = 0.0; double x0_seg = 0.0; Py_ssize_t seg_w0 = -1;
+    for (Py_ssize_t index = start; index < n; index++) { Py_ssize_t signal_index = index - delay;
+        Py_ssize_t w0 = signal_index - lookback;
+        if (seg_w0 != w0) {
+            if (seg_w0 < 0 || w0 % ROLLING_Z_RECOMPUTE_PERIOD == 0) {
+                x0_seg = x[w0]; s = 0.0; acc = 0.0;
+                for (Py_ssize_t j = w0; j < signal_index; j++) { double d = x[j] - x0_seg; s += d; acc += d * d; }
+            } else {
+                double dn = x[signal_index - 1] - x0_seg; double do_ = x[w0 - 1] - x0_seg;
+                s += dn - do_; acc += dn * dn - do_ * do_;
+            }
+            seg_w0 = w0;
+        }
+        double mean = x0_seg + s / lb;
+        double var = (acc - s * s / lb) / lb;
+        double std = sqrt(var);
+        PyObject *zf = (std > 0.0) ? PyFloat_FromDouble((x[signal_index] - mean) / std) : Py_NewRef(Py_None);
+        if (!zf) return -1;
+        PyList_SET_ITEM(result, index, zf);
+    }
+    return 0;
+}
 /* 1. Population rolling z-score — plain shifted two-pass (#506 Wave 2), identical op order to `population_rolling_stats`; zero-copy Py_buffer. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static PyObject *fast_compute_rolling_z(PyObject *Py_UNUSED(self), PyObject *args) { PyObject *spread_obj;
@@ -178,12 +214,17 @@ static PyObject *fast_compute_rolling_z(PyObject *Py_UNUSED(self), PyObject *arg
         buf_release_all(buffers, 1); Py_DECREF(result); return NULL;
     }
     x = buf_data(&buffers[0]);
+    double lb = (double)lookback;
     Py_ssize_t start = lookback + delay; Py_ssize_t pre = start < n ? start : n; for (Py_ssize_t i = 0; i < pre; i++) {
         Py_INCREF(Py_None); PyList_SET_ITEM(result, i, Py_None);
     }
-    if (start < n) { double lb = (double)lookback;
-        /* Shifted two-pass: constant window gives exactly std==0; same op order
-           as `population_rolling_stats` — bit-for-bit C↔Python parity. */
+    if (start < n && (double)n * lb >= ROLLING_Z_O1_PRODUCT) {
+        if (rolling_z_slide_o1(x, n, lookback, delay, start, result) < 0) {
+            buf_release_all(buffers, 1); Py_DECREF(result); return NULL;
+        }
+    } else if (start < n) {
+        /* Shifted two-pass: constant window gives exactly std==0; same op
+           order as `population_rolling_stats` — bit-for-bit C↔Python parity. */
         for (Py_ssize_t index = start; index < n; index++) { Py_ssize_t signal_index = index - delay;
             Py_ssize_t w0 = signal_index - lookback;
             double x0 = x[w0];

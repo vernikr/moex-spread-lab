@@ -53,6 +53,31 @@ class _Replay:
         state.mark = end_mark
         return change
 
+    def _record_fill(
+        self,
+        state: TradeState,
+        fill: dict[str, Any],
+        costs: dict[str, float],
+        quantity: int,
+        *,
+        terminal: bool,
+    ) -> None:
+        trade = state.trade
+        trade["exit_liquidity_delay_bars"] = max(
+            int(trade.get("exit_liquidity_delay_bars", 0)), self.index - state.planned_exit_index
+        )
+        record = {**fill, "costs": costs, "quantity": quantity}
+        record.update(
+            remaining_quantity=state.remaining,
+            reference_volume=self.reference_volume,
+            reference_volume_source=self.volume_source,
+            volume_cap=self.volume_cap,
+            kind="terminal_mark" if terminal else ("partial" if state.remaining else "final"),
+            executed=not terminal,
+        )
+        trade["exit_fills"].append(record)
+        trade["exit"] = {**fill, "costs": dict(state.exit_costs)}
+
     def _record_exit(
         self,
         state: TradeState,
@@ -73,24 +98,9 @@ class _Replay:
         partial = state.remaining > 0
         state.had_partial_or_delayed_exit |= partial or delayed
         prior_executions = len(trade["exit_fills"])
-        record = {
-            **fill,
-            "costs": costs,
-            "quantity": quantity,
-            "remaining_quantity": state.remaining,
-            "reference_volume": self.reference_volume,
-            "reference_volume_source": self.volume_source,
-            "volume_cap": self.volume_cap,
-            "kind": "partial" if partial else "final",
-            "executed": True,
-        }
-        trade["exit_fills"].append(record)
-        trade["exit"] = {**fill, "costs": dict(state.exit_costs)}
+        self._record_fill(state, fill, costs, quantity, terminal=False)
         trade["closed_quantity"] += quantity
         trade["remaining_quantity"] = state.remaining
-        trade["exit_liquidity_delay_bars"] = max(
-            int(trade.get("exit_liquidity_delay_bars", 0)), self.index - state.planned_exit_index
-        )
         if partial:
             self.events.append(f"PARTIAL EXIT #{trade['number']}: {quantity}")
         elif prior_executions or delayed:
@@ -298,28 +308,12 @@ class _Replay:
             _, unit_costs = self.terms.at_fill(fill, self.index, at_open=False)
             costs = scaled_costs(unit_costs, state.remaining)
             add_costs(state.exit_costs, costs)
-        record = {
-            **fill,
-            "costs": costs,
-            "quantity": state.remaining,
-            "remaining_quantity": state.remaining,
-            "reference_volume": self.reference_volume,
-            "reference_volume_source": self.volume_source,
-            "volume_cap": self.volume_cap,
-            "kind": "terminal_mark",
-            "executed": False,
-        }
-        trade["exit_fills"].append(record)
-        trade["exit"] = {**fill, "costs": dict(state.exit_costs)}
+        self._record_fill(state, fill, costs, state.remaining, terminal=True)
         trade["open_at_end"] = True
         trade["remaining_quantity"] = state.remaining
         if not original_terminal:
             state.had_partial_or_delayed_exit = True
             trade["liquidity_unfilled_quantity"] = state.remaining
-            trade["exit_liquidity_delay_bars"] = max(
-                int(trade.get("exit_liquidity_delay_bars", 0)),
-                self.index - state.planned_exit_index,
-            )
         self.events.append(f"TERMINAL MARK #{trade['number']}: {state.remaining}")
         self.open_trades.remove(state)
         return daily, total_cost(costs)

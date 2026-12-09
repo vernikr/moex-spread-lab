@@ -85,6 +85,30 @@ class _ExitScheduleReplay:
         reference_volume, source = reference_volume_and_source(self.rows[i])
         return reference_volume, source, volume_cap_quantity(self.rows[i], self.cap_percent)
 
+    def _append_plan_fill(
+        self,
+        state: dict[str, Any],
+        i: int,
+        fill: dict[str, Any],
+        costs: dict[str, float],
+        quantity: int,
+        *,
+        terminal: bool,
+    ) -> None:
+        plan = self.plans[state["orig_idx"]]
+        reference_volume, source, volume_cap = self._fill_metadata(i)
+        record = {**fill, "costs": costs, "quantity": quantity}
+        record.update(
+            remaining_quantity=state["remaining"],
+            reference_volume=reference_volume,
+            reference_volume_source=source,
+            volume_cap=volume_cap,
+            kind="terminal_mark" if terminal else ("partial" if state["remaining"] else "final"),
+            executed=not terminal,
+        )
+        plan["fills"].append(record)
+        plan["final_fill"] = {**fill, "costs": dict(state["costs"])}
+
     def _record_execution(
         self,
         state: dict[str, Any],
@@ -105,21 +129,7 @@ class _ExitScheduleReplay:
         _, unit_costs = self.terms.at_fill(fill, i, at_open=at_open)
         costs = scaled_costs(unit_costs, quantity)
         add_costs(state["costs"], costs)
-        reference_volume, source, volume_cap = self._fill_metadata(i)
-        plan["fills"].append(
-            {
-                **fill,
-                "costs": costs,
-                "quantity": quantity,
-                "remaining_quantity": state["remaining"],
-                "reference_volume": reference_volume,
-                "reference_volume_source": source,
-                "volume_cap": volume_cap,
-                "kind": "partial" if state["remaining"] else "final",
-                "executed": True,
-            }
-        )
-        plan["final_fill"] = {**fill, "costs": dict(state["costs"])}
+        self._append_plan_fill(state, i, fill, costs, quantity, terminal=False)
 
     def _record_terminal(self, state: dict[str, Any], i: int, *, original: bool) -> None:
         trade = state["trade"]
@@ -138,21 +148,7 @@ class _ExitScheduleReplay:
             plan["delay_bars"] = max(plan["delay_bars"], i - state["exit_idx"])
         if not self.payload:
             return
-        reference_volume, source, volume_cap = self._fill_metadata(i)
-        plan["fills"].append(
-            {
-                **fill,
-                "costs": costs,
-                "quantity": quantity,
-                "remaining_quantity": quantity,
-                "reference_volume": reference_volume,
-                "reference_volume_source": source,
-                "volume_cap": volume_cap,
-                "kind": "terminal_mark",
-                "executed": False,
-            }
-        )
-        plan["final_fill"] = {**fill, "costs": dict(state["costs"])}
+        self._append_plan_fill(state, i, fill, costs, quantity, terminal=True)
 
     def _regular_exits(self, i: int, capacity: int) -> int:
         row = self.rows[i]

@@ -78,6 +78,13 @@ def _has_price_fills(plugin: StrategyPlugin) -> bool:
     )
 
 
+def _pair_scope_ok(plugin: StrategyPlugin, counts: dict[str, int], builtin_ids: set[str]) -> bool:
+    """Pair-universe scope: builtin strategy or an unambiguous third-party family."""
+    return plugin.supported_universes == frozenset({PAIR_UNIVERSE}) and (
+        plugin.strategy_id in builtin_ids or counts[plugin.family_id] == 1
+    )
+
+
 def calendar_proof_plugin_ids(registry: StrategyRegistry) -> frozenset[str]:
     """Opt in only unambiguous calendar price-intent plugins to generic proof."""
     plugins = registry.values()
@@ -105,6 +112,7 @@ def daily_pair_proof_plugin_ids(registry: StrategyRegistry) -> frozenset[str]:
     """Opt in a distinct pair-only price strategy, never funding carry."""
     plugins = registry.values()
     counts = _family_counts(plugins)
+    builtin_ids = set(builtin_pair_strategies())
     return frozenset(
         p.strategy_id
         for p in plugins
@@ -118,10 +126,9 @@ def daily_pair_proof_plugin_ids(registry: StrategyRegistry) -> frozenset[str]:
                 and p.requires_daily_bars is False
             )
         )
-        and p.supported_universes == frozenset({PAIR_UNIVERSE})
         and _has_price_fills(p)
         # Third-party plugins opt in only when their family is unambiguous.
-        and (p.strategy_id in builtin_pair_strategies() or counts[p.family_id] == 1)
+        and _pair_scope_ok(p, counts, builtin_ids)
     )
 
 
@@ -129,16 +136,16 @@ def carry_proof_plugin_ids(registry: StrategyRegistry) -> frozenset[str]:
     """Opt in unique, daily short-near settlement-intent carry families."""
     plugins = registry.values()
     counts = _family_counts(plugins)
+    builtin_ids = set(builtin_pair_strategies())
     return frozenset(
         p.strategy_id
         for p in plugins
         if plugin_proof_adapter(p) == "carry_settlement_intents.v1"
-        and p.supported_universes == frozenset({PAIR_UNIVERSE})
         and p.supported_fills == ("same_day_settlement",)
         and p.requires_daily_bars is True
-        and (p.strategy_id in builtin_pair_strategies() or counts[p.family_id] == 1)
-        and bool(p.parameter_schema())
-        and all(spec.tunable for spec in p.parameter_schema())
+        and _pair_scope_ok(p, counts, builtin_ids)
+        and (schema := p.parameter_schema())
+        and all(spec.tunable for spec in schema)
     )
 
 

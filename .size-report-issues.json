@@ -5,7 +5,7 @@
       "id": 12,
       "title": "Phase 7: modular-architecture follow-ups",
       "state": "closed",
-      "parent": null,
+      "parent": 28,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/12"
     },
     {
@@ -38,7 +38,7 @@
     },
     {
       "id": 17,
-      "title": "Stage 9 S4: shared-capital basket evaluation and search",
+      "title": "Stage 9 S4: shared-capital basket",
       "state": "open",
       "parent": null,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/17"
@@ -60,14 +60,14 @@
     {
       "id": 20,
       "title": "S1: bring check_health.sh --changed under 2 s",
-      "state": "open",
+      "state": "closed",
       "parent": 19,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/20"
     },
     {
       "id": 21,
       "title": "S4b: browser smokes below the 45 s stretch target",
-      "state": "open",
+      "state": "closed",
       "parent": 19,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/21"
     },
@@ -81,14 +81,14 @@
     {
       "id": 23,
       "title": "S5: code_inspect two-file check under 2 s on the workstation",
-      "state": "open",
+      "state": "closed",
       "parent": 19,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/23"
     },
     {
       "id": 24,
       "title": "S6: warm verification lane (conditional)",
-      "state": "open",
+      "state": "closed",
       "parent": 19,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/24"
     },
@@ -115,7 +115,7 @@
     },
     {
       "id": 28,
-      "title": "Modular architecture and code-health modernization (Phases 0–6)",
+      "title": "Global refactoring: gen. 0 (modular architecture and code-health modernization)",
       "state": "closed",
       "parent": null,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/28"
@@ -957,26 +957,26 @@
       "id": 148,
       "title": "F2 slice 4: route funding_only through the carry intent adapter",
       "state": "closed",
-      "parent": 12,
+      "parent": 15,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/148"
     },
     {
       "id": 149,
       "title": "F2 slice 5: unify the web strategy schema on /api/strategies",
       "state": "closed",
-      "parent": 12,
+      "parent": 15,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/149"
     },
     {
       "id": 150,
-      "title": "Wire @vernikr/size-report (size table + HTML report)",
+      "title": "Wire @vernikr/size-report",
       "state": "closed",
       "parent": null,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/150"
     },
     {
       "id": 151,
-      "title": "Codebase token diet & tiered file-size governance (post-Phase 7)",
+      "title": "Global refactoring: gen. 1",
       "state": "closed",
       "parent": null,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/151"
@@ -1060,109 +1060,3520 @@
     },
     {
       "id": 166,
-      "title": "Next-generation codebase & documentation refactoring (AI-agent velocity & 15–50% token reduction)",
-      "state": "open",
+      "title": "Global refactoring: gen. 2",
+      "state": "closed",
       "parent": null,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/166"
     },
     {
       "id": 167,
       "title": "Cross-module refactoring — Phase 1 (Pre-modular prerequisites)",
-      "state": "open",
+      "state": "closed",
       "parent": 166,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/167"
     },
     {
       "id": 168,
       "title": "Cross-module refactoring — Phase 3 (Post-modular cleanup & consolidation)",
-      "state": "open",
+      "state": "closed",
       "parent": 166,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/168"
     },
     {
       "id": 169,
       "title": "Module refactoring: packages/core (msl-core)",
-      "state": "open",
+      "state": "closed",
       "parent": 166,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/169"
     },
     {
       "id": 170,
       "title": "Plan & decompose deep refactoring for packages/core",
-      "state": "open",
-      "parent": 166,
+      "state": "closed",
+      "parent": 169,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/170"
     },
     {
       "id": 171,
       "title": "Module refactoring: packages/data (msl-data)",
-      "state": "open",
+      "state": "closed",
       "parent": 166,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/171"
     },
     {
       "id": 172,
       "title": "Plan & decompose deep refactoring for packages/data",
-      "state": "open",
-      "parent": 166,
+      "state": "closed",
+      "parent": 171,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/172"
     },
     {
       "id": 173,
-      "title": "Module refactoring: packages/accounting (msl-accounting)",
-      "state": "open",
+      "title": "Module refactoring: packages/accounting — Waves 1–3 delivered (−57.72%, 32→17 files)",
+      "state": "closed",
       "parent": 166,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/173"
     },
     {
       "id": 174,
       "title": "Plan & decompose deep refactoring for packages/accounting",
-      "state": "open",
-      "parent": 166,
+      "state": "closed",
+      "parent": 173,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/174"
     },
     {
       "id": 175,
       "title": "Module refactoring: packages/strategies (msl-strategies)",
-      "state": "open",
+      "state": "closed",
       "parent": 166,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/175"
     },
     {
       "id": 176,
       "title": "Plan & decompose deep refactoring for packages/strategies",
-      "state": "open",
-      "parent": 166,
+      "state": "closed",
+      "parent": 175,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/176"
     },
     {
       "id": 177,
       "title": "Module refactoring: packages/proof (msl-proof)",
-      "state": "open",
+      "state": "closed",
       "parent": 166,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/177"
     },
     {
       "id": 178,
       "title": "Plan & decompose deep refactoring for packages/proof",
-      "state": "open",
-      "parent": 166,
+      "state": "closed",
+      "parent": 177,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/178"
     },
     {
       "id": 179,
       "title": "Module refactoring: packages/web (msl-web)",
-      "state": "open",
+      "state": "closed",
       "parent": 166,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/179"
     },
     {
       "id": 180,
       "title": "Plan & decompose deep refactoring for packages/web",
-      "state": "open",
-      "parent": 166,
+      "state": "closed",
+      "parent": 179,
       "href": "https://github.com/vernikr/moex-spread-lab/issues/180"
+    },
+    {
+      "id": 181,
+      "title": "Pre-W1: single owner for CLI contracts, JS gate, and size coverage",
+      "state": "closed",
+      "parent": 167,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/181"
+    },
+    {
+      "id": 182,
+      "title": "W1-A (data/iss): Consolidate MOEX ISS client & prune W1 discovery scaffolding",
+      "state": "closed",
+      "parent": 171,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/182"
+    },
+    {
+      "id": 183,
+      "title": "W1-B (data/benchmark & universe): Shrink advisory lineage.py & compact static universe definitions",
+      "state": "closed",
+      "parent": 171,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/183"
+    },
+    {
+      "id": 184,
+      "title": "W1-C (data/lake): retire catalog mirror and speed up seal tests",
+      "state": "closed",
+      "parent": 171,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/184"
+    },
+    {
+      "id": 185,
+      "title": "W1-D (data/retention): Prune ceremonial archive pipelines, fix complexity outliers & decouple upward test imports",
+      "state": "closed",
+      "parent": 171,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/185"
+    },
+    {
+      "id": 186,
+      "title": "W2-A (data/cli & manifest): Prune obsolete CLI subcommands, collapse 3 CLI shards & sync package surface",
+      "state": "closed",
+      "parent": 171,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/186"
+    },
+    {
+      "id": 187,
+      "title": "W2-B (data/docs): Rewrite data docs to de-facto state & purge historical migration diaries",
+      "state": "closed",
+      "parent": 171,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/187"
+    },
+    {
+      "id": 188,
+      "title": "[Post-W1] Delete 11 data root shims & h1_archive, expose canonical msl-data exports & clean data test ignores",
+      "state": "closed",
+      "parent": 168,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/188"
+    },
+    {
+      "id": 189,
+      "title": "Pre-W1: unified contract for legacy manifests and security gate",
+      "state": "closed",
+      "parent": 167,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/189"
+    },
+    {
+      "id": 190,
+      "title": "[Wave 1] Delete obsolete W1–W7 research & sealed validation subsystems — -10,400 tok / -6 files",
+      "state": "closed",
+      "parent": 173,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/190"
+    },
+    {
+      "id": 191,
+      "title": "[Wave 1] Delete Parquet run-artifact store, import & GC subsystem — -8,959 tok / -5 files",
+      "state": "closed",
+      "parent": 173,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/191"
+    },
+    {
+      "id": 192,
+      "title": "[Wave 1] Collapse 5-file sizing_* shard cluster & fix CC>15 outliers - measured -1,977 tok / -3 files",
+      "state": "closed",
+      "parent": 173,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/192"
+    },
+    {
+      "id": 193,
+      "title": "[Wave 1] Delete W4/W5 ledger, streamline account_risk & costs & isolate unit tests — -2,940 tok / -1 file",
+      "state": "closed",
+      "parent": 173,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/193"
+    },
+    {
+      "id": 194,
+      "title": "[Wave 2] Prune Layer-3 Optuna harness from test_position_sizing & fold test_sizing_rounding — -2,895 tok / -1 file",
+      "state": "closed",
+      "parent": 173,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/194"
+    },
+    {
+      "id": 195,
+      "title": "[Wave 2] Archive 4 accounting reports behind link-safe pointers & rewrite VTB risk profile — -3,756 tok",
+      "state": "closed",
+      "parent": 173,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/195"
+    },
+    {
+      "id": 196,
+      "title": "[Wave 3] Simplify live accounting CLI & align manifest; defer ledger/pyarrow retirement — -20 tok",
+      "state": "closed",
+      "parent": 173,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/196"
+    },
+    {
+      "id": 197,
+      "title": "[Post-W2] Retire accounting portfolio & execution-ledger subsystem, delete 7 root shims & 4 doc stubs",
+      "state": "closed",
+      "parent": 168,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/197"
+    },
+    {
+      "id": 198,
+      "title": "Pre-W1: migrate external consumers of the core API",
+      "state": "closed",
+      "parent": 167,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/198"
+    },
+    {
+      "id": 199,
+      "title": "[Wave 1] Prune obsolete W0 manifest/replay subsystem & slim core CLI — -1,600 tok / 3 files",
+      "state": "closed",
+      "parent": 169,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/199"
+    },
+    {
+      "id": 200,
+      "title": "[Wave 1] Merge shallow cache/JSON micro-shards & prune dead derived_cache APIs — -900 tok / -2 files",
+      "state": "closed",
+      "parent": 169,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/200"
+    },
+    {
+      "id": 201,
+      "title": "[Wave 1] Remove deprecated universe proxy, simplify settings/contracts & fix NaN validation — -1,350 tok / 6 files",
+      "state": "closed",
+      "parent": 169,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/201"
+    },
+    {
+      "id": 202,
+      "title": "[Wave 1] Deduplicate C99 _fastcore.c clones & fix PyDict_GetItem error swallowing — -2,900 tok / 3 files",
+      "state": "closed",
+      "parent": 169,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/202"
+    },
+    {
+      "id": 203,
+      "title": "[Wave 2] Merge architecture DAG test shards, cut CC≤15 & eliminate 4.2s copytree overhead — -1,900 tok / -1 file",
+      "state": "closed",
+      "parent": 169,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/203"
+    },
+    {
+      "id": 204,
+      "title": "[Wave 2] Consolidate duplicated script/governance test harnesses & drop brittle YAML grep checks — -3,400 tok / -3 files",
+      "state": "closed",
+      "parent": 169,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/204"
+    },
+    {
+      "id": 205,
+      "title": "[Wave 2] Retire cli_help_hashes.json, merge remote test shards & fix non-venv test bugs — -3,100 tok / -3 files",
+      "state": "closed",
+      "parent": 169,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/205"
+    },
+    {
+      "id": 206,
+      "title": "[Wave 3] Reconcile msl-core surface, manifest.json & de-facto docs — -450 tok / 4 files",
+      "state": "closed",
+      "parent": 169,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/206"
+    },
+    {
+      "id": 207,
+      "title": "[Post-W1] Retire W0 run-manifest subsystem, delete 4 core root shims & publish canonical core helpers",
+      "state": "closed",
+      "parent": 168,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/207"
+    },
+    {
+      "id": 208,
+      "title": "Pre-W1: quantity in the daily ledger — end-to-end contract",
+      "state": "closed",
+      "parent": 167,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/208"
+    },
+    {
+      "id": 209,
+      "title": "Pre-W1: web consumers of legacy proof and S2 routes",
+      "state": "closed",
+      "parent": 167,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/209"
+    },
+    {
+      "id": 210,
+      "title": "[Wave 1] Retire legacy S2 HTTP routes, dead CLI/instance plumbing & merge Python micro-shards — -2,600 tok / -3 files",
+      "state": "closed",
+      "parent": 179,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/210"
+    },
+    {
+      "id": 211,
+      "title": "[Wave 1] Simplify routes_dev diagnostics & eliminate quadratic summary serialization — -1,100 tok / 1 file",
+      "state": "closed",
+      "parent": 179,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/211"
+    },
+    {
+      "id": 212,
+      "title": "[Wave 1] Consolidate strategy-editor ES modules, fold api.js & eliminate callback-bag ceremony — -5,200 tok / -2 files",
+      "state": "closed",
+      "parent": 179,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/212"
+    },
+    {
+      "id": 213,
+      "title": "[Wave 1] Merge chart & ledger ES shards, fix O(N²) hover & repair contracts_held CSV — -3,400 tok / -2 files",
+      "state": "closed",
+      "parent": 179,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/213"
+    },
+    {
+      "id": 214,
+      "title": "[Wave 1] Merge 4 static CSS files into layout.css & purge dead S1/S2 selectors — -1,800 tok / -3 files",
+      "state": "closed",
+      "parent": 179,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/214"
+    },
+    {
+      "id": 215,
+      "title": "[Wave 2] Prune S2/cross-layer unit tests, fold micro-suites & merge ledger-cells.js — -7,200 tok / -4 files",
+      "state": "closed",
+      "parent": 179,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/215"
+    },
+    {
+      "id": 216,
+      "title": "[Wave 2] Consolidate 12 Playwright browser smokes into 5 domain suites & cut CC≤15 — -10,500 tok / -7 files",
+      "state": "closed",
+      "parent": 179,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/216"
+    },
+    {
+      "id": 217,
+      "title": "[Wave 3] Rewrite packages/web docs & manifest to de-facto state & verify epic delta — -400 tok / 3 files",
+      "state": "closed",
+      "parent": 179,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/217"
+    },
+    {
+      "id": 218,
+      "title": "[Post-W1] Delete screener_app.py root shim & resolve packages/web Ruff per-file-ignores",
+      "state": "closed",
+      "parent": 168,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/218"
+    },
+    {
+      "id": 219,
+      "title": "[Wave 1] Delete retired W1–W7 audit CLI, proof_runtime alias & root audit shim — -3,960 tok / -4 files",
+      "state": "closed",
+      "parent": 177,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/219"
+    },
+    {
+      "id": 220,
+      "title": "[Wave 1] Purge service.py dead caches/vars() ceremony, fold catalog_payload & cache side-cost loads — -2,100 tok / -1 file",
+      "state": "closed",
+      "parent": 177,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/220"
+    },
+    {
+      "id": 221,
+      "title": "[Wave 1] Fold axis micro-shard into landscape, deduplicate cohort_models clones & lower evaluation CC≤15 — -1,650 tok / -1 file",
+      "state": "closed",
+      "parent": 177,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/221"
+    },
+    {
+      "id": 222,
+      "title": "[Wave 1] Consolidate worker/window shards & fold pool_reports facade ceremony — -1,850 tok / -2 files",
+      "state": "closed",
+      "parent": 177,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/222"
+    },
+    {
+      "id": 223,
+      "title": "[Wave 2] De-ceremonialize search & cohort pipeline, merge single-caller prepare shard & bring kernel/cohort green — -4,200 tok / -2 files",
+      "state": "closed",
+      "parent": 177,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/223"
+    },
+    {
+      "id": 224,
+      "title": "[Wave 2] Unify pair-plugin & funding replay clones, fix heterogeneous far_mult bug & cut CC≤15 — -1,060 tok / 4 files",
+      "state": "closed",
+      "parent": 177,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/224"
+    },
+    {
+      "id": 225,
+      "title": "[Wave 2] Deduplicate carry/pair/calendar payload builders & resolve remaining CC≤15 breaches — -2,150 tok / -1 file",
+      "state": "closed",
+      "parent": 177,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/225"
+    },
+    {
+      "id": 226,
+      "title": "[Wave 3] Consolidate search/cohort/worker test shards & drop P7.2 residue — -9 files / target -13,500 tok",
+      "state": "closed",
+      "parent": 177,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/226"
+    },
+    {
+      "id": 227,
+      "title": "[Wave 3] Isolate plugin-test harnesses in process, cut CC≤15 & deduplicate fixtures — -2,386 tok / -3 files",
+      "state": "closed",
+      "parent": 177,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/227"
+    },
+    {
+      "id": 228,
+      "title": "[Wave 4] Rewrite packages/proof/docs to durable English contracts & retire dated audit/bench reports — -12,000 tok / -2 files",
+      "state": "closed",
+      "parent": 177,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/228"
+    },
+    {
+      "id": 229,
+      "title": "[Post-W1] Delete 5 proof root shims, decouple accounting/strategies shim callers, fix PLR0913 & deepen proof test diet",
+      "state": "closed",
+      "parent": 168,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/229"
+    },
+    {
+      "id": 230,
+      "title": "Pre-W2: single owner for upward test imports and DAG exceptions",
+      "state": "closed",
+      "parent": 167,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/230"
+    },
+    {
+      "id": 231,
+      "title": "[Wave 1] Delete obsolete s3_reference & prune dead plugin-registry exports — -2,550 tok / -3 files",
+      "state": "closed",
+      "parent": 175,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/231"
+    },
+    {
+      "id": 232,
+      "title": "[Wave 1] Delete dead calendar runner branch, legacy shims & synthetic zero-margin catalog rows — -4,800 tok / 8 files",
+      "state": "closed",
+      "parent": 175,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/232"
+    },
+    {
+      "id": 233,
+      "title": "[Wave 1] Delete funding_screen, collapse funding_carry P7.2 shards & fix exit-label bug — -5,100 tok / -3 files",
+      "state": "closed",
+      "parent": 175,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/233"
+    },
+    {
+      "id": 234,
+      "title": "[Wave 1] Collapse pair_mean_reversion & pair_screener P7.2 shards, fix CC>15 & signal-day bug — -4,900 tok / -3 files",
+      "state": "closed",
+      "parent": 175,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/234"
+    },
+    {
+      "id": 235,
+      "title": "[Wave 2] Unify duplicated StrategyIntentRun validators & benchmark lookup helpers — -2,100 tok / 4 files",
+      "state": "closed",
+      "parent": 175,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/235"
+    },
+    {
+      "id": 236,
+      "title": "[Wave 2] Deduplicate calendar plugin/eval clones & compact H1 window/study builders — -3,200 tok / 9 files",
+      "state": "closed",
+      "parent": 175,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/236"
+    },
+    {
+      "id": 237,
+      "title": "[Wave 2] Deduplicate funding/pair candle-volume loaders, fix CC>15 & collapse CLI subcommands — -5,400 tok / -1 file",
+      "state": "closed",
+      "parent": 175,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/237"
+    },
+    {
+      "id": 238,
+      "title": "[Wave 3] Deduplicate strategy conformance suite, fold 5 micro-test shards & speed up fixtures — -5,800 tok / -5 files",
+      "state": "closed",
+      "parent": 175,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/238"
+    },
+    {
+      "id": 239,
+      "title": "[Wave 3] Delete 6 historical study reports, unify de-facto strategy docs & sync manifest — -6,700 tok / -6 files",
+      "state": "closed",
+      "parent": 175,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/239"
+    },
+    {
+      "id": 240,
+      "title": "[Post-W1] Delete 8 strategies root shims & screener stub, decouple accounting callers & restore calendar code health",
+      "state": "closed",
+      "parent": 168,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/240"
+    },
+    {
+      "id": 241,
+      "title": "Pre-W2: shim compatibility, accounting callers, and shared docs",
+      "state": "closed",
+      "parent": 167,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/241"
+    },
+    {
+      "id": 242,
+      "title": "Pre-W3: integration gate and alignment of modular plans",
+      "state": "closed",
+      "parent": 167,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/242"
+    },
+    {
+      "id": 243,
+      "title": "Pre-W1: remove the S2 compatibility surface (routes, proof.screener_search, root shim)",
+      "state": "closed",
+      "parent": 167,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/243"
+    },
+    {
+      "id": 244,
+      "title": "Ensure agents mark tasks In Progress before work",
+      "state": "closed",
+      "parent": null,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/244"
+    },
+    {
+      "id": 245,
+      "title": "W1-C follow-up: finish lake de-sharding and token reduction",
+      "state": "closed",
+      "parent": 171,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/245"
+    },
+    {
+      "id": 246,
+      "title": "[Post-W3] Delete core/data micro-stems, collapse architecture_layers DAG shim scaffolding, prune deps/Ruff ignores & ratchet global baselines",
+      "state": "closed",
+      "parent": 168,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/246"
+    },
+    {
+      "id": 247,
+      "title": "Complete held-quantity ledger contract for native calendars (unblocks #213 CSV)",
+      "state": "closed",
+      "parent": 168,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/247"
+    },
+    {
+      "id": 248,
+      "title": "[Wave 4] Thin governance/tooling test suites in packages/core/tests to one positive + one negative test per invariant — -8,000 tok",
+      "state": "closed",
+      "parent": 169,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/248"
+    },
+    {
+      "id": 249,
+      "title": "[Post-W1] Deduplicate README, AGENTS & root docs, prune commit diaries & retire inbound stub links",
+      "state": "closed",
+      "parent": 168,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/249"
+    },
+    {
+      "id": 250,
+      "title": "[Post-W2] Cut strategies callers over to canonical core/data APIs & delete 3 facades + 6 doc stubs",
+      "state": "closed",
+      "parent": 168,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/250"
+    },
+    {
+      "id": 251,
+      "title": "[Post-W2] Cut proof & web callers over to canonical core/data APIs, delete profit-audit stub & clean execution-proof docs",
+      "state": "closed",
+      "parent": 168,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/251"
+    },
+    {
+      "id": 252,
+      "title": "[Post-W2] Cut data callers over to canonical core APIs & streamline scripts/ and remote/ tooling",
+      "state": "closed",
+      "parent": 168,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/252"
+    },
+    {
+      "id": 253,
+      "title": "Global bug hunt: gen. 1",
+      "state": "closed",
+      "parent": null,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/253"
+    },
+    {
+      "id": 254,
+      "title": "Bug hunt: packages/core",
+      "state": "closed",
+      "parent": 253,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/254"
+    },
+    {
+      "id": 255,
+      "title": "Bug hunt: packages/data",
+      "state": "closed",
+      "parent": 253,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/255"
+    },
+    {
+      "id": 256,
+      "title": "Bug hunt: packages/proof",
+      "state": "closed",
+      "parent": 253,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/256"
+    },
+    {
+      "id": 257,
+      "title": "Bug hunt: packages/accounting",
+      "state": "closed",
+      "parent": 253,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/257"
+    },
+    {
+      "id": 258,
+      "title": "Bug hunt: packages/strategies",
+      "state": "closed",
+      "parent": 253,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/258"
+    },
+    {
+      "id": 259,
+      "title": "Bug hunt: packages/web",
+      "state": "closed",
+      "parent": 253,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/259"
+    },
+    {
+      "id": 260,
+      "title": "core/w0: load_contracts truncates fractional lot_size with int(), so 0 < lot_size < 1 becomes 0",
+      "state": "closed",
+      "parent": 254,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/260"
+    },
+    {
+      "id": 261,
+      "title": "core/w0: write_json emits non-standard NaN/Infinity tokens and is not atomic",
+      "state": "closed",
+      "parent": 254,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/261"
+    },
+    {
+      "id": 262,
+      "title": "core/w0: scan_secrets(tracked_only=True) fails open (reports passed) when git is unavailable or the root is not a repository",
+      "state": "closed",
+      "parent": 254,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/262"
+    },
+    {
+      "id": 263,
+      "title": "core/w0: secret-scan reports 'passed' for a non-existent --root, and skips everything when the root path contains an excluded directory name",
+      "state": "closed",
+      "parent": 254,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/263"
+    },
+    {
+      "id": 264,
+      "title": "core/contracts: WindowSnapshot.truncated() is not causal: funding_swaprates and tuple carry_study rows keep future data, negative count drops rows from the end",
+      "state": "closed",
+      "parent": 254,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/264"
+    },
+    {
+      "id": 265,
+      "title": "[Bug] ISS candle interval 4 is labelled \"4h\" but is a quarter",
+      "state": "closed",
+      "parent": 255,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/265"
+    },
+    {
+      "id": 266,
+      "title": "core/contracts + w0: ParameterSpec.contains and _validate_contract_number raise OverflowError on huge ints instead of rejecting",
+      "state": "closed",
+      "parent": 254,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/266"
+    },
+    {
+      "id": 267,
+      "title": "core/w0: read_hashed_json cache returns the same mutable dict to all callers and can serve stale content on same-size same-mtime rewrite",
+      "state": "closed",
+      "parent": 254,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/267"
+    },
+    {
+      "id": 268,
+      "title": "[Bug] Candidate pair is admitted despite asset-code mismatch (admission keyed on message substring)",
+      "state": "closed",
+      "parent": 255,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/268"
+    },
+    {
+      "id": 269,
+      "title": "accounting/costs: side_cost ignores the cost profile and hardcodes broker=0; broker_fee_effective_to is never enforced",
+      "state": "closed",
+      "parent": 257,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/269"
+    },
+    {
+      "id": 270,
+      "title": "core/derived_cache: fingerprint ignores symlinked directories under data/ and data-lake/, so the cache can serve stale payloads after market data changes",
+      "state": "closed",
+      "parent": 254,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/270"
+    },
+    {
+      "id": 271,
+      "title": "core/contracts: plugin_is_builtin prefix check lacks a trailing dot, so any module like moex_spread_lab.strategies_x is treated as built-in; trust_tier is self-declared",
+      "state": "closed",
+      "parent": 254,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/271"
+    },
+    {
+      "id": 272,
+      "title": "core/settings: EvaluationSplit silently validates a larger share than requested; metadata still reports the requested percent",
+      "state": "closed",
+      "parent": 254,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/272"
+    },
+    {
+      "id": 273,
+      "title": "accounting/costs: lqdt_overlay_values compounds negative free cash at the LQDT rate (shortfall earns a 'return')",
+      "state": "closed",
+      "parent": 257,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/273"
+    },
+    {
+      "id": 274,
+      "title": "accounting/costs: lqdt_overlay_values has no input validation (IndexError, ZeroDivisionError, silent NaN)",
+      "state": "closed",
+      "parent": 257,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/274"
+    },
+    {
+      "id": 275,
+      "title": "[Bug] LQDT lineage double-counts a period when a higher-ranked source has a gap",
+      "state": "closed",
+      "parent": 255,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/275"
+    },
+    {
+      "id": 276,
+      "title": "[Bug] adjust_vtbm_split: split_adjustment label off by one and break-day return erased",
+      "state": "closed",
+      "parent": 255,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/276"
+    },
+    {
+      "id": 277,
+      "title": "[Bug] Benchmark ISS pagination stops early after one malformed row (silent truncation)",
+      "state": "closed",
+      "parent": 255,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/277"
+    },
+    {
+      "id": 278,
+      "title": "[Bug] Refresh reports intraday dataset up_to_date after a partial same-day load",
+      "state": "closed",
+      "parent": 255,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/278"
+    },
+    {
+      "id": 279,
+      "title": "accounting/costs: cost_totals silently drops unknown cost components and crashes on None",
+      "state": "closed",
+      "parent": 257,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/279"
+    },
+    {
+      "id": 280,
+      "title": "accounting/costs: side_cost has no input validation (negative quantity, NaN/zero price, unknown tariff group -> raw KeyError)",
+      "state": "closed",
+      "parent": 257,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/280"
+    },
+    {
+      "id": 281,
+      "title": "accounting/costs: CONTRACT_GROUP hardcodes specific expiries and covers them inconsistently (SiH7, EuH7, MMH7, S2H7... unmapped)",
+      "state": "closed",
+      "parent": 257,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/281"
+    },
+    {
+      "id": 282,
+      "title": "web: absolute-form request target bypasses /api/dev/* loopback-only guard",
+      "state": "closed",
+      "parent": 259,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/282"
+    },
+    {
+      "id": 283,
+      "title": "[Bug] Truncated ISS response (IncompleteRead) is not wrapped or retried",
+      "state": "closed",
+      "parent": 255,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/283"
+    },
+    {
+      "id": 284,
+      "title": "[Bug] Candle/history page cache returns stale partial pages indefinitely",
+      "state": "closed",
+      "parent": 255,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/284"
+    },
+    {
+      "id": 285,
+      "title": "[Bug] Legacy import accepts NaN/Infinity, then dataset can never be verified",
+      "state": "closed",
+      "parent": 255,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/285"
+    },
+    {
+      "id": 286,
+      "title": "accounting/account_risk: _observed_loss ignores the worst loss when the series contains NaN (fail-open risk screen)",
+      "state": "closed",
+      "parent": 257,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/286"
+    },
+    {
+      "id": 287,
+      "title": "accounting/account_risk: assess_vtb_pair / ebs charge accept NaN, fractional quantity and percent-style key rate; write_json then emits invalid JSON",
+      "state": "closed",
+      "parent": 257,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/287"
+    },
+    {
+      "id": 288,
+      "title": "web: corrupt/torn line in proof-searches.jsonl makes every /api/proof/optimize fail after the search completes",
+      "state": "closed",
+      "parent": 259,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/288"
+    },
+    {
+      "id": 289,
+      "title": "web: ScreenerStore.close() instantiates ProofService just to close it",
+      "state": "closed",
+      "parent": 259,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/289"
+    },
+    {
+      "id": 290,
+      "title": "proof: reported seed_used differs from the seed actually used by the search (seed 0), v3 and v4",
+      "state": "closed",
+      "parent": 256,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/290"
+    },
+    {
+      "id": 291,
+      "title": "accounting/position_sizing: position whose exit day is not exit-eligible is never closed, yet reported as a closed trade with zero exit costs",
+      "state": "closed",
+      "parent": 257,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/291"
+    },
+    {
+      "id": 292,
+      "title": "accounting/position_sizing: size_proof(metrics_only=True) mutates the caller's unit despite copy_unit=True (shallow copy)",
+      "state": "closed",
+      "parent": 257,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/292"
+    },
+    {
+      "id": 293,
+      "title": "core/_fastcore.c: size_proof_metrics segfaults when rows_lst is shorter than dates (has_funding=1); entry/exit indices are not bounds-checked",
+      "state": "closed",
+      "parent": 254,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/293"
+    },
+    {
+      "id": 294,
+      "title": "core/_fastcore.c: size_proof_metrics calc_max_quantity loops forever for NaN or zero margin and zero costs",
+      "state": "closed",
+      "parent": 254,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/294"
+    },
+    {
+      "id": 295,
+      "title": "core/_fastcore.c: buf_get accepts any buffer of matching byte length without checking format/itemsize, so wrong-typed arrays are silently reinterpreted",
+      "state": "closed",
+      "parent": 254,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/295"
+    },
+    {
+      "id": 296,
+      "title": "core/_fastcore.c: calendar_zscore_scan / calendar_convergence_scan accept negative delay, causing lookahead and out-of-bounds reads",
+      "state": "closed",
+      "parent": 254,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/296"
+    },
+    {
+      "id": 297,
+      "title": "accounting: shortfall tolerance differs between engines (lqdt_overlay_values uses 0, position_sizing uses 1e-7), so float noise counts as a cash shortfall",
+      "state": "closed",
+      "parent": 257,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/297"
+    },
+    {
+      "id": 298,
+      "title": "accounting/sizing_fast: hydrate_trade raises a bare KeyError when a trade's exit/entry date has no LQDT mark (both Python and C paths)",
+      "state": "closed",
+      "parent": 257,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/298"
+    },
+    {
+      "id": 299,
+      "title": "web/ui: ols20/ols60 normalization evaluates the regression at the wrong x when the window has missing bars",
+      "state": "closed",
+      "parent": 259,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/299"
+    },
+    {
+      "id": 300,
+      "title": "accounting/sizing_fast: scan-column cache is validated by series length only, so a different series under the same key returns stale columns",
+      "state": "closed",
+      "parent": 257,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/300"
+    },
+    {
+      "id": 301,
+      "title": "accounting/cli: --carry-study crashes with AttributeError on non-object JSON; an empty or one-row study silently disables the observed-loss reserve",
+      "state": "closed",
+      "parent": 257,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/301"
+    },
+    {
+      "id": 302,
+      "title": "accounting/sizing_fast: Terms raises bare KeyError for a native contract without tariff_group and for unknown groups",
+      "state": "closed",
+      "parent": 257,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/302"
+    },
+    {
+      "id": 303,
+      "title": "proof: idle LQDT-only book scores non-zero annualized excess when ledger starts before training (opening=initial vs anchor wealth)",
+      "state": "closed",
+      "parent": 256,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/303"
+    },
+    {
+      "id": 304,
+      "title": "accounting: risk defaults duplicated as literals (CLI flags, report note text), so changing the constants silently desyncs the report",
+      "state": "closed",
+      "parent": 257,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/304"
+    },
+    {
+      "id": 305,
+      "title": "[Bug] Lake manifest update is unlocked: concurrent writers lose dataset records, then refresh fails",
+      "state": "closed",
+      "parent": 255,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/305"
+    },
+    {
+      "id": 306,
+      "title": "[Bug] LQDT lineage is anchored to the latest row of any source, not the latest observed LQDT price",
+      "state": "closed",
+      "parent": 255,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/306"
+    },
+    {
+      "id": 307,
+      "title": "[Bug] CR historical far-leg registry omits CRU3 and CRH5 (daily candles exist on ISS)",
+      "state": "closed",
+      "parent": 255,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/307"
+    },
+    {
+      "id": 308,
+      "title": "[Bug] Candle pagination guard compares the wrong row; repeated pages are not detected",
+      "state": "closed",
+      "parent": 255,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/308"
+    },
+    {
+      "id": 309,
+      "title": "[Bug] Candle page cache is keyed by page index only; multi-chunk fetches overwrite each other",
+      "state": "closed",
+      "parent": 255,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/309"
+    },
+    {
+      "id": 310,
+      "title": "core/settings: save_settings is an unlocked read-modify-write, so concurrent partial updates lose each other's changes",
+      "state": "closed",
+      "parent": 254,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/310"
+    },
+    {
+      "id": 311,
+      "title": "core/_fastcore_loader: a failed rebuild silently keeps loading the stale .so (older than _fastcore.c); mtime-only freshness check",
+      "state": "closed",
+      "parent": 254,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/311"
+    },
+    {
+      "id": 312,
+      "title": "core/_fastcore.c: clean_obj returns tuples where the pure-Python fallback returns lists, and segfaults on cyclic or very deep structures",
+      "state": "closed",
+      "parent": 254,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/312"
+    },
+    {
+      "id": 313,
+      "title": "core/w0: load_contracts accepts null source_vintage, near==far and silent duplicates; null instruments raises TypeError; historical file silently overrides current intake",
+      "state": "closed",
+      "parent": 254,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/313"
+    },
+    {
+      "id": 314,
+      "title": "core/w0: JSON readers accept NaN/Infinity and raise uncaught RecursionError on deeply nested files",
+      "state": "closed",
+      "parent": 254,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/314"
+    },
+    {
+      "id": 315,
+      "title": "core/derived_cache: unbounded cache growth, store_bytes ignores MOEX_DERIVED_CACHE=0 and does not validate the key; fingerprint includes mtime/ctime contrary to the docstring",
+      "state": "closed",
+      "parent": 254,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/315"
+    },
+    {
+      "id": 316,
+      "title": "core/_fastcore.c: size_proof_metrics drops gross P&L for a same-bar entry+exit on a non-volume-eligible bar, and a trade whose exit bar is not exit-eligible is never closed (misreported as overlap)",
+      "state": "closed",
+      "parent": 254,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/316"
+    },
+    {
+      "id": 317,
+      "title": "core/universe: lazy __getattr__ makes core import the data layer (DAG violation) and hasattr()/star-import raise ModuleNotFoundError instead of AttributeError",
+      "state": "closed",
+      "parent": 254,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/317"
+    },
+    {
+      "id": 318,
+      "title": "core/contracts + settings: ParameterSpec and ResearchSettings accept invalid values when constructed directly; ParameterSpec.contains ignores step",
+      "state": "closed",
+      "parent": 254,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/318"
+    },
+    {
+      "id": 319,
+      "title": "[Bug] Zero bid/ask is classified as a two-sided quote; one-sided book is labelled crossed",
+      "state": "closed",
+      "parent": 255,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/319"
+    },
+    {
+      "id": 320,
+      "title": "[Bug] Candidate archiving deletes legacy JSON of registered datasets; data-verify then fails for the whole lake",
+      "state": "closed",
+      "parent": 255,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/320"
+    },
+    {
+      "id": 321,
+      "title": "[Bug] Refresh target secid is not validated before writing the legacy file or building the URL",
+      "state": "closed",
+      "parent": 255,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/321"
+    },
+    {
+      "id": 322,
+      "title": "[Bug] Unbounded growth: MarketDataStore cache and manifest dataset_revisions",
+      "state": "closed",
+      "parent": 255,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/322"
+    },
+    {
+      "id": 323,
+      "title": "web: unexpected (non-ValueError/OSError) exceptions produce an empty reply / truncated NDJSON stream with no error record",
+      "state": "closed",
+      "parent": 259,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/323"
+    },
+    {
+      "id": 324,
+      "title": "web: send_json/emit_ndjson emit non-standard NaN/Infinity tokens (invalid JSON for the browser)",
+      "state": "closed",
+      "parent": 259,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/324"
+    },
+    {
+      "id": 325,
+      "title": "web: POST Content-Type check rejects valid headers (case/whitespace) with 415",
+      "state": "closed",
+      "parent": 259,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/325"
+    },
+    {
+      "id": 326,
+      "title": "remote: workstation script transported as bare python3 breaks on the bridge's system 3.9 (evaluated PEP-604 annotation)",
+      "state": "closed",
+      "parent": null,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/326"
+    },
+    {
+      "id": 327,
+      "title": "strategies/calendar_eval: trailing zero-volume daily bar breaks terminal/open_at_end intent invariants",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/327"
+    },
+    {
+      "id": 328,
+      "title": "web/ui: ou60 normalization fits AR(1) across stripped missing bars as adjacent lags",
+      "state": "closed",
+      "parent": 259,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/328"
+    },
+    {
+      "id": 329,
+      "title": "strategies/calendar: forced end_of_window mark under next_open uses open_spread instead of final settlement close",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/329"
+    },
+    {
+      "id": 330,
+      "title": "strategies/calendar_eval: evaluate_variants drops quantity on reference_flat_round_trip, making side-by-side variants incomparable",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/330"
+    },
+    {
+      "id": 331,
+      "title": "web/ui: default garch normalization produces huge z-score spikes (e.g. 5000σ) when initial bars are flat and spans missing bars as 1-step returns",
+      "state": "closed",
+      "parent": 259,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/331"
+    },
+    {
+      "id": 332,
+      "title": "Honor completed ISS history snapshots without 24-hour expiry",
+      "state": "closed",
+      "parent": 284,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/332"
+    },
+    {
+      "id": 333,
+      "title": "web/ui: CSV export silently overwrites exit_contracts/entry_contracts when multiple exits or entries occur on the same bar, and csvCell omits \\r quoting",
+      "state": "closed",
+      "parent": 259,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/333"
+    },
+    {
+      "id": 334,
+      "title": "strategies/calendar_eval: trade_costs hardcodes tick_value=1.0/tick_size=1.0 and settlement closes, mispricing slippage, tariffs and margin on next_open / non-1.0-tick calendars",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/334"
+    },
+    {
+      "id": 335,
+      "title": "web/ui: specsAcceptPoint ignores ParameterSpec kind/step when routing shared parameters across checked windows",
+      "state": "closed",
+      "parent": 259,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/335"
+    },
+    {
+      "id": 336,
+      "title": "web/ui: pairStrategyAvailable ignores proof_enabled and supported_universes, routing calendar-only shared strategies onto pair windows",
+      "state": "closed",
+      "parent": 259,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/336"
+    },
+    {
+      "id": 337,
+      "title": "strategies/pair_mean_reversion: engine multiplies daily SWAPRATE across intraday bars and books same-day clearing funding on close-fill entries",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/337"
+    },
+    {
+      "id": 338,
+      "title": "strategies/pair_mean_reversion: entry_spread_ticks / exit_spread_ticks subtract raw unnormalized leg prices and divide by near tick_size",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/338"
+    },
+    {
+      "id": 339,
+      "title": "web: ScreenerStore.save_proof_search still fails on torn UTF-8 bytes, concatenates onto newline-less torn lines, and writes non-standard NaN/Infinity",
+      "state": "closed",
+      "parent": 259,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/339"
+    },
+    {
+      "id": 340,
+      "title": "web/ui: synced volume crosshair omits calendarProxy and rawHTML interpolation in ledger/charts leaves `<`/`&` unescaped",
+      "state": "closed",
+      "parent": 259,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/340"
+    },
+    {
+      "id": 341,
+      "title": "proof/landscape: Axis ignores step grid in contains(), misroutes integer steps != 1, and skips domain validation",
+      "state": "closed",
+      "parent": 256,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/341"
+    },
+    {
+      "id": 342,
+      "title": "proof/evaluation: fixed-size _wealth_path slices ledger at training[0] and drops pre-training LQDT compounding (breaks fixed-vs-auto parity)",
+      "state": "closed",
+      "parent": 256,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/342"
+    },
+    {
+      "id": 343,
+      "title": "proof/proof_kernel: evaluation metrics miscompute lqdt_on_margin_rub and excess_rub on automatic sizing (can report negative lqdt_on_margin_rub)",
+      "state": "closed",
+      "parent": 256,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/343"
+    },
+    {
+      "id": 344,
+      "title": "strategies/calendar: simulate_marked_ledger skips same-bar terminal exit, breaking ledger reconciliation and accruing phantom P&L on trailing bars",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/344"
+    },
+    {
+      "id": 345,
+      "title": "strategies/calendar: sizing_intents_trades omits open_at_end, crashing max_affordable training splits on ineligible terminal bars and mispricing FX terminal marks",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/345"
+    },
+    {
+      "id": 346,
+      "title": "web: probe telemetry p95_ms always equals the maximum for every allowed repeat (1–10)",
+      "state": "closed",
+      "parent": 259,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/346"
+    },
+    {
+      "id": 347,
+      "title": "web/ui: ou60 normalization discards valid mean-reverting AR(1) fits with negative phi and contradicts its documented fallback",
+      "state": "closed",
+      "parent": 259,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/347"
+    },
+    {
+      "id": 348,
+      "title": "web: ScreenerStore.proof lazy init races under concurrent first requests and orphans a ProofService with its worker pool",
+      "state": "closed",
+      "parent": 259,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/348"
+    },
+    {
+      "id": 349,
+      "title": "proof/carry: carry_payload._series_rows and sizing_intent_payload pre-round unit funding_rub to 2 decimals before scaling by quantity (zeroes sub-half-kopeck funding)",
+      "state": "closed",
+      "parent": 256,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/349"
+    },
+    {
+      "id": 350,
+      "title": "web: loopback guard trusts only the Host header, so host=0.0.0.0 lets any remote client spoof Host: 127.0.0.1:port and reach the API",
+      "state": "closed",
+      "parent": 259,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/350"
+    },
+    {
+      "id": 351,
+      "title": "web: local_origin accepts MSL_ALLOWED_HOSTS hosts only over https while local_request accepts them regardless of scheme — http previews pass GET but 403 on every POST",
+      "state": "closed",
+      "parent": 259,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/351"
+    },
+    {
+      "id": 352,
+      "title": "web/ui: api() silently drops the abort signal for GET requests, so reads cannot be cancelled or superseded",
+      "state": "closed",
+      "parent": 259,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/352"
+    },
+    {
+      "id": 354,
+      "title": "strategies/funding_carry: zeroing row-0 daily_funding_received_short_near corrupts first post-warmup signal and biases study summary",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/354"
+    },
+    {
+      "id": 355,
+      "title": "strategies/funding_carry: _normalize_history accepts NaN/inf/bool SWAPRATE and non-positive SETTLEPRICE, triggering false NaN carry entries",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/355"
+    },
+    {
+      "id": 356,
+      "title": "strategies/funding_carry: FundingCarryPlugin raises CarryStrategyError when lookback >= len(rows) despite passing check_compatibility",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/356"
+    },
+    {
+      "id": 357,
+      "title": "web: ScreenerStore passes pool_factory=get_worker_pool to ProofService, but ProofService stores it and never uses it — the injection is dead configuration",
+      "state": "closed",
+      "parent": 259,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/357"
+    },
+    {
+      "id": 358,
+      "title": "strategies/funding_carry: check_compatibility and build_carry_strategy ignore zero/missing leg volumes while carry_settlement_intents omits expiry and cutoff checks",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/358"
+    },
+    {
+      "id": 360,
+      "title": "web: serve() prints an unusable http://0.0.0.0:<port> URL when bound to 0.0.0.0",
+      "state": "closed",
+      "parent": 259,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/360"
+    },
+    {
+      "id": 361,
+      "title": "web: ScreenerStore._save deduplicates run_id only against the last 20 history rows, so older duplicates are appended again",
+      "state": "closed",
+      "parent": 259,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/361"
+    },
+    {
+      "id": 362,
+      "title": "Move remote workstation tooling into a dedicated workspace package",
+      "state": "closed",
+      "parent": null,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/362"
+    },
+    {
+      "id": 363,
+      "title": "strategies/calendar_zscore: compute_calendar_zscore_entry_bands distorts bands by FX point_value_rub drift and uses realized current spread on reference_same_bar",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/363"
+    },
+    {
+      "id": 364,
+      "title": "strategies/calendar_ruonia: compute_ruonia_entry_bands ignores fill lag/expiry buffer and dividend_in_window passes check_compatibility despite suppressed trades",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/364"
+    },
+    {
+      "id": 365,
+      "title": "strategies/calendar: _resolve_calendar_params drops threshold_pp from plugin_params, forcing every convergence_to_ruonia proof and search trial to run at default 1.0",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/365"
+    },
+    {
+      "id": 366,
+      "title": "strategies/calendar: CalendarData.proof and execute_calendar_proof omit (asset, pair, timeframe) from _cache keys, returning stale results across pairs and timeframes",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/366"
+    },
+    {
+      "id": 367,
+      "title": "strategies/calendar: _build_h1_eligible_rows checks prior_bar_volume instead of fill-bar volume on next_open and slice_window_through drops unknown-volume session invalidation",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/367"
+    },
+    {
+      "id": 368,
+      "title": "strategies/calendar: build_windows RUONIA lookup uses same-day bisect_right look-ahead, clamps pre-history dates to future rates, and crashes on empty RUONIA",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/368"
+    },
+    {
+      "id": 369,
+      "title": "Refactor test fixture ownership and remove test-module dependencies",
+      "state": "closed",
+      "parent": null,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/369"
+    },
+    {
+      "id": 370,
+      "title": "strategies/pair_screener: build_result ignores initial_capital_rub in simulation and VTB stress screen, distorting return percentages when capital != 30,000",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/370"
+    },
+    {
+      "id": 371,
+      "title": "strategies/pair_screener: build_result gates through-sliced runs against future post-through catalog volume and funding status",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/371"
+    },
+    {
+      "id": 372,
+      "title": "strategies/pair_mean_reversion: compute_pair_entry_bands ignores fill lag, shifting next_open and next_close bands one bar early",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/372"
+    },
+    {
+      "id": 373,
+      "title": "strategies/pair_mean_reversion: 1h build_series leaks EOD LQDT close into intraday bars and PairMeanReversionPlugin emits 10-char signal.date on timestamped rows",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/373"
+    },
+    {
+      "id": 374,
+      "title": "strategies/pair_screener: _pair_margin_metrics accepts bool, NaN, and negative initial_margin in current_margin_pct",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/374"
+    },
+    {
+      "id": 375,
+      "title": "strategies/pair_screener: _run_mean_reversion_branch executes fills on zero-volume bars and _build_normalized_rows falls back to close when open is missing",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/375"
+    },
+    {
+      "id": 376,
+      "title": "strategies/pair_mean_reversion: PairMeanReversionPlugin strips zero-volume bars before delayed scan, executing stale signals across illiquid gaps",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/376"
+    },
+    {
+      "id": 377,
+      "title": "strategies/calendar: _evaluate_asset_study trades on zero-volume native-spread days and annualizes excess over unevaluated windows",
+      "state": "closed",
+      "parent": 258,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/377"
+    },
+    {
+      "id": 378,
+      "title": "Data availability UX: human error messages, single H1 resolver, inputs manifest, atomic global refresh",
+      "state": "closed",
+      "parent": 429,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/378"
+    },
+    {
+      "id": 379,
+      "title": "WP1: catalog and messages without dead-end states (no filename in user text, no auto-select of unavailable instruments)",
+      "state": "closed",
+      "parent": 378,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/379"
+    },
+    {
+      "id": 380,
+      "title": "WP2: single H1 source resolver and truthful unavailability reasons (no false 'no local data')",
+      "state": "closed",
+      "parent": 378,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/380"
+    },
+    {
+      "id": 381,
+      "title": "WP3: inputs coverage manifest as the catalog's availability source (manifest, not payload)",
+      "state": "closed",
+      "parent": 378,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/381"
+    },
+    {
+      "id": 382,
+      "title": "WP4: global 'Refresh all data' — required set from contract book and calendar, resumable download, atomic apply, idempotent",
+      "state": "closed",
+      "parent": 378,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/382"
+    },
+    {
+      "id": 383,
+      "title": "WP5: remove obsolete data-availability logic (duplicated resolvers, trial-read availability, compat shells, dead branches)",
+      "state": "closed",
+      "parent": 378,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/383"
+    },
+    {
+      "id": 384,
+      "title": "WP6: wire live ISS global refresh, truthful historical eligibility and UX; preserve all-or-nothing apply",
+      "state": "closed",
+      "parent": 378,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/384"
+    },
+    {
+      "id": 385,
+      "title": "WP7: remove H1 protection subsystem and migrate archived inputs to ordinary refreshable data",
+      "state": "closed",
+      "parent": 378,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/385"
+    },
+    {
+      "id": 386,
+      "title": "WP8: explicit manual retry of missing global-refresh data using verified staging",
+      "state": "closed",
+      "parent": 378,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/386"
+    },
+    {
+      "id": 387,
+      "title": "WP9: defer global refresh integrity validation to the final apply barrier",
+      "state": "closed",
+      "parent": 378,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/387"
+    },
+    {
+      "id": 388,
+      "title": "WP10: coherent refresh state and honest nonblocking boot progress",
+      "state": "closed",
+      "parent": 378,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/388"
+    },
+    {
+      "id": 389,
+      "title": "WP11: include required contract specifications in global refresh readiness",
+      "state": "closed",
+      "parent": 378,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/389"
+    },
+    {
+      "id": 390,
+      "title": "Restore verified expired CRH5/CRU3 contract terms from authoritative archived evidence",
+      "state": "open",
+      "parent": 429,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/390"
+    },
+    {
+      "id": 391,
+      "title": "Margin (GO): evidenced calculation methods, historical inputs and spread netting",
+      "state": "open",
+      "parent": 427,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/391"
+    },
+    {
+      "id": 392,
+      "title": "Settings: single temporary GO method — 10% of larger quantity-adjusted leg notional",
+      "state": "closed",
+      "parent": 391,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/392"
+    },
+    {
+      "id": 393,
+      "title": "Load exact ISS contract descriptions with explicit current-contract tick fallback",
+      "state": "closed",
+      "parent": 378,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/393"
+    },
+    {
+      "id": 394,
+      "title": "Use explicit historical marks for window capital screens, never contract snapshot prices",
+      "state": "closed",
+      "parent": 378,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/394"
+    },
+    {
+      "id": 395,
+      "title": "Instant screener boot & columnar Data Mart: zero runtime FS walks, epoch-keyed proof cache, progressive chart UI",
+      "state": "closed",
+      "parent": null,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/395"
+    },
+    {
+      "id": 396,
+      "title": "WP1: instant daemon restart, HTTP/1.1 keep-alive, lock-free static assets & gzip transport",
+      "state": "closed",
+      "parent": 395,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/396"
+    },
+    {
+      "id": 397,
+      "title": "WP2: canonical columnar Data Mart, one-pass ISS eligibility & atomic generation publication",
+      "state": "closed",
+      "parent": 395,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/397"
+    },
+    {
+      "id": 398,
+      "title": "WP3: columnar dataset readers, math_code_digest & capital-invariant catalog materialization",
+      "state": "closed",
+      "parent": 395,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/398"
+    },
+    {
+      "id": 399,
+      "title": "WP4: epoch-keyed SQLite proof cache, /api/bootstrap & progressive chart-before-plateau UI",
+      "state": "closed",
+      "parent": 395,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/399"
+    },
+    {
+      "id": 400,
+      "title": "WP5: retire legacy derived_cache FS-walk, confine JSON readers to intake & lock zero-walk gates",
+      "state": "closed",
+      "parent": 395,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/400"
+    },
+    {
+      "id": 401,
+      "title": "Consolidate magic numbers",
+      "state": "open",
+      "parent": null,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/401"
+    },
+    {
+      "id": 402,
+      "title": "Deduplicate migrated constants: collapse duplicated magic values into canonical entries",
+      "state": "open",
+      "parent": 401,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/402"
+    },
+    {
+      "id": 403,
+      "title": "Decide the fate of the `10` / `19` date-part literals (`[:10]`, `[:19]`, `len == 10`)",
+      "state": "open",
+      "parent": 401,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/403"
+    },
+    {
+      "id": 404,
+      "title": "Decide whether hard-coded calendar years (2023–2026) belong in code or data",
+      "state": "open",
+      "parent": 401,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/404"
+    },
+    {
+      "id": 405,
+      "title": "Decide the fate of inline rounding precision (`round(x, 2)` and 127 like it)",
+      "state": "open",
+      "parent": 401,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/405"
+    },
+    {
+      "id": 406,
+      "title": "Decide the fate of dev/diagnostics buffer literals in `routes_dev`",
+      "state": "open",
+      "parent": 401,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/406"
+    },
+    {
+      "id": 407,
+      "title": "Decide the fate of input-validation bounds vs. parameter-spec limits",
+      "state": "open",
+      "parent": 401,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/407"
+    },
+    {
+      "id": 408,
+      "title": "Decide the fate of semantic arithmetic coefficients (shock multipliers, funding spread, overlap windows)",
+      "state": "open",
+      "parent": 401,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/408"
+    },
+    {
+      "id": 409,
+      "title": "Decide whether HTTP status codes and protocol numbers get names or stay self-evident",
+      "state": "open",
+      "parent": 401,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/409"
+    },
+    {
+      "id": 410,
+      "title": "Decide the fate of cache caps and index/structural literals in the residual bucket",
+      "state": "open",
+      "parent": 401,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/410"
+    },
+    {
+      "id": 411,
+      "title": "Make the full constant inventory (registry + 137 baseline + exceptions) a single readable, grouped catalog",
+      "state": "open",
+      "parent": 401,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/411"
+    },
+    {
+      "id": 412,
+      "title": "Align funding eligibility and accrual with MOEX clearing rules, not trading volume",
+      "state": "open",
+      "parent": 427,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/412"
+    },
+    {
+      "id": 413,
+      "title": "Remove preliminary Volume/Capital checks",
+      "state": "closed",
+      "parent": 502,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/413"
+    },
+    {
+      "id": 414,
+      "title": "Reversible negative free-cash gating, TWR deficit accounting, and underwater free-capital pane",
+      "state": "closed",
+      "parent": 502,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/414"
+    },
+    {
+      "id": 415,
+      "title": "Reversible negative free-cash entry gating and C99 fill-wealth parity (max-affordable.v4)",
+      "state": "closed",
+      "parent": 414,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/415"
+    },
+    {
+      "id": 416,
+      "title": "Stepwise exact-cover TWR annualization and matched-LQDT ruble excess (annual-excess.v2)",
+      "state": "closed",
+      "parent": 414,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/416"
+    },
+    {
+      "id": 417,
+      "title": "Default-collapsed free-capital chart pane and underwater episode crosshair tooltip",
+      "state": "closed",
+      "parent": 414,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/417"
+    },
+    {
+      "id": 418,
+      "title": "End-to-end parity, golden fixtures, and browser smoke coverage for TWR and underwater pane",
+      "state": "closed",
+      "parent": 414,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/418"
+    },
+    {
+      "id": 419,
+      "title": "Document max-affordable.v4, TWR deficit accounting (annual-excess.v2), and pilot boundaries",
+      "state": "closed",
+      "parent": 414,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/419"
+    },
+    {
+      "id": 420,
+      "title": "Preserve ISS history completeness evidence through Data Mart",
+      "state": "closed",
+      "parent": 429,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/420"
+    },
+    {
+      "id": 421,
+      "title": "Global refresh must require and validate funding history, not only snapshot existing caches",
+      "state": "closed",
+      "parent": 429,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/421"
+    },
+    {
+      "id": 422,
+      "title": "Candle coverage labelled complete without checking unexplained internal gaps",
+      "state": "closed",
+      "parent": 429,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/422"
+    },
+    {
+      "id": 423,
+      "title": "Temporary support boundary for pre-Dec-2022 FX funding: keep manual refresh complete and usable",
+      "state": "closed",
+      "parent": 429,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/423"
+    },
+    {
+      "id": 424,
+      "title": "feat(strategies): model MOEX dividend adjustments for equity perpetual futures",
+      "state": "open",
+      "parent": 427,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/424"
+    },
+    {
+      "id": 425,
+      "title": "feat(strategies): reassess quarterly SBER dividend-date trading blackout",
+      "state": "open",
+      "parent": 427,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/425"
+    },
+    {
+      "id": 426,
+      "title": "Correct FX-rates",
+      "state": "open",
+      "parent": 427,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/426"
+    },
+    {
+      "id": 427,
+      "title": "Business logic alignment",
+      "state": "open",
+      "parent": null,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/427"
+    },
+    {
+      "id": 428,
+      "title": "fix(strategies): use MOEX clearing prices for mean-reversion VM and audit all strategies",
+      "state": "open",
+      "parent": 427,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/428"
+    },
+    {
+      "id": 429,
+      "title": "Data integrity",
+      "state": "open",
+      "parent": null,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/429"
+    },
+    {
+      "id": 430,
+      "title": "Decide whether and when missing candles may be filled for backtesting",
+      "state": "open",
+      "parent": 429,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/430"
+    },
+    {
+      "id": 431,
+      "title": "Explain unsupported early FX windows without download prompts",
+      "state": "closed",
+      "parent": 451,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/431"
+    },
+    {
+      "id": 432,
+      "title": "Make final refresh progress observable and safely avoid unchanged rebuilds",
+      "state": "closed",
+      "parent": 429,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/432"
+    },
+    {
+      "id": 433,
+      "title": "Compact historical-window table with far ticker and duration",
+      "state": "closed",
+      "parent": 451,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/433"
+    },
+    {
+      "id": 434,
+      "title": "Retain each window last simulation strategy and parameters",
+      "state": "closed",
+      "parent": 451,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/434"
+    },
+    {
+      "id": 435,
+      "title": "Explain no-admissible tuning for CNYRUBF windows",
+      "state": "closed",
+      "parent": 452,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/435"
+    },
+    {
+      "id": 436,
+      "title": "Retain chart context and show valid zero-trade simulations",
+      "state": "closed",
+      "parent": 451,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/436"
+    },
+    {
+      "id": 437,
+      "title": "Allow automatic search from an invalid editor starting point",
+      "state": "closed",
+      "parent": 452,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/437"
+    },
+    {
+      "id": 438,
+      "title": "Show parameter validation directly under parameter inputs",
+      "state": "closed",
+      "parent": 451,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/438"
+    },
+    {
+      "id": 439,
+      "title": "Use settings-defined constant starting points instead of editor parameters",
+      "state": "closed",
+      "parent": 452,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/439"
+    },
+    {
+      "id": 440,
+      "title": "Configure the Optuna trial budget",
+      "state": "closed",
+      "parent": 452,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/440"
+    },
+    {
+      "id": 441,
+      "title": "Inspect windows that are not eligible for optimization",
+      "state": "closed",
+      "parent": 451,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/441"
+    },
+    {
+      "id": 442,
+      "title": "Explain CRZ2 daily observation coverage against exchange CSV",
+      "state": "closed",
+      "parent": 429,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/442"
+    },
+    {
+      "id": 443,
+      "title": "Suppress redundant source-inspection status and retain prices after financial errors",
+      "state": "closed",
+      "parent": 451,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/443"
+    },
+    {
+      "id": 444,
+      "title": "Investigate authoritative full perpetual funding history, especially CNYRUBF pairs",
+      "state": "open",
+      "parent": 429,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/444"
+    },
+    {
+      "id": 445,
+      "title": "Evaluate multivariate TPE on constrained strategy spaces",
+      "state": "closed",
+      "parent": 452,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/445"
+    },
+    {
+      "id": 446,
+      "title": "Upgrade Optuna to latest compatible Python release without upper cap",
+      "state": "closed",
+      "parent": 448,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/446"
+    },
+    {
+      "id": 447,
+      "title": "Configure TPE warmup and per-parameter search bounds",
+      "state": "closed",
+      "parent": 452,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/447"
+    },
+    {
+      "id": 448,
+      "title": "Review and refine the dependency stack",
+      "state": "closed",
+      "parent": null,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/448"
+    },
+    {
+      "id": 449,
+      "title": "Classify MX futures under the verified index tariff group",
+      "state": "closed",
+      "parent": 427,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/449"
+    },
+    {
+      "id": 450,
+      "title": "Inherit Optuna multivariate default instead of overriding it",
+      "state": "closed",
+      "parent": 452,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/450"
+    },
+    {
+      "id": 451,
+      "title": "Research window inspection and parameter feedback",
+      "state": "closed",
+      "parent": null,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/451"
+    },
+    {
+      "id": 452,
+      "title": "Automatic strategy search configuration and diagnostics",
+      "state": "closed",
+      "parent": null,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/452"
+    },
+    {
+      "id": 453,
+      "title": "Consider how to maintain Work Kind and Module metadata consistently",
+      "state": "open",
+      "parent": null,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/453"
+    },
+    {
+      "id": 454,
+      "title": "Sizing: model cash/LQDT availability at fill time (entry budget based on the previous day’s mark)",
+      "state": "closed",
+      "parent": 414,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/454"
+    },
+    {
+      "id": 455,
+      "title": "Review: gen. 1",
+      "state": "closed",
+      "parent": null,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/455"
+    },
+    {
+      "id": 456,
+      "title": "Resolve public repository visibility vs private-monorepo policy",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/456"
+    },
+    {
+      "id": 457,
+      "title": "Unify atomic settings merge, full-POST corrupt-file repair, and semantic search validation under lock",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/457"
+    },
+    {
+      "id": 458,
+      "title": "Enforce true immutability of ResearchSettings nested dicts and guard large-int OverflowError",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/458"
+    },
+    {
+      "id": 459,
+      "title": "Unfreeze PERPETUAL_HISTORY_TILL ('2026-10-27') so active contracts include Nov-Dec 2026 sessions",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/459"
+    },
+    {
+      "id": 460,
+      "title": "Preserve full-span candle_inventory and daily_sessions across incremental candle merges",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/460"
+    },
+    {
+      "id": 461,
+      "title": "Short-circuit failed global refresh, memoize per-instrument fetch failures, and prune stale staging dirs",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/461"
+    },
+    {
+      "id": 462,
+      "title": "Retire or isolate legacy writers into immutable data/w1 (data-refresh CLI and implicit fetch_h1_candles)",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/462"
+    },
+    {
+      "id": 463,
+      "title": "Unify candle file verification across reuse, staging, and manifest so invalid local files re-fetch cleanly",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/463"
+    },
+    {
+      "id": 464,
+      "title": "Stop fetching/storing unused ISS source_availability envelopes (250 HTTP requests per refresh) or wire verification",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/464"
+    },
+    {
+      "id": 465,
+      "title": "Harden ISS history decode/cache error handling and unpublished coverage_health state",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/465"
+    },
+    {
+      "id": 466,
+      "title": "Memoize shared leg verification in build_inputs_manifest, reuse source fingerprints, and hardlink unchanged staging files",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/466"
+    },
+    {
+      "id": 467,
+      "title": "Lazy-load heavy lake/pyarrow exports in moex_spread_lab.data.__init__ so lightweight gates work standalone",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/467"
+    },
+    {
+      "id": 468,
+      "title": "Specify and align entry-bar LQDT valuation timing for max-affordable sizing across Python and C99",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/468"
+    },
+    {
+      "id": 469,
+      "title": "Reconcile or clearly distinguish trade-sum summary.excess_over_lqdt_rub vs account-curve excess in UI and reports",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/469"
+    },
+    {
+      "id": 470,
+      "title": "Fail closed on duplicate entry_date trade intents in Python _Replay and C99 _pack_trade_specs",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/470"
+    },
+    {
+      "id": 471,
+      "title": "Complete tariff_group coverage for all universe assets, centralize root table in core, copy taker rates, and fix expiry stripping",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/471"
+    },
+    {
+      "id": 472,
+      "title": "Address approaching 2026-12-31 broker_fee_effective_to cliff before 2027 sessions arrive",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/472"
+    },
+    {
+      "id": 473,
+      "title": "Bound maximum_quantity search and guard double-to-Py_ssize_t overflow in Python and C99 sizing",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/473"
+    },
+    {
+      "id": 474,
+      "title": "Restore full boundary parity between daily_volumes_from_columns and daily_volumes",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/474"
+    },
+    {
+      "id": 475,
+      "title": "Preserve weekend session (DSVD) benchmark carry-forward on non-perpetual pairs",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/475"
+    },
+    {
+      "id": 476,
+      "title": "Skip derived spread/margin math in H1 metadata_only mode and deduplicate candle summary/timestamp helpers",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/476"
+    },
+    {
+      "id": 477,
+      "title": "Emit free_cash_rub on fixed-quantity proof ledgers to complete #415 contract before #417 UI pane",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/477"
+    },
+    {
+      "id": 478,
+      "title": "Keep exit_z static in Optuna 5.1 multivariate TPE space and align enqueue_trial with shifted entry_z floor",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/478"
+    },
+    {
+      "id": 479,
+      "title": "Exclude search-only settings from deterministic proof cache keys and include _fastcore availability",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/479"
+    },
+    {
+      "id": 480,
+      "title": "Cache parsed windows-catalog.json in memory and eliminate duplicate pair summary / ProofFunding passes",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/480"
+    },
+    {
+      "id": 481,
+      "title": "Fix four price-inspection defects in /api/proof/context and window-context.js (scale jump, unbounded perpetual tail, stuck status, currency sign)",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/481"
+    },
+    {
+      "id": 482,
+      "title": "Prune stale selection/snapshot keys on catalog rebuild, clear incompatible timeframe plans, and reset margin-method input",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/482"
+    },
+    {
+      "id": 483,
+      "title": "Harden web UI rendering and HTTP framing (paintWindowReadings guard, oversized-POST close_connection, unsupported tooltip, startProgress arg)",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/483"
+    },
+    {
+      "id": 484,
+      "title": "Clean up web server/JS duplication and unused UI constants (SIGTERM, destroyCharts, 2022-12-05 literal, dead constants)",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/484"
+    },
+    {
+      "id": 485,
+      "title": "Optimize web workbench responsiveness (memoize strategy_registry_payload, in-memory search run_id set, cached git health, bounded H1 ledger DOM)",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/485"
+    },
+    {
+      "id": 486,
+      "title": "Verify daemon health and fastcore readiness on repeated-SHA remote sync recovery and unify port/timing metrics",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/486"
+    },
+    {
+      "id": 487,
+      "title": "Fix check_magic_numbers.py enforcement gaps (JS template interpolations, float<10 rule, empty why:, venv python) and C/test parity",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/487"
+    },
+    {
+      "id": 488,
+      "title": "Align code_inspect.py complexity metric with complexipy cognitive complexity and address packages/data token baseline",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/488"
+    },
+    {
+      "id": 489,
+      "title": "Fix inaccurate why: rationales in core/constants.py and stale V/C, module, and route docs across packages",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/489"
+    },
+    {
+      "id": 490,
+      "title": "Reconcile GitHub Project #2 board drift, missing open issues, issue #401/#402/#448 text inaccuracies, and remote module mapping",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/490"
+    },
+    {
+      "id": 491,
+      "title": "Set a security-fixed PyArrow floor and validate typing stubs",
+      "state": "closed",
+      "parent": 448,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/491"
+    },
+    {
+      "id": 492,
+      "title": "Add OSV-Scanner checks for uv.lock",
+      "state": "closed",
+      "parent": 448,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/492"
+    },
+    {
+      "id": 494,
+      "title": "Remove unused DuckDB dependency instead of migrating to 2.x",
+      "state": "closed",
+      "parent": 448,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/494"
+    },
+    {
+      "id": 495,
+      "title": "Expand CPython compatibility and remove the obsolete upper cap",
+      "state": "closed",
+      "parent": 448,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/495"
+    },
+    {
+      "id": 496,
+      "title": "Add non-blocking coverage reporting",
+      "state": "closed",
+      "parent": 448,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/496"
+    },
+    {
+      "id": 497,
+      "title": "Pilot Hypothesis for C/Python parity properties",
+      "state": "closed",
+      "parent": 448,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/497"
+    },
+    {
+      "id": 498,
+      "title": "Evaluate reusable HTTPX client for ISS pagination",
+      "state": "closed",
+      "parent": 448,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/498"
+    },
+    {
+      "id": 499,
+      "title": "Remove the fixed-quantity trading mode",
+      "state": "closed",
+      "parent": 502,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/499"
+    },
+    {
+      "id": 500,
+      "title": "Picker aggregate checkboxes select unavailable windows: invisible checkmarks and false mixed state after compatibility confirmation",
+      "state": "closed",
+      "parent": null,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/500"
+    },
+    {
+      "id": 501,
+      "title": "Earned capital: entry budget counts realized profit of closed trades (max-affordable.v5)",
+      "state": "open",
+      "parent": 502,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/501"
+    },
+    {
+      "id": 502,
+      "title": "Realistic buying",
+      "state": "open",
+      "parent": null,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/502"
+    },
+    {
+      "id": 503,
+      "title": "Raise the Python floor to 3.15 and drop the zstandard/duckdb dependencies",
+      "state": "closed",
+      "parent": 448,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/503"
+    },
+    {
+      "id": 504,
+      "title": "Close sqlite connections in test_proof_result_cache",
+      "state": "open",
+      "parent": null,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/504"
+    },
+    {
+      "id": 505,
+      "title": "Repair window_table_smoke funding-confirmation step after the #500 enabled-leaf picker change",
+      "state": "closed",
+      "parent": 455,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/505"
+    },
+    {
+      "id": 506,
+      "title": "Optimize _fastcore.c via C-friendly Python types and relaxed exactness",
+      "state": "open",
+      "parent": null,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/506"
+    },
+    {
+      "id": 508,
+      "title": "Volume-capped spread entry/exit",
+      "state": "closed",
+      "parent": 502,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/508"
+    },
+    {
+      "id": 509,
+      "title": "UI review: gen. 1",
+      "state": "closed",
+      "parent": null,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/509"
+    },
+    {
+      "id": 510,
+      "title": "Move timeframe and Optuna trial controls to the header",
+      "state": "closed",
+      "parent": 509,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/510"
+    },
+    {
+      "id": 511,
+      "title": "Simplify traffic-light tooltip and highlight current neighbor",
+      "state": "closed",
+      "parent": 509,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/511"
+    },
+    {
+      "id": 512,
+      "title": "Format window-list dates as month and year",
+      "state": "closed",
+      "parent": 509,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/512"
+    },
+    {
+      "id": 513,
+      "title": "Cancel active parameter search with Escape",
+      "state": "closed",
+      "parent": 509,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/513"
+    },
+    {
+      "id": 514,
+      "title": "Disable hover reactions on selected left-column list items",
+      "state": "closed",
+      "parent": 509,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/514"
+    },
+    {
+      "id": 515,
+      "title": "Fix double minus and broken tooltip class escaping",
+      "state": "closed",
+      "parent": 509,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/515"
+    },
+    {
+      "id": 516,
+      "title": "Eliminate negative zero in monetary displays",
+      "state": "closed",
+      "parent": 509,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/516"
+    },
+    {
+      "id": 517,
+      "title": "Remove empty title and scope attributes",
+      "state": "closed",
+      "parent": 509,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/517"
+    },
+    {
+      "id": 518,
+      "title": "Move capital control to the header and simplify settings button",
+      "state": "closed",
+      "parent": 509,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/518"
+    },
+    {
+      "id": 519,
+      "title": "Reserve a fixed width for the timeframe switch during loading",
+      "state": "closed",
+      "parent": 509,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/519"
+    },
+    {
+      "id": 520,
+      "title": "Reduce source token count in core/cli.py (-17 tokens)",
+      "state": "closed",
+      "parent": 551,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/520"
+    },
+    {
+      "id": 521,
+      "title": "Remove unused MarketDataStore._mart_lock attribute",
+      "state": "closed",
+      "parent": 551,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/521"
+    },
+    {
+      "id": 522,
+      "title": "test: run package suites on filesystems without RENAME_EXCHANGE (shim + capability contract)",
+      "state": "closed",
+      "parent": 547,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/522"
+    },
+    {
+      "id": 523,
+      "title": "Optuna tuning: traffic-light shows neighbor with higher return than selected center",
+      "state": "open",
+      "parent": null,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/523"
+    },
+    {
+      "id": 524,
+      "title": "Wave 1: Plain shifted calendar sample-z (Python + C)",
+      "state": "closed",
+      "parent": 506,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/524"
+    },
+    {
+      "id": 525,
+      "title": "Wave 2: Plain shifted pair rolling-z (Python + C)",
+      "state": "closed",
+      "parent": 506,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/525"
+    },
+    {
+      "id": 526,
+      "title": "Wave 3: Unified plain round2 (rint) in Python sizing mirror and C",
+      "state": "closed",
+      "parent": 506,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/526"
+    },
+    {
+      "id": 527,
+      "title": "Wave 4: TWR via log-sum instead of frexp mantissa/exponent",
+      "state": "closed",
+      "parent": 506,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/527"
+    },
+    {
+      "id": 528,
+      "title": "Wave 5: Compiler flags safety + build fingerprint fix",
+      "state": "closed",
+      "parent": 506,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/528"
+    },
+    {
+      "id": 529,
+      "title": "Wave 6: O(1) sliding z for large windows / minute timeframe (profile-gated)",
+      "state": "closed",
+      "parent": 506,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/529"
+    },
+    {
+      "id": 539,
+      "title": "Replace Optuna with Rustuna",
+      "state": "closed",
+      "parent": null,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/539"
+    },
+    {
+      "id": 540,
+      "title": "Review: #506 fastcore optimization follow-up",
+      "state": "open",
+      "parent": 506,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/540"
+    },
+    {
+      "id": 541,
+      "title": "Verify and restore the C99 clang-tidy Tier 2 gate",
+      "state": "closed",
+      "parent": 540,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/541"
+    },
+    {
+      "id": 542,
+      "title": "Include all effective compiler flags in the fastcore cache fingerprint",
+      "state": "closed",
+      "parent": 540,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/542"
+    },
+    {
+      "id": 543,
+      "title": "Benchmark fastcore rolling-z against NumPy on the workstation",
+      "state": "closed",
+      "parent": 540,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/543"
+    },
+    {
+      "id": 544,
+      "title": "Deferred: Stabilize O(1) pair rolling-variance cancellation and parity",
+      "state": "open",
+      "parent": 540,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/544"
+    },
+    {
+      "id": 545,
+      "title": "Audit the #506 optimization Q&A claim by claim",
+      "state": "closed",
+      "parent": 540,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/545"
+    },
+    {
+      "id": 547,
+      "title": "Cloud managed-agent sandbox test suite reliability (gVisor / overlayfs / xdist)",
+      "state": "closed",
+      "parent": null,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/547"
+    },
+    {
+      "id": 548,
+      "title": "test(data): isolate fs_exchange_shim contract tests from active session fallback",
+      "state": "closed",
+      "parent": 547,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/548"
+    },
+    {
+      "id": 549,
+      "title": "test(core,proof): replace xdist wall-clock timing flakes with deterministic cache-hit invariants",
+      "state": "closed",
+      "parent": 547,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/549"
+    },
+    {
+      "id": 550,
+      "title": "Deduplicate daily funding resolution in pair_funding_replay",
+      "state": "closed",
+      "parent": 551,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/550"
+    },
+    {
+      "id": 551,
+      "title": "Continuous refactoring",
+      "state": "open",
+      "parent": null,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/551"
+    },
+    {
+      "id": 552,
+      "title": "refactor(strategies): deduplicate pair/carry plugin boilerplate in base",
+      "state": "closed",
+      "parent": 551,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/552"
+    },
+    {
+      "id": 553,
+      "title": "packages/web",
+      "state": "closed",
+      "parent": 595,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/553"
+    },
+    {
+      "id": 554,
+      "title": "Deduplicate trade exit fill fallback across web charts and ledger",
+      "state": "closed",
+      "parent": 553,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/554"
+    },
+    {
+      "id": 555,
+      "title": "packages/data",
+      "state": "closed",
+      "parent": 595,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/555"
+    },
+    {
+      "id": 556,
+      "title": "Reuse existing ISS/benchmark decoding and simplify catalog normalization",
+      "state": "closed",
+      "parent": 555,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/556"
+    },
+    {
+      "id": 557,
+      "title": "Deduplicate history requirements validation and history folder definitions",
+      "state": "closed",
+      "parent": 555,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/557"
+    },
+    {
+      "id": 558,
+      "title": "Simplify lake verification and local collection construction",
+      "state": "closed",
+      "parent": 555,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/558"
+    },
+    {
+      "id": 559,
+      "title": "packages/proof",
+      "state": "closed",
+      "parent": 595,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/559"
+    },
+    {
+      "id": 560,
+      "title": "Remove unreachable metrics_only branch and dead _metrics_payload in carry_payload",
+      "state": "closed",
+      "parent": 559,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/560"
+    },
+    {
+      "id": 561,
+      "title": "Deduplicate parameter translation (_translate_parameters vs _translate)",
+      "state": "closed",
+      "parent": 559,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/561"
+    },
+    {
+      "id": 562,
+      "title": "Deduplicate worker/local case preparation (clamp + CarryStrategyError fallback)",
+      "state": "closed",
+      "parent": 559,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/562"
+    },
+    {
+      "id": 563,
+      "title": "Deduplicate cohort averaging (average vs score_payload)",
+      "state": "closed",
+      "parent": 559,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/563"
+    },
+    {
+      "id": 564,
+      "title": "Deduplicate sizing-request validation (check_sizing_request vs _validate_options)",
+      "state": "closed",
+      "parent": 559,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/564"
+    },
+    {
+      "id": 565,
+      "title": "Deduplicate carry side-cost (row_costs/reference_costs helper)",
+      "state": "closed",
+      "parent": 559,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/565"
+    },
+    {
+      "id": 566,
+      "title": "Deduplicate landscape neighbor generation (profile vs probe_points)",
+      "state": "closed",
+      "parent": 559,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/566"
+    },
+    {
+      "id": 567,
+      "title": "Simplify strategy_catalog accessors via resolve_strategy_registry + Axis int helper",
+      "state": "closed",
+      "parent": 559,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/567"
+    },
+    {
+      "id": 568,
+      "title": "Simplify evaluation annualize/annualize_twr + excess_curve",
+      "state": "closed",
+      "parent": 559,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/568"
+    },
+    {
+      "id": 569,
+      "title": "Deduplicate OPEN_POSITION_NOTE (carry vs pair NATIVE)",
+      "state": "closed",
+      "parent": 559,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/569"
+    },
+    {
+      "id": 570,
+      "title": "Merge split imports and drop self-alias noise in proof",
+      "state": "closed",
+      "parent": 559,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/570"
+    },
+    {
+      "id": 571,
+      "title": "packages/remote",
+      "state": "closed",
+      "parent": 595,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/571"
+    },
+    {
+      "id": 572,
+      "title": "Remove dead code and deduplicate health fetch in workstation",
+      "state": "closed",
+      "parent": 571,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/572"
+    },
+    {
+      "id": 573,
+      "title": "Simplify provenance/compaction and worktree construction in bench",
+      "state": "closed",
+      "parent": 571,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/573"
+    },
+    {
+      "id": 574,
+      "title": "Deduplicate speedup and generate Si pairs in bench suites",
+      "state": "closed",
+      "parent": 571,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/574"
+    },
+    {
+      "id": 575,
+      "title": "Simplify candidate data provisioning and interpreter helpers",
+      "state": "closed",
+      "parent": 571,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/575"
+    },
+    {
+      "id": 576,
+      "title": "Simplify bridge request and patch guard in remote CLI",
+      "state": "closed",
+      "parent": 571,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/576"
+    },
+    {
+      "id": 577,
+      "title": "packages/core",
+      "state": "closed",
+      "parent": 595,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/577"
+    },
+    {
+      "id": 578,
+      "title": "refactor(core): simplify fast-loader fingerprint and source digest walk",
+      "state": "closed",
+      "parent": 577,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/578"
+    },
+    {
+      "id": 579,
+      "title": "refactor(core): deduplicate settings and contract helpers",
+      "state": "closed",
+      "parent": 577,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/579"
+    },
+    {
+      "id": 580,
+      "title": "refactor(core): remove dead margin path and compact w0/universe",
+      "state": "closed",
+      "parent": 577,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/580"
+    },
+    {
+      "id": 581,
+      "title": "chore(data): declare numpy dev dependency so pyarrow-stubs Table.select type-checks",
+      "state": "closed",
+      "parent": 547,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/581"
+    },
+    {
+      "id": 582,
+      "title": "Extract memoisation-identity and cache-environment helpers (payload_tools, cache/execution)",
+      "state": "closed",
+      "parent": 559,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/582"
+    },
+    {
+      "id": 583,
+      "title": "packages/accounting",
+      "state": "closed",
+      "parent": 595,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/583"
+    },
+    {
+      "id": 584,
+      "title": "Unify numeric validation helpers in accounting costs",
+      "state": "closed",
+      "parent": 583,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/584"
+    },
+    {
+      "id": 585,
+      "title": "Extract shared exit-fill record builders in sizing replays",
+      "state": "closed",
+      "parent": 583,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/585"
+    },
+    {
+      "id": 586,
+      "title": "Deduplicate accounting unit-proof test fixtures",
+      "state": "closed",
+      "parent": 583,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/586"
+    },
+    {
+      "id": 587,
+      "title": "Simplify sizing_fast scan columns and spec packing",
+      "state": "closed",
+      "parent": 583,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/587"
+    },
+    {
+      "id": 588,
+      "title": "packages/strategies",
+      "state": "open",
+      "parent": 595,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/588"
+    },
+    {
+      "id": 589,
+      "title": "Deduplicate registry proof-plugin-id filters",
+      "state": "open",
+      "parent": 588,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/589"
+    },
+    {
+      "id": 590,
+      "title": "Share calendar plugin method wrappers via calendar_eval",
+      "state": "open",
+      "parent": 588,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/590"
+    },
+    {
+      "id": 591,
+      "title": "Simplify funding_carry/engine.py config parsing and open-trade tail",
+      "state": "open",
+      "parent": 588,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/591"
+    },
+    {
+      "id": 592,
+      "title": "Deduplicate pair_screener catalog entries and runner validation",
+      "state": "open",
+      "parent": 588,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/592"
+    },
+    {
+      "id": 593,
+      "title": "Extract shared unknown-option rejection helper",
+      "state": "open",
+      "parent": 588,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/593"
+    },
+    {
+      "id": 594,
+      "title": "Remove verified-dead compat aliases in strategies src",
+      "state": "open",
+      "parent": 588,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/594"
+    },
+    {
+      "id": 595,
+      "title": "Global refactoring: gen. 3",
+      "state": "open",
+      "parent": null,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/595"
+    },
+    {
+      "id": 596,
+      "title": "Share GET route timeframe fallback",
+      "state": "closed",
+      "parent": 553,
+      "href": "https://github.com/vernikr/moex-spread-lab/issues/596"
     }
   ],
+  "links": {
+    "028e3d03721870f855ddb364e64f5edc901492c4": 413,
+    "029537dfb645894197c9b15210a2931e1ce6b3c1": 384,
+    "03694246de45a72c26d0f4a20002dfe2e0b348d7": 245,
+    "0379eec1ff1b040069d9ceeded2c85e1fe27a0f3": 150,
+    "03ffde140487a2b172718b8f03f9c743ee42246a": 413,
+    "042307f11d297b5e94853a51c9c389db8e0106fd": 13,
+    "045ee202f581e0cfc0e44e85f8733738b25c79e5": 415,
+    "0589f16f87c26b45ab507bf54b2847b606eea7ad": 162,
+    "0602775df8d796babf69108fabeb9261a309afdc": 182,
+    "0653cdb3ab5e7a806395542997513459daf0815b": 86,
+    "065a0255fb4e3f10cb1d7ee50ceb1277ab1ed539": 490,
+    "06b3843504cbcf98a3f9c068ec483290106b526b": 368,
+    "08569ad2f52779ab10ba98061c42b8d77eea7c23": 270,
+    "08ad6822a18fe2935ec7dd506036b89dced94dbf": 215,
+    "08c92b154433a72069457a98f38ffb3edcf68992": 259,
+    "095b5d1400ded0549fb1222a3c03ad87ac068012": 226,
+    "09a065db2d9f4c7cd69584f6122594852ed37fb3": 248,
+    "0a74690e08cc4bc3af1186d8cf0f13335b32dd3a": 204,
+    "0a85d8ac124bfc445d9905ad36828b0211fab904": 365,
+    "0b54c2429e7b97c0178e8b781f8459ad4fe7380c": 332,
+    "0b7c1527a7f894e5792621a2a63013b7b1303e64": 237,
+    "0c0885306908c3b2edc0296c9e991ba6b4f78c9b": 223,
+    "0c5af46b11f1ed62e1a43be8a2df72b799f24a29": 13,
+    "0c6e94fc8fb6d5a3745099968e70866d83a1ba0a": 156,
+    "0c9867e5ede3b1543754a77e3902af31441af6fc": 280,
+    "0cc135db886b83b5b657e052b20e4e1a496720c7": 156,
+    "0d2566abfd4e2deaeba5c16930c3b9223ff68e64": 13,
+    "0e3e4543115952fcdff0947d62bd0d326f2b581d": 400,
+    "0f505c0aa9932e7e565a54e89d13b0d1220b53fa": 201,
+    "1050452256b2e8a4c89f7d9a2927ef0379e5703e": 201,
+    "117bc19847ab921a27ab8dad9c0bf15f91ff1d17": 322,
+    "1190b1f80df6f5500caf4d7c392382c09e337394": 456,
+    "11be2de1d61328b027b619321f21526f2a8f6f44": 210,
+    "120829d41b67ff68ea9904ed8f59753dc0bc8588": 320,
+    "126fa6b25f258035b576b9d6f9b65a779b45b8f1": 399,
+    "12ab432d5498478db229a4765362768b2e547458": 135,
+    "130345c83a3ded91537213211355e0d92ccd0622": 210,
+    "130f9cd11ef50c372489d6869e2897aa0c96fc05": 244,
+    "1491706f2cd153843ff97ffc4606883e14aa3c81": 354,
+    "1509f947eea1a8070c31c86093d1ec4d169086ff": 145,
+    "15356c9bc5232a304974a53d2b79a9d13e535d73": 399,
+    "154d5658c10aad210ee543711ea8d0c7cdd4f88e": 13,
+    "15c126d9f5fa0c40b2273156bbe5b9527c776d9e": 399,
+    "15c13f1e46491c4ceb129245dae6289c35b4dc20": 209,
+    "165e5de2e1f49148e8d86831851515d8ef93f462": 508,
+    "168fcc66bd9b3df22d65d442f433140b59502055": 392,
+    "17237c704a6a4116982890597994c503ed50e992": 199,
+    "173a38a09ae79e53ab932467d3704116a61bd94e": 67,
+    "174069e6c3a24590e203da7229bfff21fa40c1f8": 42,
+    "174a6a5366a13c03b0180110a838171c047da01c": 261,
+    "187d705f86965e6f004e95fa6a85bac12815b669": 56,
+    "18b74892e9a385df66e3672630551c24e7fa1cc6": 374,
+    "199f6eef6797874f8ebe1cf881962469e65ce934": 421,
+    "19b3b99a47bf63e8ba0811f12b15db52dab23981": 249,
+    "19cda1b12f86d9a951c58d25aedbad12d14bd0f3": 289,
+    "1ad3d6fe756154215bed5499420fe5a4de61cf24": 413,
+    "1b1c0167a35f7b38aa95c8fc16e1014bb6c1f046": 13,
+    "1b5771767e470237328aa8c4427b173390d183b2": 203,
+    "1b76f6eb3d161698cc005f07c980f2d01445e981": 271,
+    "1be0a14b1f85ff0327bf0524bf4b09da7112a734": 48,
+    "1c95c55efb7a10505cf1d0003c0cbf4083ceff07": 251,
+    "1d069a1a99d2c2ab6734cf68c5c6daedbc9533ac": 99,
+    "1d875050858c8bef085e7a8d619a2016763718aa": 340,
+    "1e39bb11c7bfba673cdbd0d0cee2a6b0e56f159b": 223,
+    "1e71d1295138edc8ee6edf4ab378db57c9d09f3f": 472,
+    "1e9be51b0771db9d77f4a173baf49ce960df7b5f": 202,
+    "1ec13b7dd69fe0e62de5c06ad5a90d665ea4efa0": 190,
+    "1ef06f84a6327246db5e81afce97050a3941823c": 400,
+    "1f035214a88b7a47c1f69edf6c0d58f719190b36": 88,
+    "1f17d14a0b2c01024cae2043e51e3c8a2dc543ac": 209,
+    "1f5218d3dcbf601f68caadc6e72be3124033ef0b": 541,
+    "1fe9127110b10cc6b69d7e817514cf3d3384b549": 234,
+    "204abd2f82350832e53556df9edf7346c16779b6": 13,
+    "209a823008bdd76f8febf0dabd55bb6738b0e711": 497,
+    "218e5ca86c30d7d64383f754a601c8101879cc49": 223,
+    "21a6f00df6acae5204a2810520e73fb08b51a702": 400,
+    "21d1927baf2a4721aa79cd58573ab4eac93e8977": 210,
+    "2225549bc4353b3abbb910d8e827b21636c830d9": 240,
+    "2275e135de12a147f97a80ff6b44e9dc53d809bf": 222,
+    "23a73f32795c722f7771c187d84c46d6e9e4cbf4": 232,
+    "23e26a7e840b271aefd5202cce9a6d1e044c8a59": 586,
+    "253bce3a33bb9382a1e8818ef21072129718fb93": 159,
+    "259a85c35749ba5b86509ba7717d686fcde42694": 400,
+    "25f003735c4f8edac85ddd1b7b247083fb1f87c9": 13,
+    "26f6f8aae0cbf386626f7d03e56e69d63fd14b07": 398,
+    "27ff7781f21aeca708cf2c0e814399681923ead3": 402,
+    "2832edb82e99c8e4215f086996c1e5a24cf447a2": 46,
+    "287f70dfa17192f6866f2e7d3b08c19b70f3b87b": 152,
+    "289c91e84df9edfc45c9e61b4825c0443373e9c6": 308,
+    "28a7140271e732a94f0fb4bcac2c84c6b6076008": 400,
+    "28c37933ecb9bdd2a23971a4093c916d5340ac66": 274,
+    "29adb0ef7db26ba4cbf677e2e3a7e644c1db0529": 193,
+    "2a751f3a5f3ecabd8fdb8e22577d6ca8bd660760": 462,
+    "2a939a9055434d95c007ca2e84b74058b13cb83b": 136,
+    "2aae595edc801c719b142dc83e44309ac5e150d6": 163,
+    "2af4549bfd1ba7ee859805512ddc4dcf6886de45": 186,
+    "2b4738e43b789a10f5e0a9b9c5431019c96347f0": 466,
+    "2ba910474ff4ffe8a9bb8d9adb46711820b6bf1f": 252,
+    "2c124716a5177bded4c42d25dcb7bf948a12fe13": 222,
+    "2c2646719b3bcb72996ec361b539e3c2274fc09c": 150,
+    "2c386acbc8301d06c88f3f1fa7754f1c72dd6a25": 216,
+    "2c411728c172067e20718e52bef34936c5a8f327": 394,
+    "2cf29915622d72631020903099e330540f0c32b2": 362,
+    "2d1de307e8b5995e89b9ce3e52fc79a8b20abfea": 419,
+    "2ddf3c610ee0ae596ede920b0b9330c1dc22bf8e": 307,
+    "2e17b159f0ef007b834a4daf7e96d24758b979c4": 216,
+    "2e1b8f437dc1496d3c70eddfce252e0edd7ef7a8": 525,
+    "2e468f76dd500873ffa545d688b52f340ba618ff": 400,
+    "2e98cbdff8cd947cee6d8b35b22237ba6ca87103": 74,
+    "2ea2cee6d7fbf362a91aad0fd8458260cbe225d0": 218,
+    "2eb2fed3597ee302b4a7aa98abc6e4c1cad29582": 188,
+    "2ec43658da35f9bb77236740fa358d97497d32fa": 303,
+    "2eedd9b6bda26192fa83de11767e368c6896e0f4": 227,
+    "2ef2e0562361fd99932c929da03f450d179587b2": 431,
+    "2f68b018d9c7138b2d45479fa8ccfdce2329cd07": 505,
+    "2f84881e5f2c5f4ae357b22e8ae728b2bc30e8d9": 13,
+    "2fae0a86ade65c4c73d03de0445242e4a2412b25": 396,
+    "2ff807bd893d1bf2fcebac83c2c21e7e82d34b47": 317,
+    "30588d317ea0a9360e67240dbc91dfc2e914e7a4": 327,
+    "306cb2a9f85f55b7e6666b67b7170255a68d24da": 226,
+    "3074e4b7fcea86009754819822d60e939c733c7c": 223,
+    "30833bf8c20997aae7b05dff5f334c1830028835": 232,
+    "30ec3a8cbb2ac35286bb92da6312ad41ab19e953": 13,
+    "31af2af85299cf40db74a43e2a7ab766c6d6a439": 210,
+    "31b36d0f8ad4f574819cbb666ab83d997cfabb82": 226,
+    "31cffd7e46a7285e953878c0368b7b45f4cd73b3": 379,
+    "31ddf7a5c2a74583bbed9a3346be792160617a5d": 386,
+    "32bdfd80d91af1000d21c7570322da60a954f8c9": 402,
+    "333d5fd2c6019685a4f6d1d54d5634b11c40659a": 489,
+    "339f07a60fcd43b612540248c5055d52bb2b7a0c": 417,
+    "33a688c2116536375a5941d18c1ee2f47fcd346f": 35,
+    "34583f6cefc35afc055a36e67ca03d61184bf287": 81,
+    "3545574281d3825bb40c9767dba116c9e5329216": 141,
+    "357e59c8d97f54c8281d78b200238a9bad1b3875": 38,
+    "359c9da0f5950b4ef1f1cab835438bc35f52b85a": 13,
+    "36ae6b9d26da09ab2d2aa6fb7150b0f046947d1c": 142,
+    "36dbb98c700de0a90829f05da9aea9e272235117": 379,
+    "37906655bcd094d61e367c06eea5984b41636aa0": 97,
+    "37c5ea0ed5c1fbd1686a9299399f40729ecc3ac2": 413,
+    "383cff85b0e9727bce0bfca3356f1a1fc611d0a5": 251,
+    "389a8e2a896c147b9f6449a6bc674aaeed74c88e": 356,
+    "3b2593151021b4c1a688c4b2db7601c3139bd826": 204,
+    "3b3a45c320dbcb135f330e218f7411e312db8957": 398,
+    "3bf1fb5499151fba670474d3b91b19bec6e97b1f": 13,
+    "3c43a8ce39f37cbe4eeb506db3f3b356f128bfb0": 222,
+    "3c92e370d4b23120954d638c325fa704858e129e": 464,
+    "3cbd6941874d0fd18567225b285fea86c6492422": 144,
+    "3d2bd514f37e1ea538be94048a32ed5981ab1354": 381,
+    "3d4352471a462762948ab07d3834c94d14ec7af6": 375,
+    "3d561301d337080328121701dd6388d77b52b20f": 196,
+    "3e2613d0fbc31fa2fa421d8c4db6f2b1724e6189": 245,
+    "3e9fd935cefc6481c18ce6a024d31a1bc337ba75": 287,
+    "3f1bf434dac70692237119d3c7ef005eb8cac9a9": 229,
+    "3f1dc8e1db0755fa6bf54dd35dc25a303711f1b8": 245,
+    "3f371d42d641635c301aa21af980de0bbeb2cadc": 232,
+    "3f7bef5305a4b801ca2cb17a8012d7433f36f81d": 422,
+    "3fc5ee5281174925299bea2ff9fa66f586e9300e": 284,
+    "4015aaf7a4cd903db128ae744bf3cc9674c583b6": 207,
+    "4075afdc3b1bfd55c92ab306ccb4d2f1239dda5f": 153,
+    "4081bc51ec4982d89d85c4595ac328de0baf4f4c": 499,
+    "40ab73ec80129e3f50551776ca58c662f985c8e4": 217,
+    "40d14bde5bf01a287a51def241e266bf192ab166": 470,
+    "413c6bb7ef662ca4452bd94b6d3d928c53af45a1": 186,
+    "4163868d03cc8d90ffcf48371add81504dc82e56": 509,
+    "4201238aac84ca5c6a3df4fbaab17f4dca66acbd": 159,
+    "4329080fc6f5e5c7e2ffc300c0bb6d20d41299ba": 402,
+    "433b489eca57d09f3fa2f3d04b261c0e92e8e5c6": 585,
+    "434e9616bd432c12acf091c3deaf0c4a876ab80d": 252,
+    "43dbb3ce7db7cb443e7992c1305c7ab6986167f5": 206,
+    "43e52d5806275826782d0a2f6a4c3ce4b495b6b5": 400,
+    "44c3d1e10ddea0e1592f7d7c7b750ac6e63c70b9": 457,
+    "450bbea856b2736a268ddaab3f6f2da71f1ccbc5": 416,
+    "4521d7ed1cc833347fd95118e31ab28f9c842857": 524,
+    "457ccf0382d307eca47bda1a4f4d86ed3be49ac6": 187,
+    "45a4e71fb7bc6c3596a4dafdff66c4309abc216e": 193,
+    "466829a5747cf5a2ccb6d2cbfffb9b204d938be2": 401,
+    "467871c57a00361b3755e50d64a9a2eb48160d3e": 351,
+    "473747186b1fdb3fa3175e6980e5089d6e982062": 402,
+    "4786a524f79819307d0c19ef6a48b78cbcb36d75": 400,
+    "48c249984af90824b3e99925a337c9334795cf22": 197,
+    "4948ea8977b60461fa91203d9c41bee935797bcc": 392,
+    "495f4bfe37e94632f272acafb85684aa9d97cdba": 343,
+    "4a12db08a2843dd3126e67c34436e7899bb6a7fb": 399,
+    "4a1cb69e64e8332de5cf3a511ad6be6edcee1b90": 259,
+    "4a747e29d3fc489bdcbbc0af80d13f194965a06c": 23,
+    "4abca39eb0f7675b164f73ebfe21452a9cfdf5d8": 67,
+    "4af384a1aace08fe99ece2fe27257a12f20c54d3": 400,
+    "4b7e614b23dda1bbe0d5c0dadb1f2373502b68a1": 423,
+    "4b83800a49a699f5593c4a853cf3330b8429ccb0": 381,
+    "4b91c491cdb6638c3e5e47de826d0af566942ea8": 463,
+    "4be5c70bc2920d5c1aebf266ce087930502571d1": 380,
+    "4c4c2fd5b7d86befa4b5125f933ab99ce552d69f": 384,
+    "4c70c4e5ec41435d3626bdb85d8f6297175be6a0": 201,
+    "4d1a68fa5a8314115042013a23eda947047beee4": 400,
+    "4d36f5ff160b98d901b861bf06fd8292a0463fa0": 150,
+    "4d69de846899c58be28a4723e9dfec11539d6541": 262,
+    "4d7684bf3e59149dbe45b54d6cb2839b03118bea": 415,
+    "4ff9114a2f72c7e46f424fe05c35063f993bf210": 252,
+    "50ee54ecd9bf383a037d94bfcabf7f6e3f997699": 13,
+    "5135e36ff8c3be32ea07f8229fcd41c89ea7f452": 426,
+    "51ea11fec27f20eddf2d875f389aa54aa8b8b8d2": 413,
+    "51f9ceb34d3afe833f1705c1b5d09a87f432375d": 200,
+    "5237844ee59be1e83feab090406178ff0c84366e": 248,
+    "524dd00a8fbf53fe5e335146bbbf6e55e988a20b": 185,
+    "528ee4ef496a458c648de5180270cbd6b401b19a": 245,
+    "53c7a0131efe3b1d0937452c54ef99eca7b6903c": 380,
+    "53ed5d480a3d71e071b215a76f4c10d5203f998f": 469,
+    "543c85a5de35d6e4a41231ad61343c0867330a9e": 221,
+    "56552e9475defd4daa4d614d5452b66672251f9c": 252,
+    "56d8a2e160c5de9dbc208a0534641582b59e9f52": 508,
+    "56e3ba4eef96cf7df6f7d2fa6d412c20b0dd6b13": 201,
+    "5705c5868849b8d88821c011fa1146f09f8a2712": 211,
+    "570dc90998566cdb495b4f4e9e357428554ae73c": 173,
+    "582961fe7c4a258618487d4932441668d2b8f9c1": 402,
+    "5893e23914bcbf9c172f85ea581a33cf7c4dec2d": 252,
+    "5982c3ac5b7a5de3c3d5e892c0fb2d6d21ca9f40": 226,
+    "59aab1a57b060105204216e46d46c67c5b4e129a": 210,
+    "59f0909f43ac241ed5b8d9a960f2a3e5e953c9c8": 227,
+    "5b425577bbc71490d7eb97b30f47269ddabd526f": 79,
+    "5b4c1ffbfa548ef9583e3a000f1bc625936eba3a": 237,
+    "5bb0ec5c848ad2497062613e31cf49a49f6efa16": 252,
+    "5c882a29d769300b74453c8749fa3db9ffed2f9b": 92,
+    "5cb5c913a3c018c632312bdde3481e4818b43e64": 488,
+    "5cbf72791bccd332f6aeee9b39094df570aff9a0": 482,
+    "5d1e8d0825844f0f25aa22bc5a01f4e3e5b411f1": 13,
+    "5d52dc3f6b33e0b28dc071258a06fee89f40fdd3": 151,
+    "5e701e08c657cc800639ce8a68511307fe9b5cbd": 500,
+    "5e97a62c403028134496b59c8dcfb27b84189e50": 66,
+    "5f0bad91728688faecdf4860e110124e93579643": 413,
+    "5f23f51ad568e63eb76810ef0c4ac26fd9a9f58f": 549,
+    "5f2ed4f47686f93d1e43dfa8c7481e9e9eacb3df": 233,
+    "604a8eeb43cd0bc47278ff390132541a70caa510": 506,
+    "606c46e4ab041fc6c681b7e043f1867b462ab8bb": 349,
+    "60a2a81998647cd46e89860d91cb7d8dde4f705a": 227,
+    "611268c237841dfeac1d475a626c2ad423c27ffe": 379,
+    "6125c59b139b1814d763f6b00193f355c0eadece": 152,
+    "612dd2c25a1115b0e24fbad33d414d04418af990": 459,
+    "61dacf489d562ee802706388a0ac6cb3f9c5e789": 13,
+    "621f596ed17ba0f1136e308bde744322ddcaf8cb": 476,
+    "622bd125a2ff2dd93c835632b02afc394023f20a": 413,
+    "6325702c97c8ae619832f7badc1c0c45e41e873e": 550,
+    "636a34796c84d1de9942d78a47495584ebf5cfb2": 252,
+    "637ac3a2e625ba94ed52bfe060e650319eeba2f7": 252,
+    "63b040a13da8f9fb0d669c659a66f4ee9e58e461": 265,
+    "645b824d215e21ac1e810ef468afb5b188c19bb4": 460,
+    "64c62cd9a0766ba17e591ddee7e2e47c88f080c1": 258,
+    "65c21408570f77ee52e2f9c104c8462677a06e82": 331,
+    "666593729017e28950124b343cb88c49fd78ca73": 298,
+    "66b07ed486fbaa0963880151a5cf87725786f985": 508,
+    "673d3a671877f0f5077ffbc0d9e13d80c83ebe8b": 226,
+    "67490a6e4bd2588997a4213077288377b3bb486d": 369,
+    "67493e5fb472f999d63059f9a8e8c72cae15802e": 251,
+    "67fe428cc5e846939c17342e16da57b4f5b001dc": 491,
+    "684dfafcbb319df45df1e169f9ba99a5245efe22": 304,
+    "68e39643b27e7025c733762540b2a93a459e343b": 40,
+    "694c38b288b74e1b16b1c7945ef5cf11a4c868d2": 148,
+    "69595cb7e12f9a8cf041c2a7976725576442fc1b": 282,
+    "69601997ed52ee878325bf83a90c32081671a081": 235,
+    "696b2b0b6d0368eb4e3148cd2557ec07df06b433": 400,
+    "6989da6b6370ebca8d710d34ab92b276f384f133": 161,
+    "69ad3e3875d1c2dd8ad5a9bd69e16703386035ed": 13,
+    "6a0fae047bb15f5f61e0b525f6e5683aad502e34": 369,
+    "6a9e365d3a771f9e59f3e5dd1cdf7d5e86ceb2cc": 196,
+    "6ad00285765281d1ce93cb62bcda18778ecd49be": 201,
+    "6b721ad3090ad6a94780a117cc653ba02aee66df": 19,
+    "6b7757991da8aa140456c40c0f58fbeefa29f266": 350,
+    "6c8ce758173c82066831f2af4b4c5967053d3349": 400,
+    "6cf44e625a11e56c1a5d872292b6f6d4b39de5d1": 421,
+    "6d6150c8b856351afbe0becdff5eb6e5e9b66641": 136,
+    "6e8b345695e463033c91a47c7541b4bcc160d8b4": 232,
+    "6f491db9375f49638ddfcedde4b2a25cb1f2cdf2": 223,
+    "6fb5f659ccb43e6e123feac867bac7ca5a5200a7": 226,
+    "709f95810837dda20afa3ff9fbd45c277e078c6b": 423,
+    "70a68d1864edc2394f3a339aea87a0fa98d53196": 402,
+    "7151636132525f2488892cd341dfc43df6b708ee": 252,
+    "719e74c388fb0cef2c57b521aedac329cb92f97e": 178,
+    "71a55254f009e6754229ee0a0de5df3d8f9e2c22": 37,
+    "71c041110400167ace6a960cfc6fbc57effb3a69": 19,
+    "72af6c668717e9af8d8d575e8a82ca490f32500d": 400,
+    "72e6873aa05bf5ad12f932a2da58db3178baa0a7": 291,
+    "735ebd762d2d9563f7aa445ad9944c089175e652": 394,
+    "747b6d1e017be594217edda30e0b4db5db4bc092": 325,
+    "74e449b77a1adb1daf3ef5a893c57b90375a9ef6": 454,
+    "7580fc90405f72eb845f7b8567de6d24e1af3278": 383,
+    "763b50141448c655ab4ed8bc32f8d626c261f96d": 529,
+    "76b193fe95e5f34e8b409f6e8263c2ce5b5d946a": 508,
+    "76c30de9fc7a53d65d0e8b564769a2ed3981ee28": 416,
+    "77803c4227fff6a03a8a82c9099089e271f5980c": 300,
+    "77ffdac616bf6565500c95d3cb37f309c66565fa": 479,
+    "78370b7811a7bea389991fd95416227b734ccf49": 90,
+    "794120271d01a7cecf02b0b235395f4391258d2f": 75,
+    "799c12b7f696be21305edf33c91c323d97f5388a": 421,
+    "7a058520b0e23db3fea6a61f4ceaa6c1fbab505e": 400,
+    "7a9ac110fe4d65be017834228f91809c4f7535a3": 528,
+    "7b3cdcfb15ebd1b18b61a6e6b1df73f0c243f61d": 114,
+    "7b6cf1f1623c17ea259d993dd08652b7401edd07": 150,
+    "7cbdc9a922ba2091720f9cc5beab42c4987d3e42": 229,
+    "7cda3649794a5cea38806eb4cc8ecf49714afdb3": 13,
+    "7cebd5b3651b7833a8cb0ed16ee78ed5ecb2910c": 162,
+    "7d36c88a8d462332868add0c345271e5b3cbd0ea": 252,
+    "7d7f33f18fa5c201d8d4af8be8b130be02da0f2d": 584,
+    "7e7b77a9301a65c755bda3a5bf6a184d79aeb9cf": 358,
+    "80a807e167697283f6c1e3d4c1a95d02bd468a58": 130,
+    "80bb7969ef67bc5575e3ff671e32d13ade83ea04": 156,
+    "815df225f78f383fb340b1dfd6d88c2c9d1f11b0": 401,
+    "8176c65d476244091b4d6ca04e724c9343e987c9": 376,
+    "8251418697dd675f201d53ced50f22742b5a5eb5": 226,
+    "83186150b2158f0a159dc6b2a1e3751e60d0c01b": 262,
+    "83d9c1d050ad6c85e43bcfe8b4c9de21c3835555": 19,
+    "83e68e7c90cc812614782edc68ea3886bb514654": 315,
+    "8416d8923009d2717a2a2204226da7da711ad7a8": 206,
+    "8465c9127fe40b54d939ed00c0a1c63264d68320": 223,
+    "847480c178d96195877b4a8a3eea901ace749cf4": 527,
+    "855b2572da6da658a3d66b16a39591414bbd3dec": 334,
+    "856d0cfb4cb9648e367f2cbf8e2aa78b669022fd": 13,
+    "857f4b206baee20fdc489720f5a6c3dcbfd904d2": 491,
+    "858f7a2c155a5c60dd7d13582a2f710d4eb61676": 13,
+    "882b16004873fbdd6e2708e818d1340779d31e2b": 103,
+    "88897a76f6bf2a040a3b95cee1baafda239575be": 210,
+    "88f00970ff9b77799d883b6eee4a0a8dda7d7184": 330,
+    "8936c4723b29366e3e0ba7cb609248a12cd3eb42": 14,
+    "894887dc7ec8c05e0ae3118eb90219e29e116851": 53,
+    "89f9b5637b65c9a11a29727c31b202df532fa661": 195,
+    "8a11a12a78946c9f75ebe765bb0faef393ed2c86": 240,
+    "8a2771f19ece9f18c10914dd19a1d65ffc702aa2": 81,
+    "8a378b6ffe28fc99c0fdf17dab11a6dad7c9853c": 400,
+    "8a9baad925478192325338ada8e056131f39a4bc": 400,
+    "8abb9d30dd31572bc2f32afae5fdee1d94de9ac7": 183,
+    "8ae520fb097681d71cb5a235da61a56342e3db4d": 484,
+    "8af4484c6e5281c63f4f6714170659371108dadf": 68,
+    "8b6f7e61a858f082a3e7149cc5502faf1d632001": 262,
+    "8bc0b52eb73ee9f6a524ef29da6c3adabfcc07fc": 400,
+    "8bf83bc14342d2e4d924d7652dd99c1dcc7e9b70": 310,
+    "8c7b3277fc0ea9b525f2492066376ac89f5251f4": 222,
+    "8cc9bcb003fe4b841890f080e733b803f32ecbe6": 281,
+    "8d88ba18595cc87bb43d6cf35f1ffb92e096cc1e": 248,
+    "8de595a4e3fb0a4d881aa60b4fe1bfb4678a5dbb": 143,
+    "8e0cdc82c262b601927ba723b798232f8d103b98": 528,
+    "8e39aae26ea87b9877c80e792c10c5674993ba96": 526,
+    "8eed71e658fd7efb8842909f20b5b4690fc7bae2": 474,
+    "8ef269e43f1b84cdc2004dca2163016281af0e3d": 361,
+    "8f01d8c64d0215eaa0663297a8ce4eb143df7eaf": 495,
+    "8f066638a758ab4d5f3d8b7fecdb9bcc3fbf753b": 316,
+    "8f103bd913dc940f7a13c0bae13859e60c755cd3": 400,
+    "901bc006644052cda19e5e452b96b9b05dc68395": 135,
+    "9032634973ae5b32675d2763c4609d36b901999e": 185,
+    "9246a0e3f5c5ce17889f4993b45a8e11a7519b35": 236,
+    "92905e03e6715887db91cd9bd2daad87931184e3": 259,
+    "9331da36068c646f19eab1799953199cb949c944": 400,
+    "93657d3d3412c1504a98b1461bf93acc7f34d6f5": 508,
+    "939d0b693bde4dac7e43613d1758be61d33dd9b1": 41,
+    "93bd3607313b9e912e249bbdbc70f9981451f3ac": 524,
+    "95566c0fd415cae4972fd134d3928424ed26c1b6": 226,
+    "95c73397ebf0e29a42b22ce620a3f017dc4b365a": 540,
+    "966be6c26765e150854537c33b436318425c4b10": 400,
+    "96a15e2d8e079141380fb31ed28280614562a828": 19,
+    "96c48732b92d5fdb72cc7b03150e08b64a36c622": 158,
+    "96f6ab5dd9238ada7986f472d67fe6390e40ef28": 413,
+    "977c199d916b16dcd2553fd581090ab97dcf2453": 524,
+    "97fcba7c53b32c1c47262d816a0220d2ff15a2a3": 13,
+    "9805881ff93ee56c345d3d5cfe9db4a865f39f87": 202,
+    "9818ed83e660a2d2373ca50f119e5b4a440347ec": 13,
+    "9863402b20c9e00e90cf43d1a55f8362a2244f8a": 458,
+    "98b050ec17c4c9b3030bacabdd96e46efddf7e1e": 286,
+    "99e802de464c6aca37972fd512939e14be811854": 382,
+    "99f949a2d748667c1727737a3382715fa85625ef": 69,
+    "9a49c6b815d0072b2cbdfc825aff398400c717b4": 258,
+    "9a7f77694ec201c3b9e8248f0c6bc76ac02c227a": 266,
+    "9a8431a151cb90fcddb7c0bd74dcc73dfbd13d94": 525,
+    "9a9465dbe7b03fbd9c7b5f4b964c7f2afa20a7cd": 486,
+    "9adf7429a9c20b5c5a07016cde8aefb54267cb4f": 480,
+    "9c090287933417008d965515a4f8f807dd3f8a1a": 290,
+    "9c48a53a1333081680f2e5768fdff9921dc1c553": 401,
+    "9c64b12f6a4cd060ac86113cc55c61890e360e69": 392,
+    "9c7ac9fa325d79bfd7f9c2c9de5516769c7b40f7": 231,
+    "9cbd9a46b84a9914ab6800fe3284466db5e6889a": 251,
+    "9ccbb2db4649151de6e6e4b728f559bab07963c3": 527,
+    "9dae28614fa0bc2f01964ee37adf25e322545c74": 43,
+    "9db5a9c61b893f76240227921abf75c023b84ffc": 329,
+    "9dccf78cde1483c3680b1cda13436c1397e10a53": 153,
+    "9e8f5d477a057ac1b7b2e851194645e7bb9162b1": 485,
+    "9fc1892274e3136f5a03039cccde80626ad08253": 318,
+    "9fc2b76e18a70b4d0267c3abc3efcee817582c0f": 402,
+    "a0caf02563214456c4707f65c4421fae2d68b885": 201,
+    "a1829db2aef7c9c81aadf30bc9649bbbee3df0d6": 252,
+    "a1b9b19c306a1e26c437834d7c61922593dcee8e": 393,
+    "a1c3f6319111571ca81b2b12da0ffff6e793fb5c": 468,
+    "a285c88e6abbb58a4b75ac4e686915a11b73af2b": 103,
+    "a3d6bf81b5dc3d798220e9674e56b464b0758a9f": 522,
+    "a42c7a653e355df42dd2b37f926060126a1e375c": 418,
+    "a4e9a70b37eca3db2fcc343f840df06141201a1e": 252,
+    "a59695c44b5efce83e33d0883cbda96c061ae867": 200,
+    "a5d322714c3700790fa6675e4bdd16cfee9ef5f2": 204,
+    "a6d6ab0eb3db9519b10d28261a0a451051e90391": 529,
+    "a7470cb51ea012b40fdd0acb1f5d2e0e5c07729a": 311,
+    "a8ea8d3c9fde4969f89e55057953fa63856644a3": 191,
+    "a8ee62530c3359347e1b23dfd09b040a7c543a83": 191,
+    "a913af373bcb31c97e54b1dbadfffb04a4a33649": 212,
+    "a9ac992c2b19d57c5db13a06e65ffd49189b0def": 393,
+    "aa03b47fcf6967f553f59f52f93aee416098f235": 463,
+    "aa950798c01b2820e5e00dcd688c6e6f91f13a96": 13,
+    "aaaa0806e6d91010f2052539c05150275a8a10c6": 384,
+    "aad2031c4897369f57204bc8a9c7792c67052a10": 420,
+    "aae64ba16132cbc664cb1ca4164ac9dbf8025994": 471,
+    "ab178f7ad3928fbab30e34ee8936cba23f4c2944": 399,
+    "ab25951cf1d3f0f434028043de739669320485fb": 328,
+    "abe9e77a4ad16b41208431d47a91c73c28dd8ff6": 163,
+    "ac1624de119b15db5cc8cc311bc08340922abbf0": 141,
+    "accea485bf723c0e8203d3712866686dbb7501cd": 156,
+    "ad59ea6e3894b4a36729711ffe51fd4c10fdfc44": 102,
+    "ad82d5f237100aab9ef50cfcb97d73ce2779346e": 413,
+    "ae1f6c7b24165b5d8b75e7988d7403b111f84b44": 333,
+    "ae57104e49727de3845041d900dbe62f2212ad4e": 240,
+    "ae83c6281fc7f8ea4dd608aa53b74e1df1a66d72": 344,
+    "aed0de114724f7f6cd1f3dc9e7e9497a0dc472eb": 12,
+    "af723f271b66306dd6bb08491a966e909c0bc1da": 239,
+    "af8bff33e2ce0b575b24a04edff94130237b2a9a": 400,
+    "afc782f7de4fe2eca0fdde91631d948de96bef9f": 324,
+    "afe925c8f5fde490c9830d7f0adcceea696a31f8": 263,
+    "b0362398be7ae37a3e4ce6f0d122b5a1e3f45a94": 205,
+    "b0b4f9959624e6e4d2bb03e37c28e96b77522030": 400,
+    "b189d145ed9d37b7307976ead56bb343a7f4ef80": 26,
+    "b36af04bb45ee16836e7dc2dfa173e4e5b6ccefc": 413,
+    "b37f760e60d5d4da8e11a23bd9e2befaa2cc71c6": 332,
+    "b479fdf64a92725ba92bd0dc95007831ec59c7db": 472,
+    "b52f5f1ad61109be0f9513d24c3f111511066950": 399,
+    "b54a2dc58eec07af312635d45fd5acf1578e3864": 226,
+    "b63945a5de03ca795f5645d817e4842969ec539e": 412,
+    "b666383ccf1d811900b8de9ca1c76e472d25280a": 222,
+    "b667fb7b08d42bb26bbe5264f0f0bf9392cec711": 13,
+    "b687ae27cb10726fd411ef8dcb7acb002d23789c": 43,
+    "b68aea0eb4bdff3a9777abe585c0157f8fdf6b61": 461,
+    "b6b2c9d1d52803fb9b189371a5efab86214cf9ed": 396,
+    "b6d55d28841a5f77e005e6923324a5f68619be63": 393,
+    "b74307eb6e1affea57320dc5ebacaec6aa869ff4": 384,
+    "b7575fb5a4936bb44bd50e2e3fc7a390529848b8": 149,
+    "b76474b675d2aab48067705335840cfea301403c": 345,
+    "b76b44cfe1a6bc9348b663f0b7043374c0552092": 204,
+    "b852c22f3bd4c6f83bf04510deb311f7bcf341bb": 248,
+    "b87dece3cf92f790969de92da5cfb2f9eb54361e": 398,
+    "b9ef5567448e35c00abbcdb8eda34f652011ad22": 202,
+    "baf1f29a2b75cbc3659ed858c37f0f0aedb63da5": 399,
+    "bb12dac10482009536db3ef8f7af485b16465a6f": 206,
+    "bb65489a2cd3b68f6dfc9edcdb34d723035bbfdd": 302,
+    "bb6dbf75104cfd9025a4e142792a09981482339b": 371,
+    "bba4ef164b80785b4ed0cfab5066cb17d7b16737": 13,
+    "bbb018ed27c1a370a3bcd4e41107b68dfd012537": 386,
+    "bbe16b12d499c009aad59f74bc4a162fa065f5a8": 301,
+    "bc11acae7db6649937276c6ad3e3ddfba646a4e8": 379,
+    "bd863718af1be6a5f30f679ef794d66e8a73f151": 248,
+    "bdabf25523c15bb50a97bf571b973d45e651f2f0": 156,
+    "bde210dd6e55fa22f4189c77a50097e8f25b5466": 401,
+    "be680156f9360665d4fa7e9bcac811bb4f5abdcf": 193,
+    "bf3a0add91f8767912bdf58b8fdcb25fd3dae383": 422,
+    "bf579bd38c7986267daa2b111cd4c7b84c47a077": 400,
+    "bfbf4e2fdc2703efc6063a750bc3d75cec3a4675": 161,
+    "bff26acae1e8170add9844a897d1b52364badf6b": 250,
+    "c0364ac33c9fffa76f9f4f461f4000b71bf2fafa": 245,
+    "c073b32317b30eaf419b5ed88459b49b906fc19b": 498,
+    "c08d4f4f4c53039b8540be64086b55827859e86b": 13,
+    "c09bb612ae75e25b9a9501b2c9bccdffc1d9bbe2": 260,
+    "c0e237324ef85e96ae2d7e833c8535458e7228bb": 109,
+    "c0e42a9fd8ba82e24992c7182edf0d966843a437": 13,
+    "c186fa7e377f5430fded88d716892057589c38bb": 223,
+    "c1e4deeeca9a12cfa4d272d5ffe90aaf9af7db15": 267,
+    "c1fc04607f408c2c9c2417cce7cd6c92e93a7af3": 258,
+    "c21e0270c2a098e745a90d73f0d42bd09902c37a": 377,
+    "c35086708304cc120fd676462186cd9d2a224647": 13,
+    "c35701c2abf69dd7d578fc283090e717d0e17311": 465,
+    "c3cad19e3468f642d6f6ae910eeaaacd8c06b050": 191,
+    "c5725386f6155ff8605ddbeca169683c09d64b17": 284,
+    "c5c1c0badb5c243da433d9017beefa5c80aa4e5a": 402,
+    "c64b089a7e8bed233dc9ae0b6ca7f03f3c3d548e": 288,
+    "c665f2c3239075f6202079a62d763a2fc212bd10": 400,
+    "c687f9cfcb272f36fc0743c6c5594ab9569d715d": 104,
+    "c6f5cad0486e320c6a39efda51b613bf476b7545": 226,
+    "c6fc2037ff9ca965eaa2c71f75e6e2a7d49e898e": 400,
+    "c818c982ec3bc90e497b355704c21bf60a6cfdb1": 524,
+    "c85dca92e54d2e44928355d60dab9e2a79b1c764": 370,
+    "c8b0cce2572c5cc2a32b3eb2071dea100c89bf8f": 226,
+    "c9197ebd8e4c8adc5ec47dffd1606026d7989d98": 234,
+    "c961c16cfc5222384a9a293393c304832ab2f5a5": 313,
+    "c9d4d91ffbd877ea5a3e5c4ba951e8300a300c57": 396,
+    "c9e1f87a38b905c00196cc0b1136248bf65ace38": 400,
+    "ca1260890f643d4b96b12f4457ba51afefc7b329": 312,
+    "ca5d6133daab67c22e75f0f3f796ddd60055aec2": 268,
+    "ca66ebfbd0445e63f8b48cf629222a89f0fbc781": 400,
+    "caec0e2db65da18ba50319ac49086200c1ee6ff8": 397,
+    "cb14ba2e9c91d22d860c766ee793f33eb28ede58": 252,
+    "cb20e4a040c564133bc19db3809bea541a5c1274": 203,
+    "cb39054236998b0abdf32eb2254f24eae50a3998": 473,
+    "cb581b4561fdea8ce2a0ccbb759de42880aa4ca5": 272,
+    "cba3a30266e8b5bcb3cbcf239a7133c826a85137": 125,
+    "cc15ebb7e988841bacb0bb47303f5a4ede947d70": 387,
+    "cc56913d6a86259af2006c09c7db510ba09eb85d": 326,
+    "cd0ce1eed738b2fcf479cffd5624ff503a36b43f": 400,
+    "cd38552a6d4d2fb16ea728e85aa7c39b03939142": 413,
+    "ce60a3d356058bccaf498df8b7572693dc3042a9": 478,
+    "ce865e9cb4eada64df5e153f125bc201a7e405f0": 252,
+    "cebf9de0fa837c579152df5f38c07e94080ac8c8": 366,
+    "cf3cee7f6de03b84a440fa9d49580c43ba7ddb9a": 13,
+    "cf8512a9f02d9b2efef53e7b3b0161171b1cb11b": 348,
+    "d0912adf068e18a4deb55d43058881bcf0fbd7ba": 526,
+    "d1824a729851595e5980a2197bbcbcaa53944a20": 259,
+    "d231a44ff25a8e1b35ac024d343745efe5e75503": 13,
+    "d31d8d4c1db7a821311cd2bfedf0f06d43f5aa59": 400,
+    "d361c65921bab7b73c1662553efe0412436a4140": 160,
+    "d36ed16e3a78b330ed7fd1d0951dfc3dfa1be3d8": 412,
+    "d3a6d5a91381d2b1116a935ad54a6967ccdfeb22": 496,
+    "d4e1a086eb2954b882995506f87c7cd7cddd93c2": 475,
+    "d585d72583f604fb1a567b29190f373a0055b307": 400,
+    "d6935760275a4b095ca81103b1a3a1337c1842c8": 337,
+    "d6ccfdffbbe48ef45f22a787edfefab4662b4038": 252,
+    "d6f2d8c835eb5816888f083e8845ed9fb2951ca6": 18,
+    "d708f4ccea6cd6733c5caa642eabb3a5189dcd85": 364,
+    "d84d15d4199abbc430888ab4c6c38e9539bfec01": 61,
+    "d86162145feb8cbcc9ed1294cdf0e46b69e8844e": 226,
+    "d8907fb4049595bece81418d933e37d34cdef77f": 299,
+    "d8f1192b4bc63d94c4f000d8b2ad22c7d3dcafe9": 13,
+    "d9c015e2af76011d842664025bd9bfd1087d4ea0": 276,
+    "da2806c79a6c68f470dcbe93ddbeadce44146ef0": 388,
+    "da6c554a83221236a00df4a447b082b12ac1e08e": 49,
+    "dae690eb0fa5255007d695c736a020e235264575": 13,
+    "dbca4c8bd8c829292ba482be0f8e0c349d13e959": 224,
+    "dc3109595d6735759eb30be35d1c8b3d0cfee70c": 314,
+    "dcb65cfb165db02c68158eab3f08632abc28c408": 399,
+    "dda3ba2d3220395da760cb12e5648f445b07e9fa": 421,
+    "dec6eacb39f72978b891c40103cd4cac77261d49": 246,
+    "df39e13530a4f7bc3d19733401e4ad752b1fad5e": 252,
+    "df842f5921ea4711c2e9c8a1f9b09e8d03d199ff": 154,
+    "e01176e13aa69059c4662ede57a1af74698e03c8": 112,
+    "e09d61449596b4e75f71ee05bc82851d568a4754": 338,
+    "e170c03f689b86194d152d739ed8dd343217c907": 357,
+    "e1755d127a4b56a15422ed805bc5a3d5824a75a8": 355,
+    "e19a8bcf28857ef6ed3bfe253ac44c099d868194": 401,
+    "e1d4a0669612ef4ce0fc3b1fbbe0b0da26bed0df": 96,
+    "e203a0490c1ee8e7d534ba4d77d7f3744c7a9fe2": 384,
+    "e238808c49e90428c86e9d33697674f918652c31": 210,
+    "e2d44b8bb567f3ac2e9c299c53f63658d5765b62": 252,
+    "e2f2b187931004a009e0735da30c499bd30b2266": 402,
+    "e2fb726cbc91cc5d94faee4cd416184d582d96ba": 283,
+    "e301e5acca5580efa244940fa32561192c43e91b": 252,
+    "e3630f07a62b72a80ab78b84ecfea53f2f8c9e35": 252,
+    "e3a1e6ec26796d543536c0a79ff0b5a69e1b282c": 53,
+    "e45e1245efc0c1b95492337da0a666361fdede27": 156,
+    "e50a88588fe95b481708094d524736cc5a4ebe70": 207,
+    "e5198922719a7ea550c9ba3913f126da657ab8d5": 399,
+    "e54706923b12fe74faba2c8d8f7f098d682f8d97": 81,
+    "e5cba8b5bd579a636c1a3632bdb318ca35f6fecd": 13,
+    "e7943e02239058579bd3fba5a5bfd289123cc8d5": 222,
+    "e7b379e18800885730aa29f9d0b6eb5294f6b10f": 400,
+    "e81e6d571afd0bbb67bc0e7ad03518784df2854a": 152,
+    "e8ea471908009ee4f475c6ae5209ee719b9887b0": 581,
+    "e9dc26e96a4acd467e846769a30d49b6eee5c10f": 487,
+    "eae4ff0b0bba7c249d93f44ffee90b2f76f96e06": 110,
+    "eb4d15bd90c99c341debdde100d58a9f92d9a1c4": 400,
+    "eb8c1d587a749fc65cff8dd5013183d2967d860a": 394,
+    "eb921d4112790a92761cc020b9334ab88356f977": 78,
+    "ebca2ffeb78b70b13b84846f2cb573b4d4d21a39": 422,
+    "edfd4b3086a124fbf47e6e6749314ae84e53f16b": 183,
+    "ee23320a454f0e083f9338eae95c0dc02247c30d": 185,
+    "ef7b876866fc977f721fcfa81d0a504de1ef2d8c": 520,
+    "ef8703928b057a3ca6dd94b6df879a020ee5ab85": 241,
+    "f030f46f095d7341dfb03360dc56c9ff7f6c6a44": 222,
+    "f036a3d978735bfa36294f22ba13e7e482efe526": 248,
+    "f075bf3457b1e9b90a8d1625cbb5af44373736e7": 252,
+    "f09d05e17d382fea3ff4892200bf470ee9840eff": 161,
+    "f16826c862c79f6600dd1bf4294975aea72723a5": 210,
+    "f1c12bf8b14f430dd52e0137435cf4c75edde053": 413,
+    "f1f4d7beff95617a8a648e5f78a396e2343083c3": 19,
+    "f2bcb661fdab732a1705f5d822d7a0484fa879bf": 399,
+    "f3ea2c28373e95ade570ff9f83e29c4e75a8226c": 182,
+    "f48f0696f145b0c608e832d7fcea8f01f6201c0a": 423,
+    "f4fa35ee0458b2a933a348181fac2ec13c2738f8": 467,
+    "f5306e4cb80fc6bc28d6da799a3f5925214550c3": 163,
+    "f5820763cdb9afaa22761f0445ca6243f5463fb8": 153,
+    "f7f3853520c245e773fae229376504fe4a4129fa": 367,
+    "f83126f2b1c28a74d9ecc066a60608b8db502596": 252,
+    "f8504584cdbac1c9f89023ddc7e46aeec53ace9e": 292,
+    "f8b7618af9d6934a54b920ef24c4411829916d5b": 524,
+    "f92466325b53623c5f29214e717bd38b70b00feb": 19,
+    "f929b461aa2a920683eacfb4ed2b679f82b5fe4c": 146,
+    "f9d78c3cd8d30a12f68fa6958b3b4f260b7613fc": 245,
+    "fa2f40c647a12b9ff80e5cadac3ebbf6423acabd": 521,
+    "fa4de0bae9cd8bf362917e7ed30a1ed59a86816f": 19,
+    "fa4eb00289b9476480824f85457228789c957139": 264,
+    "fa9ebdb6a34520083ae901b39c8cf7f3e1dd581d": 548,
+    "fa9f4dbc7cdfe2596e5fa00eeaa6f9c23c1afaa3": 89,
+    "fb9e1eeb2baabb996b7dcb1c5d5f590903797bf1": 43,
+    "fbf928bb866b4a0671f3efc4d2898ab0a262a277": 400,
+    "fc17bdc2ec872415a7b2fde8f69e26358864287b": 400,
+    "fc717350a770ca69e9b578fb28973a5232c8a64c": 379,
+    "fd28b9b355f3cd12ea95bac72493d88c71fa53db": 422,
+    "fe03e371c6df3deb04517e1cd4e6cf804affcde2": 228,
+    "ffcb481f312899c02d5d656f85516711e2bbda1c": 373
+  },
   "overrides": {}
 }

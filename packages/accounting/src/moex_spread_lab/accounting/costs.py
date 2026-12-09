@@ -86,14 +86,29 @@ def _iso_or_none(value: object) -> date | None:
         raise W0Error("broker fee window must be an ISO date") from exc
 
 
-def _fee_amount(value: object) -> float:
+def _finite_number(
+    value: object,
+    message: str,
+    *,
+    minimum: float | None = None,
+    maximum: float | None = None,
+    strict_minimum: bool = False,
+) -> float:
     if (
         not isinstance(value, (int, float))
         or isinstance(value, bool)
-        or not 0 <= value < float("inf")
+        or not math.isfinite(value)
+        or (minimum is not None and (value <= minimum if strict_minimum else value < minimum))
+        or (maximum is not None and value > maximum)
     ):
-        raise W0Error("broker fee must be a finite non-negative RUB amount per contract")
+        raise W0Error(message)
     return float(value)
+
+
+def _fee_amount(value: object) -> float:
+    return _finite_number(
+        value, "broker fee must be a finite non-negative RUB amount per contract", minimum=0.0
+    )
 
 
 def _fee_segments(raw: object) -> list[tuple[date | None, date | None, float]]:
@@ -122,12 +137,12 @@ def tariff_profile(
     broker_fee_effective_to: object = None,
 ) -> dict[str, Any]:
     """Default: the evidenced VTB schedule. An explicit fee/window gives one closed segment."""
-    if (
-        not isinstance(slippage_ticks, (int, float))
-        or isinstance(slippage_ticks, bool)
-        or not 0 <= slippage_ticks <= MAX_SLIPPAGE_TICKS
-    ):
-        raise W0Error("slippage must be 0–10 ticks per leg and side")
+    slippage = _finite_number(
+        slippage_ticks,
+        "slippage must be 0–10 ticks per leg and side",
+        minimum=0.0,
+        maximum=MAX_SLIPPAGE_TICKS,
+    )
     schedule = default_broker_fee_schedule()
     if broker_fee is not None or broker_fee_effective_to is not None:
         till = (
@@ -144,7 +159,7 @@ def tariff_profile(
         "schema_version": COST_SCHEMA,
         "scenario": "moex_taker_tariff_vtb_broker_schedule",
         "status": "published_tariff_group_assignment_partly_assumed",
-        "slippage_ticks": float(slippage_ticks),
+        "slippage_ticks": slippage,
         "broker_fee_unit": "rub_per_contract_per_side",
         "broker_fee_schedule": schedule,
         "taker_rate_percent": dict(TAKER_RATE_PERCENT),
@@ -158,13 +173,9 @@ def _taker_rates(profile: dict[str, Any]) -> dict[str, float]:
         raise W0Error("cost profile is missing taker_rate_percent")
     rates: dict[str, float] = {}
     for group, rate in cast(dict[str, Any], raw).items():
-        if (
-            not isinstance(rate, (int, float))
-            or isinstance(rate, bool)
-            or not 0 <= rate < float("inf")
-        ):
-            raise W0Error(f"taker rate for {group} must be a finite non-negative percent")
-        rates[str(group)] = float(rate)
+        rates[str(group)] = _finite_number(
+            rate, f"taker rate for {group} must be a finite non-negative percent", minimum=0.0
+        )
     return rates
 
 
@@ -201,14 +212,9 @@ def _quantity(value: object) -> int:
 
 
 def _positive(value: object, name: str) -> float:
-    if (
-        not isinstance(value, (int, float))
-        or isinstance(value, bool)
-        or not math.isfinite(value)
-        or value <= 0
-    ):
-        raise W0Error(f"{name} must be a finite positive number")
-    return float(value)
+    return _finite_number(
+        value, f"{name} must be a finite positive number", minimum=0.0, strict_minimum=True
+    )
 
 
 def side_cost(
@@ -229,7 +235,11 @@ def side_cost(
         raise W0Error("side cost requires an ISO trade date") from exc
     rates = _taker_rates(profile)
     broker_fee = _broker_fee(profile, trade_date)
-    slippage_ticks = _non_negative(profile.get("slippage_ticks"), "slippage ticks")
+    slippage_ticks = _finite_number(
+        profile.get("slippage_ticks"),
+        "slippage ticks must be a finite non-negative number",
+        minimum=0.0,
+    )
     exchange = slippage = 0.0
     for position, (contract, price) in enumerate(legs):
         secid, tick_value, tick_size, leg_price = _leg_values(contract, price)
@@ -255,36 +265,16 @@ def side_cost(
     }
 
 
-def _non_negative(value: object, name: str) -> float:
-    if (
-        not isinstance(value, (int, float))
-        or isinstance(value, bool)
-        or not math.isfinite(value)
-        or value < 0
-    ):
-        raise W0Error(f"{name} must be a finite non-negative number")
-    return float(value)
-
-
-def _cost_value(component: str, value: object) -> float:
-    if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
-        raise W0Error(f"cost component {component} must be a finite RUB amount")
-    return float(value)
-
-
 def _add_side_costs(totals: dict[str, float], leg: object) -> None:
     if leg is None:
         return
-    if not isinstance(leg, dict):
-        raise W0Error("trade side must be a cost block")
-    raw: object = cast(dict[str, Any], leg).get("costs") or {}
+    raw: object = (cast(dict[str, Any], leg).get("costs") or {}) if isinstance(leg, dict) else None
     if not isinstance(raw, dict):
         raise W0Error("trade side must be a cost block")
-    costs = cast(dict[str, Any], raw)
-    for key, value in costs.items():
+    for key, value in cast(dict[str, Any], raw).items():
         if key not in totals:
             raise W0Error(f"unknown cost component {key}")
-        totals[key] += _cost_value(key, value)
+        totals[key] += _finite_number(value, f"cost component {key} must be a finite RUB amount")
 
 
 def cost_totals(trades: list[dict[str, Any]]) -> dict[str, float]:
@@ -313,13 +303,10 @@ def _overlay_series(
         raise W0Error(f"LQDT overlay {name} cannot be empty")
     values: list[float] = []
     for value in cast(list[Any], series):
-        if not isinstance(value, (int, float)) or isinstance(value, bool):
-            raise W0Error(f"LQDT overlay {name} must be finite numbers")
-        if not math.isfinite(value):
-            raise W0Error(f"LQDT overlay {name} must be finite numbers")
-        if minimum is not None and (value <= minimum if strict else value < minimum):
+        number = _finite_number(value, f"LQDT overlay {name} must be finite numbers")
+        if minimum is not None and (number <= minimum if strict else number < minimum):
             raise W0Error(f"LQDT overlay {name} must be {'>' if strict else '>='} {minimum}")
-        values.append(float(value))
+        values.append(number)
     return values
 
 
@@ -329,19 +316,18 @@ def _overlay_inputs(
     margins: object,
     benchmark_prices: object,
 ) -> tuple[float, list[float], list[float], list[float]]:
-    if (
-        not isinstance(capital, (int, float))
-        or isinstance(capital, bool)
-        or not math.isfinite(capital)
-        or capital <= 0
-    ):
-        raise W0Error("LQDT overlay capital must be a finite positive RUB amount")
+    capital = _finite_number(
+        capital,
+        "LQDT overlay capital must be a finite positive RUB amount",
+        minimum=0.0,
+        strict_minimum=True,
+    )
     pnl = _overlay_series("cumulative pnl", cumulative_pnl)
     held = _overlay_series("margins", margins, minimum=0.0)
     prices = _overlay_series("benchmark prices", benchmark_prices, minimum=0.0, strict=True)
     if not len(pnl) == len(held) == len(prices):
         raise W0Error("LQDT overlay series must align row by row")
-    return float(capital), pnl, held, prices
+    return capital, pnl, held, prices
 
 
 def lqdt_overlay_values(

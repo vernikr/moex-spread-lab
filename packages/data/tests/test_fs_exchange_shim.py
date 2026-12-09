@@ -25,13 +25,37 @@ shim = importlib.import_module("fs_exchange_shim")
 @pytest.fixture
 def _restore_seam():
     original = publication.exchange_directories
-    yield
-    publication.exchange_directories = original
+    publication.exchange_directories = fs_exchange.exchange_directories
+    try:
+        yield
+    finally:
+        publication.exchange_directories = original
 
 
 def test_capable_filesystem_is_left_untouched(_restore_seam) -> None:
     assert shim.install(".", probe=lambda _: None) is False
     assert publication.exchange_directories is fs_exchange.exchange_directories
+
+
+def test_restore_seam_isolates_contract_checks_when_session_started_on_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(publication, "exchange_directories", fs_exchange.exchange_directories)
+    assert shim.install(".", probe=lambda _: errno.EINVAL) is True
+    active_fallback = publication.exchange_directories
+    assert getattr(active_fallback, "is_test_fallback", False)
+
+    # Simulate _restore_seam entering a test while the session fallback is already installed.
+    publication.exchange_directories = fs_exchange.exchange_directories
+    try:
+        assert shim.install(".", probe=lambda _: None) is False
+        assert publication.exchange_directories is fs_exchange.exchange_directories
+        with pytest.raises(OSError) as raised:
+            shim.install(".", probe=lambda _: errno.EPERM)
+        assert raised.value.errno == errno.EPERM
+    finally:
+        publication.exchange_directories = active_fallback
+    assert publication.exchange_directories is active_fallback
 
 
 def test_policy_refusal_installs_the_fallback(_restore_seam) -> None:
@@ -87,7 +111,7 @@ def test_fallback_restores_the_live_path_when_the_second_rename_fails(
 
 def test_report_header_states_the_mode() -> None:
     class Config:
-        pass
+        _fs_exchange_fallback: bool
 
     capable = Config()
     capable._fs_exchange_fallback = False
@@ -99,7 +123,10 @@ def test_report_header_states_the_mode() -> None:
 
 
 def test_shim_reads_the_policy_errno_set_from_core() -> None:
+    assert shim.__file__ is not None
     source = Path(shim.__file__).read_text(encoding="utf-8")
     assert "unsupported_errno" in source
-    for name in fs_exchange.load_policy()["unsupported_errno"]:
+    table = fs_exchange.load_policy()["unsupported_errno"]
+    assert isinstance(table, dict)
+    for name in table:
         assert f"errno.{name}" not in source

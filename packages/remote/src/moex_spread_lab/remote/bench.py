@@ -6,6 +6,7 @@ The candidate is trusted code, not a sandbox — see ``remote.candidate_data``."
 
 import fcntl
 import hashlib
+import itertools
 import json
 import os
 import select
@@ -84,6 +85,17 @@ def _compact(value: dict[str, Any], root: Path | None = None) -> dict[str, Any]:
         if isinstance(summary, dict) and "ledger_reconciliation_rub" in summary:
             result["ledger_reconciliation_rub"] = summary["ledger_reconciliation_rub"]
     return {"action": value["action"], "result": result, "telemetry": value["telemetry"]}
+
+
+def _speedup(
+    baseline: list[dict[str, Any]], comparison: list[dict[str, Any]]
+) -> list[float | None]:
+    """Baseline-over-comparison median ratios, in the benchmark's 0.001 resolution."""
+    ratios = (
+        (a["telemetry"]["median_ms"], b["telemetry"]["median_ms"])
+        for a, b in zip(baseline, comparison, strict=True)
+    )
+    return [round(base / compare, 3) if compare else None for base, compare in ratios]
 
 
 @contextmanager
@@ -237,12 +249,7 @@ def _benchmark(root: Path, options: dict[str, Any]) -> dict[str, Any]:
         result["candidate"] = comparison
         exact = [a["result"] for a in baseline] == [b["result"] for b in comparison]
         result["exact_match"] = exact
-        result["speedup_x"] = [
-            round(a["telemetry"]["median_ms"] / b["telemetry"]["median_ms"], 3)
-            if b["telemetry"]["median_ms"]
-            else None
-            for a, b in zip(baseline, comparison, strict=True)
-        ]
+        result["speedup_x"] = _speedup(baseline, comparison)
         if not exact:
             raise RuntimeError("candidate benchmark results differ from baseline")
     return result
@@ -288,12 +295,7 @@ def _benchmark_fastcore(
         "exact_match": exact,
         "baseline_mode": "C enabled, 6 workers",
         "candidate_mode": "C disabled, 1 worker",
-        "speedup_x": [
-            round(b["telemetry"]["median_ms"] / a["telemetry"]["median_ms"], 3)
-            if a["telemetry"]["median_ms"]
-            else None
-            for a, b in zip(baseline, comparison, strict=True)
-        ],
+        "speedup_x": _speedup(comparison, baseline),
     }
 
 
@@ -305,19 +307,11 @@ def _suite(name: str, request: dict[str, Any], repeat: int, warmup: int) -> list
         "pair": "SRU6/SRZ6",
         "strategy": "zscore_mean_reversion",
     }
-    si_pairs = (
-        "SiZ3/SiH4",
-        "SiH4/SiM4",
-        "SiM4/SiU4",
-        "SiU4/SiZ4",
-        "SiZ4/SiH5",
-        "SiH5/SiM5",
-        "SiM5/SiU5",
-        "SiU5/SiZ5",
-        "SiZ5/SiH6",
-        "SiH6/SiM6",
-    )
-    targets = [{"universe": "calendar_native", "asset": "Si", "pair": p} for p in si_pairs]
+    si_months = ["Z3", "H4", "M4", "U4", "Z4", "H5", "M5", "U5", "Z5", "H6", "M6"]
+    targets = [
+        {"universe": "calendar_native", "asset": "Si", "pair": f"Si{first}/Si{second}"}
+        for first, second in itertools.pairwise(si_months)
+    ]
     si_windows = [{**t, "strategy": "zscore_mean_reversion"} for t in targets]
     cohort = {**si_windows[-1], "optimize_strategy": True, "targets": targets}
     cohort_job = ("optimize", cohort, {"timeframe": "1d", "random_seed": PROOF_SEED})

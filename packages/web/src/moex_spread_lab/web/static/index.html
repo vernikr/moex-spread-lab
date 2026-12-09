@@ -62,8 +62,8 @@
         <p id="volume-cap-help">Сколько процентов объёма свечи входа может использовать один вход. Объём свечи — максимум из положительного объёма самого спреда и меньшего из положительных объёмов обеих ног. Лимит накладывается поверх расчёта по капиталу: вход берёт минимум из доступного капитала и этого лимита. 0% запрещает вход.</p>
         <label for="global-seed">Сид случайности</label>
         <div class="settings-value"><input id="global-seed" type="number" min="0" max="2147483647" step="1" required aria-describedby="seed-help"><span>0 — новый при каждом запуске</span></div>
-        <p id="seed-help">От него считаются все случайные величины проекта: подбор параметров Optuna. Ненулевое значение делает каждый запуск воспроизводимым — при одинаковых данных, настройках, стартовых константах и бюджете результат повторяется. При 0 каждый запуск берёт новый сид, и повторный запуск может дать другой результат.</p>
-        <label for="global-optuna-startup-trials">Разогрев Optuna · испытаний</label>
+        <p id="seed-help">От него зависят случайные предложения параметров поиска. Ненулевое значение делает каждый запуск воспроизводимым — при одинаковых данных, настройках, стартовых константах и бюджете результат повторяется. При 0 каждый запуск берёт новый сид, и повторный запуск может дать другой результат.</p>
+        <label for="global-optuna-startup-trials">Разогрев поиска · испытаний</label>
         <div class="settings-value"><input id="global-optuna-startup-trials" type="number" min="0" max="10000" step="1" required><span>входит в общий бюджет</span></div>
         <p>По умолчанию 10. Входит в общий бюджет, не добавляется к нему. Если разогрев не меньше бюджета, адаптивная фаза TPE не начнётся; фиксированная стартовая точка тоже входит в бюджет.</p>
         <details><summary>Начальные параметры и границы поиска</summary>
@@ -181,7 +181,7 @@
           <div id="group-profile-state" class="tune-help" role="status" aria-live="polite"></div>
         </section>
         <div class="tune-tool">
-          <button class="tune-button" id="auto-tune" type="button" disabled><span id="tune-label">Подобрать стратегию и параметры</span><small>Optuna</small></button>
+          <button class="tune-button" id="auto-tune" type="button" disabled><span id="tune-label">Подобрать стратегию и параметры</span><small>Подбор</small></button>
           <div class="tune-state" id="tune-state" role="status"></div>
         </div>
       </section>

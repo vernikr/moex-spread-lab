@@ -64,7 +64,7 @@ export function installTimeframeOptions(items) {
 
 /* The trial budget lives in the header as a fixed choice list: a combobox of
  * the four budget steps the review asked for, not a free number field. */
-export function installOptunaTrialChoices() {
+export function installSearchTrialChoices() {
   const select = $('global-optuna-trials');
   if (!select) return;
   select.replaceChildren(
@@ -229,7 +229,7 @@ export function bindSettings(runShow) {
     }
   });
   capital.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); capital.blur(); } });
-  installOptunaTrialChoices();
+  installSearchTrialChoices();
   const trials = $('global-optuna-trials');
   trials.value = String(state.preferences.optuna_trials ?? DEFAULT_OPTUNA_TRIALS);
   trials.addEventListener('change', () => {

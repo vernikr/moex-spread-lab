@@ -550,7 +550,7 @@ static PyObject *fast_mean_reversion_scan(PyObject *Py_UNUSED(self), PyObject *a
     PyObject *ret = PyTuple_Pack(2, trades, want_positions ? actions : Py_None);
     Py_DECREF(trades); Py_XDECREF(actions); return ret;
 }
-/* 6. Max-affordable sizing — zero-copy buffers/lists; scalar_only=1 returns the scalar summary (Optuna path). */
+/* 6. Max-affordable sizing — zero-copy buffers/lists; scalar_only=1 returns the scalar summary (Rustuna path). */
 typedef struct TradeSpec { Py_ssize_t orig_idx; Py_ssize_t entry_idx; Py_ssize_t exit_idx; int sign; int open_at_end;
     double entry_spread_fill; double exit_spread_fill; double entry_margin; double ec[3]; double xc[3];
     double exit_point; Py_ssize_t quantity; Py_ssize_t remaining; Py_ssize_t terminal_remaining;

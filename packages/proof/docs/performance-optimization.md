@@ -1,7 +1,7 @@
 # Performance optimization blueprint (`moex-spread-lab`)
 
 A durable engineering reference for the performance architecture of the proof
-workbench: parameter search (`Optuna TPESampler`), plateau robustness probing,
+workbench: parameter search (`Rustuna TPESampler`), plateau robustness probing,
 and historical window/period tables across strategy universes. It describes the
 architecture as it exists, in the form of a blueprint: a similar replay/optimizer
 workload can adopt the same design from scratch. Live status and dated reports

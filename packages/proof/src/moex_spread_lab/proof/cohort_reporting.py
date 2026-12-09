@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from importlib.metadata import version
 from statistics import fmean
 from typing import Any, cast
-
-import optuna
 
 from moex_spread_lab.core.w0 import run_id
 
@@ -138,8 +137,8 @@ def build_cohort_result(report: CohortReport) -> _Obj:
     plateau = _report_plateau(group, point, bool(best or native_single), on_progress)
     result = {
         "schema_version": "proof-search.v3",
-        "method": "Optuna TPESampler",
-        "library_version": optuna.__version__,
+        "method": "Rustuna TPESampler",
+        "library_version": version("rustuna"),
         "seed": settings.random_seed,
         "seed_used": report.base_seed,
         "trial_count": trials,
@@ -173,7 +172,7 @@ def unavailable(case: StudyWindow, reason: str) -> _Obj:
     candidates: list[_Obj] = []
     result = {
         "schema_version": "proof-search.v3",
-        "method": "Optuna TPESampler",
+        "method": "Rustuna TPESampler",
         "status": "unavailable",
         "trial_count": 0,
         "candidates": candidates,

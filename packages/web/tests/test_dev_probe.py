@@ -127,7 +127,7 @@ def test_optimization_matches_saved_route_without_new_history(server):
     diagnostic = result["result"]
     phases = result["telemetry"]["operation_phase_ms"]
     assert all(
-        phases[key] > 0 for key in ("prepare_cohort", "optuna_trials", "final_report", "plateau")
+        phases[key] > 0 for key in ("prepare_cohort", "search_trials", "final_report", "plateau")
     )
     assert diagnostic["run_id"] == normal["run_id"]
     assert diagnostic["selected_parameters"] == normal["selected_parameters"]

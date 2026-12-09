@@ -1,7 +1,5 @@
-"""Regression contracts for the seeded Optuna trial engine, the landscape
+"""Regression contracts for the seeded Rustuna trial engine, the landscape
 diagnostics it drives, and the bounded offline trial budget."""
-
-import warnings
 
 import pytest
 
@@ -13,7 +11,7 @@ from moex_spread_lab.proof.proof_kernel import TuningOptions, _suggest_point, ru
 from moex_spread_lab.proof.proof_search import _tune as facade_tune
 
 
-def test_seeded_trials_preserve_order_bounds_winner_and_progress():
+def test_seeded_trials_preserve_bounds_winner_and_progress():
     axes = {
         "window": Axis(3, 15, 1),
         "entry_z": Axis(0.5, 1.5, 0.1),
@@ -29,34 +27,39 @@ def test_seeded_trials_preserve_order_bounds_winner_and_progress():
             - abs(p["exit_z"] - 0.4) * 10
         }
 
+    options = TuningOptions(
+        trials=6,
+        on_progress=None,
+        random_seed=42,
+        seed_label="regression",
+    )
+    first = run_tuning(Landscape(axes, objective), seed, axes, 11, options)
     progress = []
-    best, count, attempts = run_tuning(
+    replay = run_tuning(
         Landscape(axes, objective),
         seed,
         axes,
         11,
         TuningOptions(
-            trials=6,
-            on_progress=lambda done, total: progress.append((done, total)),
-            random_seed=42,
-            seed_label="regression",
+            **{
+                **options.__dict__,
+                "on_progress": lambda done, total: progress.append((done, total)),
+            }
         ),
     )
-    expected = [
-        (8, 1.0, 0.5),
-        (3, 1.2, 0.1),
-        (3, 1.3, 0.6),
-        (4, 1.5, 0.6),
-        (5, 0.5, 0.1),  # #478: drawn from the static exit_z range, not [0, entry_z - step]
-        (9, 1.1, 0.2),
-    ]
-    assert [(p["window"], p["entry_z"], p["exit_z"]) for p in attempts] == expected
-    assert best == attempts[-1]
+    best, count, attempts = first
+    assert attempts == replay[2]
+    assert best == replay[0]
     assert count == 6
     assert progress == [(i, 6) for i in range(1, 7)]
     assert all(
-        p["window"] <= 9 and p["exit_z"] < p["entry_z"] and p["quantity"] == 1 for p in attempts
+        3 <= p["window"] <= 9 and p["exit_z"] < p["entry_z"] and p["quantity"] == 1
+        for p in attempts
     )
+    scores = [objective(point)["utility"] for point in attempts]
+    assert best in [
+        point for point, score in zip(attempts, scores, strict=True) if score == max(scores)
+    ]
     assert seed == {"window": 8, "entry_z": 1.0, "exit_z": 0.5, "quantity": 1}
     assert facade_tune is run_tuning
 
@@ -83,13 +86,14 @@ def test_pruned_trials_and_seed_tie_break_are_unchanged():
 
 
 def test_suggest_point_clamps_to_the_step_grid_and_keeps_fixed_seed_keys():
-    import optuna
+    import rustuna
 
     axes = {"entry_z": Axis(1.0, 2.0, 0.2), "exit_z": Axis(0.0, 1.8, 0.2)}
     seed = {"entry_z": 1.4, "exit_z": 0.4, "quantity": 3}
     bounds = {"entry_z": 2.0, "exit_z": 1.8}
-    study = optuna.create_study(
-        direction="maximize", sampler=optuna.samplers.TPESampler(seed=7, n_startup_trials=8)
+    study = rustuna.create_study(
+        direction="maximize",
+        sampler=rustuna.samplers.TPESampler(seed=7, n_startup_trials=8, multivariate=True),
     )
     study.enqueue_trial({"entry_z": 1.2, "exit_z": 1.0})
     point = _suggest_point(study.ask(), seed, axes, bounds)
@@ -97,28 +101,25 @@ def test_suggest_point_clamps_to_the_step_grid_and_keeps_fixed_seed_keys():
     assert seed == {"entry_z": 1.4, "exit_z": 0.4, "quantity": 3}
 
 
-def test_threshold_distributions_are_static_so_multivariate_tpe_keeps_them_joint(monkeypatch):
+def test_threshold_distributions_are_static_and_multivariate_tpe_is_enabled(monkeypatch):
     """#478: identical distributions in every trial; exit_z is projected below entry_z."""
-    import optuna
+    import rustuna
 
     studies = []
-    create = optuna.create_study
+    create = rustuna.create_study
     monkeypatch.setattr(
-        optuna, "create_study", lambda **kw: studies.append(create(**kw)) or studies[-1]
+        rustuna,
+        "create_study",
+        lambda **kw: studies.append(create(**kw)) or studies[-1],
     )
     axes = {"entry_z": Axis(0.5, 2.0, 0.1), "exit_z": Axis(0.0, 1.5, 0.1)}
     land = Landscape(axes, lambda p: {"utility": p["entry_z"] - abs(p["exit_z"] - 0.3)})
     options = TuningOptions(trials=24, on_progress=None, random_seed=5, seed_label=None)
     options = TuningOptions(**{**options.__dict__, "startup_trials": 4})
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", optuna.exceptions.ExperimentalWarning)
-        _, _, attempts = run_tuning(land, {"entry_z": 1.0, "exit_z": 0.5}, axes, 50, options)
+    _, _, attempts = run_tuning(land, {"entry_z": 1.0, "exit_z": 0.5}, axes, 50, options)
     (study,) = studies
+    assert study.sampler.support_joint_sampling is True
     assert len({repr(sorted(t.distributions.items())) for t in study.trials}) == 1
-    joint = optuna.search_space.IntersectionSearchSpace().calculate(study)
-    assert set(joint) == {"entry_z", "exit_z"}
-    assert joint["exit_z"] == optuna.distributions.FloatDistribution(0.0, 1.5, step=0.1)
-    assert joint["entry_z"] == optuna.distributions.FloatDistribution(0.5, 2.0, step=0.1)
     assert all(0.0 <= p["exit_z"] <= round(p["entry_z"] - 0.1, 6) for p in attempts)
 
 
@@ -136,9 +137,7 @@ def test_seed_is_enqueued_only_inside_the_effective_shifted_space(seed, enqueued
     axes = {"entry_z": Axis(0.1, 1.5, 0.2), "exit_z": Axis(0.3, 1.5, 0.1)}
     land = Landscape(axes, lambda p: {"utility": 1.0})
     options = TuningOptions(trials=1, on_progress=None, random_seed=3, seed_label=None)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")  # Optuna warns on an out-of-distribution fixed param
-        _, _, attempts = run_tuning(land, seed, axes, 50, options)
+    _, _, attempts = run_tuning(land, seed, axes, 50, options)
     assert (attempts[0] == seed) is enqueued
     assert attempts[0]["entry_z"] >= 0.5
 

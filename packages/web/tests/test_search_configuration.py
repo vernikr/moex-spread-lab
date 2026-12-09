@@ -105,7 +105,7 @@ def test_empty_training_intersection_is_not_silently_widened():
 def test_actual_search_paths_forward_warmup_and_bounds(tmp_path, choose_strategy):
     from unittest.mock import patch
 
-    import optuna
+    import rustuna
 
     from moex_spread_lab.proof.proof_search import research_run
     from moex_spread_lab.proof.service import ProofService
@@ -116,8 +116,8 @@ def test_actual_search_paths_forward_warmup_and_bounds(tmp_path, choose_strategy
     cfg = ResearchSettings(
         optuna_trials=3, optuna_startup_trials=0, random_seed=3, search_parameter_bounds=bounds
     )
-    original = optuna.samplers.TPESampler
-    with patch.object(optuna.samplers, "TPESampler", wraps=original) as sampler:
+    original = rustuna.samplers.TPESampler
+    with patch.object(rustuna.samplers, "TPESampler", wraps=original) as sampler:
         service = ProofService(tmp_path)
         try:
             result = research_run(
@@ -130,7 +130,7 @@ def test_actual_search_paths_forward_warmup_and_bounds(tmp_path, choose_strategy
             service.close()
     assert sampler.call_args_list
     assert all(
-        call.kwargs["n_startup_trials"] == 0 and "multivariate" not in call.kwargs
+        call.kwargs["n_startup_trials"] == 0 and call.kwargs["multivariate"] is True
         for call in sampler.call_args_list
     )
     rows = [

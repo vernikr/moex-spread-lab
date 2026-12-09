@@ -1,4 +1,4 @@
-"""One Optuna objective on a fixed, equally weighted cohort of independent proof windows."""
+"""One Rustuna objective on a fixed, equally weighted cohort of independent proof windows."""
 
 from __future__ import annotations
 
@@ -8,8 +8,6 @@ from dataclasses import dataclass as dataclass
 from pathlib import Path
 from statistics import fmean as fmean
 from typing import Any, Protocol, cast
-
-import optuna as optuna
 
 from moex_spread_lab.core.contracts import InstrumentContext as InstrumentContext
 from moex_spread_lab.core.settings import ResearchSettings
@@ -195,7 +193,7 @@ def checked_plateau(
     on_progress: _Progress | None = None,
     registry: StrategyRegistry | None = None,
 ) -> _Obj:
-    """Read-only probes at one shared point. No focus, Optuna trials, logs or implicit exclusions."""
+    """Read-only probes at one shared point. No focus, search trials, logs or implicit exclusions."""
     filtered: _Obj = {
         k: request[k]
         for k in (
@@ -306,7 +304,7 @@ def batch_search(
                     "search",
                     12.0,
                     76.0,
-                    "Optuna: испытание",
+                    "Поиск: испытание",
                     default_total=settings.optuna_trials,
                 ),
                 base_seed,

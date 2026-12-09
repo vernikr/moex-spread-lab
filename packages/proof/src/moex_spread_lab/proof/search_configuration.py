@@ -1,4 +1,4 @@
-"""Live-schema validation and grid-preserving intersection of Optuna search domains."""
+"""Live-schema validation and grid-preserving intersection of Rustuna search domains."""
 
 from __future__ import annotations
 

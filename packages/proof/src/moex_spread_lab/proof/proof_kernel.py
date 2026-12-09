@@ -1,4 +1,4 @@
-"""Bounded Optuna search and local, one-field-at-a-time diagnostics for execution proof.
+"""Bounded Rustuna search and local, one-field-at-a-time diagnostics for execution proof.
 
 The sampler proposes strategy parameters, never execution assumptions. The same proof
 simulators evaluate proposals, sensitivity probes and the displayed portfolio.
@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any
 
-import optuna
+import rustuna
 
 from moex_spread_lab.core.constants import (
     DEFAULT_OPTUNA_STARTUP_TRIALS,
@@ -179,13 +179,10 @@ class TuningOptions:
 def _search_space(
     strategy_axes: Mapping[str, Axis], bounds: Mapping[str, Numeric]
 ) -> dict[str, tuple[Axis, Numeric]]:
-    """Static per-axis Optuna distributions: `(axis, high)` that never depend on a trial.
+    """Static per-axis Rustuna distributions shared by every trial.
 
-    Optuna's multivariate TPE only models parameters whose distribution is identical
-    in every trial; a per-trial `exit_z` high (`entry_z - step`) drops `exit_z` back to
-    independent sampling (#478). So `entry_z` starts one step above the lowest exit,
-    `exit_z` spans a fixed range below the highest entry, and `_suggest_point`
-    projects an `exit_z` at or above the drawn `entry_z` onto `entry_z - step`.
+    Multivariate TPE requires identical distributions in every trial. The `exit_z`
+    suggestion is projected below `entry_z` after sampling so both axes stay joint.
     """
     space: dict[str, tuple[Axis, Numeric]] = {
         name: (axis, bounds[name]) for name, axis in strategy_axes.items()
@@ -206,7 +203,7 @@ def _on_grid(axis: Axis, high: Numeric, value: Numeric) -> bool:
 
 
 def _suggest_point(
-    trial: optuna.trial.Trial,
+    trial: rustuna.Trial,
     seed: Mapping[str, Numeric],
     strategy_axes: Mapping[str, Axis],
     bounds: Mapping[str, Numeric],
@@ -220,7 +217,7 @@ def _suggest_point(
     return point
 
 
-@measure_phase("optuna_trials")
+@measure_phase("search_trials")
 def run_tuning(
     land: Landscape,
     seed: Mapping[str, Numeric],
@@ -235,12 +232,12 @@ def run_tuning(
     base = resolve_seed(options.random_seed)
     if options.seed_label is not None:
         base = derive_seed(base, options.seed_label)
-    study = optuna.create_study(
+    study = rustuna.create_study(
         direction="maximize",
-        sampler=optuna.samplers.TPESampler(
+        sampler=rustuna.samplers.TPESampler(
             seed=base,
             n_startup_trials=options.startup_trials,
-            constant_liar=False,
+            multivariate=True,
         ),
     )
     bounds: dict[str, Numeric] = {
@@ -262,17 +259,17 @@ def run_tuning(
         measured = land.measure(point)
         raw_score = measured.get("rank_score", measured["utility"])
         if raw_score is None:
-            study.tell(trial, state=optuna.trial.TrialState.PRUNED)
+            study.tell(trial.number, state=rustuna.trial.TrialState.PRUNED)
         else:
             assert isinstance(raw_score, (int, float))
             score = float(raw_score)
-            study.tell(trial, score)
+            study.tell(trial.number, score)
             if score > best_score or (score == best_score and point == seed):
                 best, best_score = point, score
         attempts.append(point)
         if options.on_progress is not None:
             options.on_progress(idx + 1, options.trials)
-    return best, len(study.trials), attempts
+    return best, options.trials, attempts
 
 
 def _measure(

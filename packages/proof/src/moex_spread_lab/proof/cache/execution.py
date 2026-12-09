@@ -43,10 +43,7 @@ def runtime_signature() -> dict[str, Any]:
         # A missing or failed C build silently falls back to Python; equal results
         # are a tested contract, not something a stored entry may assume.
         "fastcore": load_fastcore() is not None,
-        "dependencies": {
-            name: importlib.metadata.version(name)
-            for name in ("numpy", "pyarrow", "optuna", "sqlalchemy")
-        },
+        "dependencies": {name: importlib.metadata.version(name) for name in ("pyarrow", "rustuna")},
     }
 
 

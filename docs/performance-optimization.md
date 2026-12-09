@@ -11,8 +11,8 @@ after every wave (cite the closing commit SHA).
 **Status:** all six waves implemented (2026-12-09, PRs → #524–#529). Calendar z keeps the O(w) shifted two-pass: eligibility gaps break sliding contiguity.
 **Criterion:** user-facing numbers to 2 decimals (`annualized_excess_pp`,
 RUB amounts); intermediate accuracy does not matter. Rounding divergences
-acceptable if user-facing accuracy preserved. Optuna winner: near-equal
-candidates acceptable within 0.01 tolerance. Full scope in phases.
+acceptable if user-facing accuracy is preserved. Search winner: near-equal
+candidates remain acceptable within the existing 0.01 tolerance. Full scope in phases.
 
 ### Threshold-flip playbook (read this if parity tests fall)
 

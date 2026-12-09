@@ -119,12 +119,9 @@ def _timed_handler(base: type[BaseHTTPRequestHandler]) -> type[BaseHTTPRequestHa
 
 @contextmanager
 def serve(root: Path) -> Iterator[str]:
-    import optuna.logging
-
     from moex_spread_lab.strategies.pair_screener import ScreenerInputs
     from moex_spread_lab.web.server import LoopbackHTTPServer, ScreenerStore, make_handler
 
-    optuna.logging.set_verbosity(optuna.logging.WARNING)
     with phase("server_startup"):
         store = ScreenerStore(ScreenerInputs(root))
         server = LoopbackHTTPServer(("127.0.0.1", 0), _timed_handler(make_handler(store)))

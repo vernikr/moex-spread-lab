@@ -43,7 +43,7 @@ def thawed(value: Any) -> Any:
 
 def startup_trials(value: object) -> int:
     if type(value) is not int or not 0 <= value <= MAX_OPTUNA_TRIALS:
-        raise W0Error(f"Разогрев Optuna: целое от 0 до {MAX_OPTUNA_TRIALS}.")
+        raise W0Error(f"Разогрев поиска: целое от 0 до {MAX_OPTUNA_TRIALS}.")
     return value
 
 

@@ -123,7 +123,7 @@ def run_calendar(page, url):
     assert page.evaluate("payload.selection.pair") == "CNYRUBF/CRZ6"
     assert page.evaluate("payload.selection.parameters.lookback") == 33
     open_branch(page, CAL_B)
-    # Reuse the real fit to exercise focused adoption without another Optuna run.
+    # Reuse the real fit to exercise focused adoption without another Rustuna run.
     page.route(
         "**/api/proof/optimize",
         lambda route: route.fulfill(

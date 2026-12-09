@@ -163,7 +163,7 @@ def _settings_file_lock(path: Path) -> Generator[None]:
 
 def _validated_optuna_trials(value: object) -> int:
     if type(value) is not int or not 1 <= value <= MAX_OPTUNA_TRIALS:
-        raise W0Error(f"Число испытаний Optuna: целое от 1 до {MAX_OPTUNA_TRIALS} на стратегию.")
+        raise W0Error(f"Число испытаний поиска: целое от 1 до {MAX_OPTUNA_TRIALS} на стратегию.")
     return value
 
 

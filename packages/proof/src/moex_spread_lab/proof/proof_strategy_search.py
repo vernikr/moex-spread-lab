@@ -8,9 +8,8 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from importlib.metadata import version
 from typing import Any, cast
-
-import optuna
 
 from moex_spread_lab.core.settings import ResearchSettings
 from moex_spread_lab.core.timeframes import TimeframeSpec, get_timeframe
@@ -162,7 +161,7 @@ def _progress_callback(
                 "done": overall,
                 "total": total_budget,
                 "percent": round(12.0 + 76.0 * (overall / max(total_budget, 1)), 1),
-                "label": f"Optuna ({sl}, {pi + 1}/{total_prepared}): испытание {done}/{total}",
+                "label": f"Rustuna ({sl}, {pi + 1}/{total_prepared}): испытание {done}/{total}",
             }
         )
 
@@ -317,8 +316,8 @@ def _final_result(run: Run, winner: Winner, policy: Obj, settings: ResearchSetti
 def _base_payload(run: Run, targets: list[Target], policy: Obj) -> Obj:
     return {
         "schema_version": "proof-search.v4",
-        "method": "Optuna TPESampler per compatible strategy",
-        "library_version": optuna.__version__,
+        "method": "Rustuna TPESampler per compatible strategy",
+        "library_version": version("rustuna"),
         "seed": run.settings.random_seed,
         "seed_used": run.base_seed,
         **run.settings.metadata(),

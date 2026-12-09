@@ -310,7 +310,7 @@ def prepare_pair(
         if price_strategy
         else service._funding_inputs(inputs, pair, funding, settings.validation_percent)
     )
-    # Reuse immutable input hashes throughout this request's Optuna trials.
+    # Reuse immutable input hashes throughout this request's search trials.
     source_hashes = _pair_source_hashes(inputs)
     prepared = (*prepared, source_hashes)
     pair_cache: dict[str, Any] = {

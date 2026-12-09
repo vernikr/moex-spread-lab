@@ -162,7 +162,7 @@ def test_pair_replay_reproducibility_and_holdout_is_not_a_selection_input(pair_s
     req = {**PAIR, "slippage_ticks": 0.5}
     a = research_run(proof, req, optimize=True)
     assert a == research_run(proof, req, optimize=True)
-    assert a["method"] == "Optuna TPESampler"
+    assert a["method"] == "Rustuna TPESampler"
     assert a["trial_count"] == ResearchSettings().optuna_trials
     assert [c["trial"] for c in a["candidates"]] == list(range(ResearchSettings().optuna_trials))
     assert a["status"] == "maximum_found"

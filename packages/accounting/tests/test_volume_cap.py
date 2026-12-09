@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-import numpy as np
+from fractions import Fraction
+
 import pytest
 
 from moex_spread_lab.accounting.volume_cap import (
@@ -27,8 +28,8 @@ def test_reference_volume_requires_a_complete_leg_pair(row, expected, source) ->
     assert reference_volume_and_source(row) == (expected, source)
 
 
-def test_numpy_scalars_are_normalized_at_the_boundary() -> None:
-    row = {"near_volume": np.int64(100), "far_volume": np.float64(80)}
+def test_real_scalars_are_normalized_at_the_boundary() -> None:
+    row = {"near_volume": Fraction(100), "far_volume": Fraction(80)}
     assert reference_volume_and_source(row) == (80.0, "legs")
     assert volume_cap_quantity(row, 5.0) == 4
 

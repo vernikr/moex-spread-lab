@@ -405,7 +405,7 @@ def _intersect_axes(
         if hi < lo:
             # Disjoint member domains: the cohort cannot share one search axis.
             # Raise a clean domain error instead of building an inverted Axis
-            # that would later crash deep inside Optuna with an opaque ValueError.
+            # that would later fail inside Rustuna with an opaque ValueError.
             raise W0Error(
                 f"Параметр '{name}' "
                 f"несовместим "

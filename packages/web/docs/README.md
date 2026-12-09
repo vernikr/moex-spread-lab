@@ -101,7 +101,7 @@ state, not a promise of persistence across browser restarts.
 
 A failed strategy search includes a counted `rejection_summary` of reasons recorded
 for the tested proposals. Group evaluation can stop at its first inadmissible member;
-the summary is not an exhaustive audit of every member, and finite Optuna failure
+the summary is not an exhaustive audit of every member, and finite optimizer failure
 is not proof that no feasible parameter vector exists. Market-data availability,
 robustness sample size and capital/margin feasibility remain separate contracts.
 The 24-observation robustness warning is not by itself a search-admission rejection.

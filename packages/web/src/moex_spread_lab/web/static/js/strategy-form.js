@@ -318,7 +318,7 @@ export function bindStrategyGlobalListeners() {
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
     hidePlateauTip();
-    /* Review gen.1: Esc stops the running automatic Optuna search. The search
+    /* Review gen.1: Esc stops the running automatic Rustuna search. The search
      * streams over the network, so it has to be aborted explicitly instead of
      * waiting for the current trial to finish. An open dialog owns the key
      * first: the compatibility review must cancel itself, not the search. */

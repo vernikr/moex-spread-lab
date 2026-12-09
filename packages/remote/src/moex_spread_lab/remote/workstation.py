@@ -4,8 +4,6 @@ The bridge `/exec` environment guarantees CPython 3.15 or newer, matching the
 project's supported runtime.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import re
@@ -34,6 +32,7 @@ _NON_RUNTIME_PREFIXES = (
     "fixtures/",
     ".github/",
 )
+_NON_RUNTIME_TOPS = frozenset(prefix.rstrip("/") for prefix in _NON_RUNTIME_PREFIXES)
 
 
 def patch_paths(patch: str) -> list[str]:
@@ -52,16 +51,14 @@ def patch_paths(patch: str) -> list[str]:
 
 
 def is_dependency_input(path: str) -> bool:
-    if path in {
+    return path in {
         "uv.lock",
         ".python-version",
         "pyproject.toml",
         "uv.toml",
         "setup.py",
         "setup.cfg",
-    }:
-        return True
-    return path.endswith("/pyproject.toml")
+    } or path.endswith("/pyproject.toml")
 
 
 def _is_runtime_path(path: str) -> bool:
@@ -75,10 +72,8 @@ def _is_runtime_path(path: str) -> bool:
     parts = path.split("/")
     if len(parts) == 1:
         return False  # root-level file: docs, dotfiles, governance
-    if parts[0] in {prefix.rstrip("/") for prefix in _NON_RUNTIME_PREFIXES}:
+    if parts[0] in _NON_RUNTIME_TOPS:
         return False
-    if parts[0] == "src":
-        return True
     if parts[0] == "packages":
         return len(parts) > 2 and parts[2] == "src"
     return True
@@ -106,17 +101,13 @@ def await_readiness(
     last_error = "no attempt made"
     while time.monotonic() < deadline:
         try:
-            with urllib.request.urlopen(f"{_LOCAL}/api/dev/health", timeout=2) as response:
-                payload: object = json.load(response)
+            payload = _fetch_health(2)
         except (OSError, urllib.error.URLError, ValueError) as exc:
             last_error = str(exc)
         else:
-            if not isinstance(payload, dict):
-                last_error = "health payload is not an object"
-            elif payload.get("git_head") == expected_head:
+            if payload.get("git_head") == expected_head:
                 return payload
-            else:
-                last_error = f"daemon serves {payload.get('git_head')}, expected {expected_head}"
+            last_error = f"daemon serves {payload.get('git_head')}, expected {expected_head}"
         time.sleep(interval_s)
     raise RuntimeError(
         f"workstation service did not become ready within {timeout_s:.0f}s ({last_error})"
@@ -134,7 +125,6 @@ def _sync_result(
     return {
         "old_head": old,
         "head": head,
-        "restart_requested": bool(state.get("restarted", False)),
         **state,
         "outcomes": {
             "published": published,
@@ -169,15 +159,15 @@ def service(root: Path) -> dict[str, Any]:
 
 
 def status(root: Path) -> dict[str, Any]:
-    tracked = command(root, "git", "status", "--porcelain", "--untracked-files=no")
-    dev_health = _dev_health()
     return {
         "head": command(root, "git", "rev-parse", "HEAD"),
         "branch": command(root, "git", "branch", "--show-current"),
-        "tracked_dirty": bool(tracked),
+        "tracked_dirty": bool(
+            command(root, "git", "status", "--porcelain", "--untracked-files=no")
+        ),
         "loadavg": list(os.getloadavg()) if hasattr(os, "getloadavg") else None,
         "server": service(root),
-        "dev_health": dev_health,
+        "dev_health": _dev_health(),
     }
 
 
@@ -234,13 +224,19 @@ def sync(root: Path) -> dict[str, Any]:
     return _sync_result(old, head, "fast-forwarded", synced, "confirmed", **state)
 
 
+def _fetch_health(timeout: float) -> dict[str, Any]:
+    with urllib.request.urlopen(f"{_LOCAL}/api/dev/health", timeout=timeout) as response:
+        payload: object = json.load(response)
+    if not isinstance(payload, dict):
+        raise ValueError("health payload is not an object")
+    return payload
+
+
 def _dev_health() -> dict[str, Any] | None:
     try:
-        with urllib.request.urlopen(f"{_LOCAL}/api/dev/health", timeout=5) as response:
-            payload: object = json.load(response)
+        return _fetch_health(5)
     except (OSError, urllib.error.URLError, ValueError):
         return None
-    return payload if isinstance(payload, dict) else None
 
 
 def _sync_same_head(root: Path, head: str, state: dict[str, Any]) -> dict[str, Any]:

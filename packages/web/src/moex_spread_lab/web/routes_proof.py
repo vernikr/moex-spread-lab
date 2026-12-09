@@ -195,6 +195,14 @@ def bootstrap_payload(store: Any) -> dict[str, Any]:
     }
 
 
+def _settings_timeframe(root: Any) -> str:
+    try:
+        timeframe = read_settings(root)["timeframe"]
+        return timeframe if isinstance(timeframe, str) else DEFAULT_TIMEFRAME
+    except (ValueError, OSError, KeyError):
+        return DEFAULT_TIMEFRAME
+
+
 def handle_get_proof(path: str, store: Any) -> tuple[bool, Any]:
     """Dispatch GET ``/api/proof/catalog``, ``/api/proof/coverage`` and ``/api/strategies``."""
     if path == "/api/bootstrap":
@@ -203,11 +211,7 @@ def handle_get_proof(path: str, store: Any) -> tuple[bool, Any]:
         require_mart(store.inputs.root)
         return True, store.proof.catalog()
     if path == "/api/proof/coverage":
-        try:
-            timeframe = read_settings(store.inputs.root)["timeframe"]
-            tf = timeframe if isinstance(timeframe, str) else DEFAULT_TIMEFRAME
-        except (ValueError, OSError, KeyError):
-            tf = DEFAULT_TIMEFRAME
+        tf = _settings_timeframe(store.inputs.root)
         mart = require_mart(store.inputs.root)
         return True, coverage_health_from_mart(store.inputs.root, mart, timeframe=tf)
     if path == "/api/data/refresh/status":
@@ -218,11 +222,7 @@ def handle_get_proof(path: str, store: Any) -> tuple[bool, Any]:
             "coverage": coverage_health(store.inputs.root),
         }
     if path == "/api/strategies":
-        try:
-            timeframe = read_settings(store.inputs.root)["timeframe"]
-            tf = timeframe if isinstance(timeframe, str) else DEFAULT_TIMEFRAME
-        except (ValueError, OSError, KeyError):
-            tf = DEFAULT_TIMEFRAME
+        tf = _settings_timeframe(store.inputs.root)
         return True, strategy_registry_payload(timeframe=tf)
     return False, None
 

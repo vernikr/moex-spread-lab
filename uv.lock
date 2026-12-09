@@ -498,7 +498,7 @@ dev = [
     { name = "pytest-testmon", specifier = ">=2.3,<3" },
     { name = "pytest-xdist", specifier = ">=3.6,<4" },
     { name = "ruff", specifier = ">=0.9,<1" },
-    { name = "size-report", extras = ["tokens"], specifier = ">=3.4.0" },
+    { name = "size-report", extras = ["tokens"], specifier = ">=4.0.0" },
     { name = "vulture", specifier = ">=2.14,<3" },
 ]
 
@@ -1016,11 +1016,11 @@ wheels = [
 
 [[package]]
 name = "size-report"
-version = "3.4.0"
+version = "4.0.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/54/95/597e961439fc3b982479440478eabda46883922bf0f459a58272dc510722/size_report-3.4.0.tar.gz", hash = "sha256:05276051c3920af24f0fb1345597084cb51b8947938ddf24e931b4686b488e4a", size = 183208, upload-time = "2026-11-25T21:10:46.4Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/16/17/d8c367a129a9296d3ee72a5ed9b21e5a4d754ba45c06e173546b3104d571/size_report-4.0.0.tar.gz", hash = "sha256:bfa7e6c69afd4945caa9150d1d232431d4f55264a22625123027a9d50a88f2d7", size = 188122, upload-time = "2026-12-09T13:07:35.523Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/92/00/8dda6e25e551845f149aa1324c8a37def7b9c52c4986e66c515084438208/size_report-3.4.0-py3-none-any.whl", hash = "sha256:f1dc22e4590fdf99037c82533eba8d1df53380b4bd0f36c4868bdc67f80e39b7", size = 215744, upload-time = "2026-11-25T21:10:45.106Z" },
+    { url = "https://files.pythonhosted.org/packages/b5/82/8e6acece48ba45aa613f10b87fd3da6c7f78ed21743baa6b3ea7d26cb203/size_report-4.0.0-py3-none-any.whl", hash = "sha256:c37223360371ddbfacd2a328e95f5908f4e2ba7713beee16f7530f38ff573ea5", size = 219031, upload-time = "2026-12-09T13:07:34.379Z" },
 ]
 
 [package.optional-dependencies]

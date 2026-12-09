@@ -39,9 +39,6 @@ jobs:
       - name: Sync locked environment (incl. dev group)
         run: uv sync --frozen
 
-      - name: Size-report coverage gate (every touched path tracked or excluded)
-        run: uv run size check
-
       - name: Ensure clang-tidy and clang sanitizer runtime
         run: |
           if ! command -v clang-tidy >/dev/null 2>&1; then

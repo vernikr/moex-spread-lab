@@ -57,19 +57,13 @@ def _benchmark_rows(path: Path) -> tuple[dict[str, dict[str, Any]], str]:
         raise
     except W0Error as exc:
         raise CarryStrategyError(str(exc)) from exc
-    payload = cast(Any, raw)
-    if (
-        not isinstance(payload, dict)
-        or cast(dict[str, Any], payload).get("schema_version") != "lqdt-lineage.v1"
-    ):
+    if raw.get("schema_version") != "lqdt-lineage.v1":
         raise CarryStrategyError("unsupported LQDT benchmark schema")
     rows: dict[str, dict[str, Any]] = {}
-    for item in cast(dict[str, Any], payload).get("rows", []):
-        if not isinstance(item, dict) or not isinstance(
-            cast(dict[str, Any], item).get("date"), str
-        ):
+    for item in raw.get("rows", []):
+        row = cast(dict[str, Any], item) if isinstance(item, dict) else {}
+        if not isinstance(row.get("date"), str):
             raise CarryStrategyError("malformed LQDT benchmark row")
-        row = cast(dict[str, Any], item)
         try:
             price = float(row["price"])
         except (KeyError, TypeError, ValueError) as exc:
@@ -137,48 +131,34 @@ _CFG_KEYS = frozenset(
 )
 
 
-def _cfg_float(val: Any) -> float:
-    if isinstance(val, bool) or not isinstance(val, (int, float)):
+def _cfg_as(val: Any, kind: type) -> Any:
+    if kind is float:
+        ok = isinstance(val, (int, float)) and not isinstance(val, bool)
+        ok = ok and math.isfinite(float(val))
+    elif kind is int:
+        ok = isinstance(val, int) and not isinstance(val, bool)
+    else:
+        ok = isinstance(val, kind)
+    if not ok:
         raise CarryStrategyError("invalid carry strategy parameters")
-    num = float(val)
-    if not math.isfinite(num):
-        raise CarryStrategyError("invalid carry strategy parameters")
-    return num
-
-
-def _cfg_int(val: Any) -> int:
-    if isinstance(val, bool) or not isinstance(val, int):
-        raise CarryStrategyError("invalid carry strategy parameters")
-    return val
-
-
-def _cfg_bool(val: Any) -> bool:
-    if not isinstance(val, bool):
-        raise CarryStrategyError("invalid carry strategy parameters")
-    return val
-
-
-def _cfg_str(val: Any) -> str:
-    if not isinstance(val, str):
-        raise CarryStrategyError("invalid carry strategy parameters")
-    return val
+    return float(val) if kind is float else val
 
 
 def _parse_cfg(opts: dict[str, Any]) -> _Cfg:
     if unknown := set(opts) - _CFG_KEYS:
         raise TypeError(f"unexpected keyword argument(s): {sorted(unknown)}")
     cfg = _Cfg(
-        _cfg_str(opts.get("transaction_cost_scenario", "base")),
-        _cfg_float(opts.get("initial_capital", DEFAULT_INITIAL_CAPITAL_RUB)),
-        _cfg_int(opts.get("warmup_observations", 20)),
-        _cfg_int(opts.get("expiry_buffer_days", 5)),
-        _cfg_int(opts.get("assignment_window_trading_days", 10)),
-        _cfg_str(opts.get("strategy_variant", "basis_median")),
-        _cfg_int(opts.get("quantity", 1)),
-        _cfg_int(opts.get("execution_delay_rows", 1)),
-        _cfg_bool(opts.get("cash_in_lqdt", False)),
-        _cfg_float(opts.get("slippage_ticks", 1.0)),
-        _cfg_bool(opts.get("metrics_only", False)),
+        _cfg_as(opts.get("transaction_cost_scenario", "base"), str),
+        _cfg_as(opts.get("initial_capital", DEFAULT_INITIAL_CAPITAL_RUB), float),
+        _cfg_as(opts.get("warmup_observations", 20), int),
+        _cfg_as(opts.get("expiry_buffer_days", 5), int),
+        _cfg_as(opts.get("assignment_window_trading_days", 10), int),
+        _cfg_as(opts.get("strategy_variant", "basis_median"), str),
+        _cfg_as(opts.get("quantity", 1), int),
+        _cfg_as(opts.get("execution_delay_rows", 1), int),
+        _cfg_as(opts.get("cash_in_lqdt", False), bool),
+        _cfg_as(opts.get("slippage_ticks", 1.0), float),
+        _cfg_as(opts.get("metrics_only", False), bool),
     )
     if (
         cfg.capital <= 0
@@ -205,7 +185,7 @@ def _expiry_windows(
     except ValueError as exc:
         raise CarryStrategyError(f"invalid expiry for {far}") from exc
     cutoff = (exp - timedelta(days=buf_days)).isoformat()
-    obs = [date.fromisoformat(r["date"]) for r in rows if date.fromisoformat(r["date"]) < exp]
+    obs = [d for r in rows if (d := date.fromisoformat(r["date"])) < exp]
     if obs and obs[-1] >= exp - timedelta(days=4) and len(obs) >= assign_days:
         return cutoff, obs[-assign_days].isoformat(), "observed_common_eod_calendar"
     return cutoff, None, "not_observable_in_input_window"
@@ -288,13 +268,9 @@ def _queue_signal(s: _Sim, action: str, reason: str, idx: int, d: str, avail: bo
 
 def _row_exec_ok(row: dict[str, Any]) -> bool:
     """Settlement execution needs quotes; turnover is enforced by accounting."""
-    near, far = row.get("near_settle"), row.get("far_settle")
-    if (
-        isinstance(near, bool)
-        or isinstance(far, bool)
-        or not isinstance(near, (int, float))
-        or not isinstance(far, (int, float))
-    ):
+    near: Any = row.get("near_settle")
+    far: Any = row.get("far_settle")
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (near, far)):
         return False
     nf, ff = float(near), float(far)
     return math.isfinite(nf) and math.isfinite(ff) and nf > 0 and ff > 0
@@ -377,8 +353,6 @@ def _push_daily(
             "benchmark_source_ticker": b_row["source_ticker"],
             "benchmark_mark_kind": b_row["mark_kind"],
             "valuation_status": "EOD_settlement_proxy_not_executable_fill",
-            "near_volume": row.get("near_volume"),
-            "far_volume": row.get("far_volume"),
             "daily_basis_pnl_contract": float(
                 row.get("daily_basis_pnl_short_near_long_far") or 0.0
             ),
@@ -465,6 +439,12 @@ def _accrue_repeated_carry(
     return increment, funding
 
 
+def _append_repeated_signal(s: _Sim, day: str, action: str, reason: str, available: bool) -> None:
+    s.signals.append(
+        _kv("date action reason execution_available", (day, action, reason, available))
+    )
+
+
 def _try_close_repeated_carry(
     s: _Sim,
     open_intents: list[_OpenCarryIntent],
@@ -474,9 +454,7 @@ def _try_close_repeated_carry(
     pnl: tuple[float, float],
 ) -> tuple[float, float]:
     available = s.exec_ok[idx]
-    s.signals.append(
-        _kv("date action reason execution_available", (day, "exit", reason, available))
-    )
+    _append_repeated_signal(s, day, "exit", reason, available)
     if not available:
         return pnl
     unit_funding = s.cfg.qty * s.funding[idx]
@@ -495,12 +473,7 @@ def _try_open_repeated_carry(
     s: _Sim, open_intents: list[_OpenCarryIntent], idx: int, day: str
 ) -> None:
     available = idx + 1 < len(s.rows) and s.exec_ok[idx]
-    s.signals.append(
-        _kv(
-            "date action reason execution_available",
-            (day, "entry", "positive_trailing_funding", available),
-        )
-    )
+    _append_repeated_signal(s, day, "entry", "positive_trailing_funding", available)
     if available:
         s.cum_cost += s.entry_fees[idx]
         open_intents.append(_OpenCarryIntent(idx, day))
@@ -582,22 +555,7 @@ def _run_sim(
             inc, fund = _step_signal(s, idx, d, tr_f, tr_b, inc, fund)
         _push_daily(s, row, idx, d, (inc, fund), (mark_fn, start_b))
     if s.pos and s.entry_idx is not None and s.entry_dec is not None:
-        entry_fee = _round(s.entry_fees[s.entry_idx])
-        s.trades.append(
-            _kv(
-                _TRADE_KEYS,
-                (
-                    s.entry_dec,
-                    s.rows[s.entry_idx]["date"],
-                    None,
-                    None,
-                    "open_at_data_end_no_executable_exit",
-                    _round(s.trade_gross),
-                    entry_fee,
-                    _round(s.trade_gross - entry_fee),
-                ),
-            )
-        )
+        _append_open_carry_intents(s, [_OpenCarryIntent(s.entry_idx, s.entry_dec, s.trade_gross)])
 
 
 def build_carry_strategy(
@@ -645,11 +603,10 @@ def build_carry_strategy(
         if cfg.variant == "basis_median"
         else None,
     )
-    mark_fn, start_b, bench_hash = (
-        (None, None, "")
-        if cfg.metrics_only
-        else _benchmark_lookup(benchmark_path, str(rows[0]["date"]))
-    )
+    if cfg.metrics_only:
+        mark_fn, start_b, bench_hash = None, None, ""
+    else:
+        mark_fn, start_b, bench_hash = _benchmark_lookup(benchmark_path, str(rows[0]["date"]))
     if cfg.variant == "funding_only" and cfg.delay == 0:
         _run_repeated_carry_intents(sim, mark_fn, start_b)
     else:

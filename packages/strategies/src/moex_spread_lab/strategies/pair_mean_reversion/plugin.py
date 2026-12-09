@@ -10,7 +10,6 @@ from moex_spread_lab.core.constants import DEFAULT_FAR_POINT_VALUE_RUB
 from moex_spread_lab.core.contracts import (
     CompatibilityVerdict,
     EntryBandPoint,
-    InstrumentContext,
     ParameterSpec,
     StrategyIntentRun,
     WindowSnapshot,
@@ -19,18 +18,12 @@ from moex_spread_lab.core.settings import ResearchSettings
 from moex_spread_lab.core.universe import PAIR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error
 
-from ..base import PRICE_FILLS, validate_parameter_map
+from ..base import PRICE_FILLS, PairPluginBase
 from .engine import compute_pair_entry_bands, run_mean_reversion_baseline
 from .fast_scan import compute_rolling_z, row_quote_ok
 
-_SCHEMA = (
-    ParameterSpec("lookback", "Окно · набл.", "int", 20, 5, 80, 1),
-    ParameterSpec("entry_z", "Вход · z", "float", 2.0, 0.5, 5.0, 0.1),
-    ParameterSpec("exit_z", "Выход · z", "float", 0.5, 0.0, 4.0, 0.1),
-)
 
-
-class PairMeanReversionPlugin:
+class PairMeanReversionPlugin(PairPluginBase):
     strategy_id: str = "mean_reversion"
     family_id: str = "mean_reversion"
     label_ru: str = "Возврат спреда к среднему"
@@ -43,23 +36,18 @@ class PairMeanReversionPlugin:
     proof_adapter: Literal["pair_price_intents.v1"] = "pair_price_intents.v1"
     family_parameter_aliases: Mapping[str, str] = {"window": "lookback"}
     ui_field_order: tuple[str, ...] = ("entry_z", "exit_z", "lookback")
-    trust_tier: Literal["builtin", "plugin"] = "builtin"
-
-    def parameter_schema(
-        self, context: InstrumentContext | None = None
-    ) -> tuple[ParameterSpec, ...]:
-        return _SCHEMA
-
-    def validate_parameters(
-        self, raw: Mapping[str, Any], context: InstrumentContext | None = None
-    ) -> dict[str, Any]:
-        return validate_parameter_map(raw, self.parameter_schema(context))
+    _schema = (
+        ParameterSpec("lookback", "Окно · набл.", "int", 20, 5, 80, 1),
+        ParameterSpec("entry_z", "Вход · z", "float", 2.0, 0.5, 5.0, 0.1),
+        ParameterSpec("exit_z", "Выход · z", "float", 0.5, 0.0, 4.0, 0.1),
+    )
 
     def check_compatibility(
         self, window: WindowSnapshot, settings: ResearchSettings | None = None
     ) -> CompatibilityVerdict:
-        if window.universe not in self.supported_universes:
-            return CompatibilityVerdict(False, "Выбранная стратегия неприменима к этому типу пары.")
+        verdict = super().check_compatibility(window, settings)
+        if not verdict.compatible:
+            return verdict
         priced = [row for row in window.rows if row_quote_ok(row, False)]
         if len(priced) < 2:
             return CompatibilityVerdict(False, "fewer than two common priced observations")
@@ -68,17 +56,7 @@ class PairMeanReversionPlugin:
     def evaluate_intents(
         self, window: WindowSnapshot, params: Mapping[str, Any], fill: str
     ) -> StrategyIntentRun:
-        if fill not in PRICE_FILLS:
-            raise W0Error("Выбранный режим исполнения не поддерживается этой стратегией.")
-        validated = self.validate_parameters(
-            params,
-            InstrumentContext(
-                universe=window.universe, pair=window.pair, timeframe=window.timeframe
-            ),
-        )
-        verdict = self.check_compatibility(window)
-        if not verdict.compatible:
-            raise W0Error(verdict.reason or "incompatible window")
+        validated = self.prepare_intent_eval(window, params, fill, "incompatible window")
         full_rows = list(window.rows)
         delay, fill_quote = PRICE_FILLS[fill]
         cost_profile = (
@@ -148,12 +126,7 @@ class PairMeanReversionPlugin:
             }
             for row in report["trades"]
         )
-        return StrategyIntentRun(
-            strategy_id=self.strategy_id,
-            fill=fill,
-            parameters=validated,
-            intents=intents,
-        )
+        return self._intent_run(fill, validated, intents)
 
     def compute_entry_bands(
         self,

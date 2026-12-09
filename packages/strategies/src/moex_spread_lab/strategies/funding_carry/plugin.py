@@ -10,7 +10,6 @@ from moex_spread_lab.core.constants import DEFAULT_FAR_POINT_VALUE_RUB
 from moex_spread_lab.core.contracts import (
     CompatibilityVerdict,
     EntryBandPoint,
-    InstrumentContext,
     ParameterSpec,
     StrategyIntentRun,
     WindowSnapshot,
@@ -20,13 +19,11 @@ from moex_spread_lab.core.timeframes import get_timeframe
 from moex_spread_lab.core.universe import PAIR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error
 
-from ..base import validate_parameter_map
+from ..base import PairPluginBase
 from .engine import build_carry_strategy
 
-_SCHEMA = (ParameterSpec("lookback", "Окно · набл.", "int", 20, 5, 80, 1),)
 
-
-class FundingCarryPlugin:
+class FundingCarryPlugin(PairPluginBase):
     strategy_id: str = "funding_only"
     family_id: str = "funding_only"
     label_ru: str = "Фондирование перпетуального свопа (carry)"
@@ -37,23 +34,14 @@ class FundingCarryPlugin:
 
     # Declarative adapter metadata (consumed via moex_spread_lab.core.contracts helpers).
     proof_adapter: Literal["carry_settlement_intents.v1"] = "carry_settlement_intents.v1"
-    trust_tier: Literal["builtin", "plugin"] = "builtin"
-
-    def parameter_schema(
-        self, context: InstrumentContext | None = None
-    ) -> tuple[ParameterSpec, ...]:
-        return _SCHEMA
-
-    def validate_parameters(
-        self, raw: Mapping[str, Any], context: InstrumentContext | None = None
-    ) -> dict[str, Any]:
-        return validate_parameter_map(raw, self.parameter_schema(context))
+    _schema = (ParameterSpec("lookback", "Окно · набл.", "int", 20, 5, 80, 1),)
 
     def check_compatibility(
         self, window: WindowSnapshot, settings: ResearchSettings | None = None
     ) -> CompatibilityVerdict:
-        if window.universe not in self.supported_universes:
-            return CompatibilityVerdict(False, "Выбранная стратегия неприменима к этому типу пары.")
+        verdict = super().check_compatibility(window, settings)
+        if not verdict.compatible:
+            return verdict
         tf = get_timeframe(window.timeframe)
         if not tf.supports_funding_strategy:
             return CompatibilityVerdict(
@@ -67,17 +55,7 @@ class FundingCarryPlugin:
     def evaluate_intents(
         self, window: WindowSnapshot, params: Mapping[str, Any], fill: str
     ) -> StrategyIntentRun:
-        if fill not in self.supported_fills:
-            raise W0Error("Выбранный режим исполнения не поддерживается этой стратегией.")
-        validated = self.validate_parameters(
-            params,
-            InstrumentContext(
-                universe=window.universe, pair=window.pair, timeframe=window.timeframe
-            ),
-        )
-        verdict = self.check_compatibility(window)
-        if not verdict.compatible:
-            raise W0Error(verdict.reason or "incompatible carry window")
+        validated = self.prepare_intent_eval(window, params, fill, "incompatible carry window")
         contracts_path = window.extra.get("contracts_path")
         benchmark_path = window.benchmark
         if not isinstance(contracts_path, Path) or not isinstance(benchmark_path, Path):
@@ -124,12 +102,7 @@ class FundingCarryPlugin:
             }
             for row in report["trades"]
         )
-        return StrategyIntentRun(
-            strategy_id=self.strategy_id,
-            fill=fill,
-            parameters=validated,
-            intents=intents,
-        )
+        return self._intent_run(fill, validated, intents)
 
     def compute_entry_bands(
         self,

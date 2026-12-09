@@ -7,6 +7,7 @@ only in GitHub Issues and Project #2.
 | Guide | Owns |
 |---|---|
 | [execution-proof.md](execution-proof.md) | The `/`, `/proof` workbench contract: cohort coordinator, common-strategy search, lamps and scores, automatic per-entry sizing, global capital and seed, research screens, price fills, window/period table, funding-evidence policy, runtime performance contracts and every dated regression rule. |
+| [performance-optimization.md](performance-optimization.md) | Performance optimization blueprint: accuracy contract and parity gates, fingerprint caching, metrics-only fast path, native C99 kernel, worker pool, streaming UI, verification/measurement gates. Written to be reusable as a blueprint for similar replay/optimizer workloads. |
 
 Cross-cutting governance stays in the repository root: Stage-9 invariants and
 `run_id`/hash rules in `docs/stages/*`, approved boundaries in

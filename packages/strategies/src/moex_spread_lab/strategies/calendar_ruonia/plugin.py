@@ -49,18 +49,6 @@ def _check(self: Any, window: Any, settings: Any = None) -> Any:
     )
 
 
-def _validate(self: Any, raw: Any, context: Any = None) -> Any:
-    return ce.calendar_parameters(self, raw, context)
-
-
-def _evaluate(self: Any, window: Any, params: Any, fill: str) -> Any:
-    return ce.calendar_evaluate_intents(self, window, params, fill)
-
-
-def _bands(self: Any, *args: Any, **kwargs: Any) -> Any:
-    return ce.calendar_entry_bands(self, *args, **kwargs)
-
-
 class CalendarRuoniaPlugin:
     strategy_id = "convergence_to_ruonia"
     family_id = "convergence_to_ruonia"
@@ -78,10 +66,10 @@ class CalendarRuoniaPlugin:
     scan_trades = staticmethod(_scan)
     band_engine = staticmethod(compute_ruonia_entry_bands)
     parameter_schema = _schema
-    validate_parameters = _validate
+    validate_parameters = ce.calendar_parameters
     check_compatibility = _check
-    evaluate_intents = _evaluate
-    compute_entry_bands = _bands
+    evaluate_intents = ce.calendar_evaluate_intents
+    compute_entry_bands = ce.calendar_entry_bands
 
 
 PLUGIN = CalendarRuoniaPlugin()

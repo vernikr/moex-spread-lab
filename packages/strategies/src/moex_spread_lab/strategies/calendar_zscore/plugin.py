@@ -40,21 +40,9 @@ def _scan(scan: Any) -> list[dict[str, Any]]:
     )
 
 
-def _validate(self: Any, raw: Any, context: Any = None) -> Any:
-    return ce.calendar_parameters(self, raw, context)
-
-
 def _check(self: Any, window: Any, settings: Any = None) -> Any:
     del self
     return ce.calendar_compatibility(window)
-
-
-def _evaluate(self: Any, window: Any, params: Any, fill: str) -> Any:
-    return ce.calendar_evaluate_intents(self, window, params, fill)
-
-
-def _bands(self: Any, *args: Any, **kwargs: Any) -> Any:
-    return ce.calendar_entry_bands(self, *args, **kwargs)
 
 
 class CalendarZscorePlugin:
@@ -72,9 +60,9 @@ class CalendarZscorePlugin:
     monthly_defaults = True
     band_keys = "window", "entry_z", "exit_z"
     parameter_schema = _schema
-    evaluate_intents = _evaluate
-    validate_parameters = _validate
-    compute_entry_bands = _bands
+    evaluate_intents = ce.calendar_evaluate_intents
+    validate_parameters = ce.calendar_parameters
+    compute_entry_bands = ce.calendar_entry_bands
     check_compatibility = _check
     scan_trades = staticmethod(_scan)
     band_engine = staticmethod(compute_calendar_zscore_entry_bands)

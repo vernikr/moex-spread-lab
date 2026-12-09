@@ -32,8 +32,6 @@ from .base import (
     check_calendar_observations,
     validate_parameter_map,
 )
-from .calendar_ruonia.engine import convergence_trades
-from .calendar_zscore.engine import zscore_trades
 
 FILLS = CALENDAR_FILLS
 _ACCOUNT_OPTS = frozenset({"native_spread", "quantity", "benchmark_dates", "terms", "window_rows"})
@@ -384,6 +382,11 @@ def strategy_runner(
     skip_dividend_windows_in_zscore: bool,
     **options: Any,
 ) -> Callable[[list[dict[str, Any]]], list[dict[str, Any]]]:
+    # Local imports: the engine modules pull in the plugin packages that bind this module's
+    # shared methods at class creation, so a top-level import would cycle.
+    from .calendar_ruonia.engine import convergence_trades
+    from .calendar_zscore.engine import zscore_trades
+
     a = set(options) - _RUNNER_OPTS
     if a:
         raise TypeError(f"unexpected keyword argument(s): {sorted(a)}")
@@ -501,12 +504,10 @@ __all__ = [
     "calendar_evaluate_intents",
     "calendar_intent_run",
     "calendar_parameters",
-    "convergence_trades",
     "evaluate_variants",
     "read_benchmark",
     "row_dict",
     "select_parameters",
     "strategy_runner",
     "trade_costs",
-    "zscore_trades",
 ]

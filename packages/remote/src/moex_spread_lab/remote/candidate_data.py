@@ -20,41 +20,39 @@ _DATA_NAMES = ("data", "data-lake")
 def _has_symlinks(src: Path) -> bool:
     if src.is_symlink():
         return True
-    for path in src.rglob("*"):
-        if not path.is_symlink():
-            continue
-        if (
+    return any(
+        path.is_symlink()
+        and not (
             src.name == "data"
             and path == src / "mart"
             and path.readlink() == Path("w1/mart")
             and path.is_dir()
-        ):
-            continue
-        return True
-    return False
+        )
+        for path in src.rglob("*")
+    )
+
+
+def _sources(root: Path) -> list[tuple[str, Path]]:
+    """The data trees that exist in `root`; missing ones are simply skipped."""
+    return [(name, src) for name in _DATA_NAMES if (src := root / name).exists()]
 
 
 def _check_source(root: Path) -> None:
-    for name in _DATA_NAMES:
-        src = root / name
-        if src.exists() and _has_symlinks(src):
+    for name, src in _sources(root):
+        if _has_symlinks(src):
             raise RuntimeError(f"{name} contains symlinks; refusing to provision external targets")
 
 
 def _private_analytics(root: Path, candidate: Path) -> None:
     analytics = candidate / "data" / "analytics"
     analytics.mkdir(parents=True, exist_ok=True)
-    original = root / "data" / "analytics" / "research-settings.json"
-    if original.is_file():
+    if (original := root / "data" / "analytics" / "research-settings.json").is_file():
         shutil.copy2(original, analytics / "research-settings.json")
 
 
 def copy_data(root: Path, candidate: Path) -> None:
     _check_source(root)
-    for name in _DATA_NAMES:
-        src = root / name
-        if not src.exists():
-            continue
+    for name, src in _sources(root):
         ignored = shutil.ignore_patterns("analytics") if name == "data" else None
         shutil.copytree(src, candidate / name, ignore=ignored, symlinks=True)
     _private_analytics(root, candidate)
@@ -62,10 +60,7 @@ def copy_data(root: Path, candidate: Path) -> None:
 
 def clone_data(root: Path, candidate: Path) -> None:
     _check_source(root)
-    for name in _DATA_NAMES:
-        src = root / name
-        if not src.exists():
-            continue
+    for name, src in _sources(root):
         for child in sorted(src.iterdir()):
             if name == "data" and child.name == "analytics":
                 continue
@@ -84,10 +79,7 @@ def clone_data(root: Path, candidate: Path) -> None:
 
 def link_data(root: Path, candidate: Path) -> None:
     _check_source(root)
-    for name in _DATA_NAMES:
-        src = root / name
-        if not src.exists():
-            continue
+    for name, src in _sources(root):
         dest = candidate / name
         dest.mkdir(parents=True, exist_ok=True)
         for child in sorted(src.iterdir()):
@@ -109,7 +101,7 @@ def provision_data(root: Path, candidate: Path, mode: str | None = None) -> str:
             return "clone"
         except (OSError, RuntimeError, subprocess.SubprocessError):
             # Partial clones must never leak into the candidate.
-            for name in _DATA_NAMES:
+            for name, _src in _sources(root):
                 shutil.rmtree(candidate / name, ignore_errors=True)
             copy_data(root, candidate)
             return "copy"

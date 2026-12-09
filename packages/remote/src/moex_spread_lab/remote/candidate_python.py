@@ -15,16 +15,14 @@ def deps_inputs_touched(paths: list[str]) -> bool:
 
 
 def candidate_pythonpath(path: Path) -> str:
-    entries = [str(path / "src")]
-    entries.extend(str(src) for src in sorted(path.glob("packages/*/src")))
-    return os.pathsep.join(entries)
+    sources = [path / "src", *sorted(path.glob("packages/*/src"))]
+    return os.pathsep.join(str(source) for source in sources)
 
 
 def assert_candidate_python(python: Path, pythonpath: str, path: Path) -> None:
-    code = "import moex_spread_lab.core.w0 as m; print(m.__file__)"
     env = {**os.environ, "PYTHONPATH": pythonpath, "MOEX_OFFLINE_ONLY": "1"}
     result = subprocess.run(
-        [str(python), "-c", code],
+        [str(python), "-c", "import moex_spread_lab.core.w0 as m; print(m.__file__)"],
         capture_output=True,
         text=True,
         check=False,

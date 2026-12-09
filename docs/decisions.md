@@ -261,5 +261,15 @@ near-equal (0.01 tolerance); the full scope proceeds gradually in waves
   representations (≤ 0.01 ₽, owner decision p.1: not a defect); continuous data shows zero
   differences. `round(x, 2)` sites outside the sizing mirror (spread 8/6 dp and ~100
   accounting/proof sites, #405) are intentionally untouched.
+- **Decision (Wave 4, #527).** TWR accumulates as a single natural-log sum (`twr_log`): the
+  per-bar factor's log replaces the `frexp` mantissa/exponent pair, and the decay branch folds
+  its floor(log2) exponent shift into the sum (`log g = log(above_factor) − x`). The
+  `round(mant, 15)` cross-engine quantization moves to the log domain (`round(log_factor, 15)`
+  in `annualize_twr`) with the same rationale: the C scalar window and the Python ledger path
+  drift by one or two binary ULPs in the accumulated sum, and the 15-decimal grid erases that
+  drift (costs ≤1e-13 pp) so fast-vs-reference rankings stay byte-identical. The cohort golden
+  digests were re-recorded after diff review: only `rank_score`/`utility`/`by_window_pp` moved,
+  each one 9-decimal grid step (+1e-9) from a ~1e-13 pp underlying change; winners, parameters,
+  trade indices/quantities and money amounts are unchanged (owner allowance p.3: 0.01).
 - **Parity tiers for later waves.** New-vs-new comparisons use: z abs 1e-9;
   `annualized_excess_pp` abs 0.005 pp; money abs 0.005 ₽; discrete values exact.

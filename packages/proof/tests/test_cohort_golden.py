@@ -66,7 +66,13 @@ from proof_fixtures import fixture
 # wholesale in both the legacy (annual-excess.v1 projection) and current modes.
 # Re-recorded for the completed #508 architecture: persistent signals now emit overlapping
 # intents, while zero-volume priced rows remain in signal, split, mark, and funding history.
-LEGACY_NUMERIC_DIGEST = "75ac6228d2890b6d1ffd442f60da74dd22f5c488012be378c48417dec39b2830"
+# Re-recorded for #506 Wave 4 (#527): the TWR accumulation moved from frexp mantissa/exponent
+# (with its round(mant, 15) quantization) to a single log sum (annualize_twr quantizes
+# log_factor at 15 decimals instead). Diff review: the only moved members are rank_score /
+# utility / by_window_pp of plateau neighbours and legacy candidates, each by exactly one
+# 9-decimal grid step (+1.0e-09) from a ~1e-13 pp underlying change; winners, parameters,
+# trade indices/quantities and money amounts are unchanged. Owner allowance p.3 (0.01).
+LEGACY_NUMERIC_DIGEST = "e0281d13d0161995dab277b4598e9b5acb6aedbe0e8e4c6a393851ceac925f11"
 # Platform-independent: floats rounded to 9 decimals, generated ids replaced.
 # Re-recorded for #499: every proof now sizes from free capital, so this cohort's
 # quantities, cash paths and aggregates moved wholesale; the fixed-quantity mode and
@@ -78,7 +84,7 @@ LEGACY_NUMERIC_DIGEST = "75ac6228d2890b6d1ffd442f60da74dd22f5c488012be378c48417d
 # entry quantity to 5% of the fill bar's reference volume, so quantities, cash paths and
 # aggregates moved wholesale in both modes. Re-recorded again for persistent overlapping
 # intents and volume-independent priced signal/split/mark/funding history.
-NUMERIC_DIGEST = "0931fbd27eaf112d8a5c69031c1af4135a8735f12b55d49bbdd1ee3aea71bb3c"
+NUMERIC_DIGEST = "840c9ba6316c5957f34d26882f7b45a7d163b8574f073f45202a15a2a53ddd31"
 ROUND_DIGITS = 9
 
 

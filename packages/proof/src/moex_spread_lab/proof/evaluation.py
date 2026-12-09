@@ -192,24 +192,28 @@ def annualize(
 
 
 def annualize_twr(
-    mant: float,
-    exp_sum: int,
+    log_factor: float,
     anchor_price: float,
     end_price: float,
     start: str,
     end: str,
 ) -> dict[str, float] | str:
-    """Annualize a `frexp`-scaled TWR factor ``mant * 2**exp_sum`` against LQDT."""
+    """Annualize a TWR factor ``exp(log_factor)`` against LQDT.
+
+    ``log_factor`` is a single natural-log sum of per-bar factors (#506 Wave 4),
+    identical between the Python and C99 scalar engines (same libm `log` on the
+    platform, same operation order), so no mantissa quantization is needed.
+    """
     days = (as_datetime(end) - as_datetime(start)).total_seconds() / 86400
-    # Python and the C99 scalar kernel can differ by one binary ULP after a long
-    # product of per-bar factors. Quantize the frexp mantissa below material
-    # precision so both public rankings are byte-identical across engines.
-    mant = round(mant, 15)
-    if days <= 0 or not math.isfinite(mant) or mant <= 0:
+    # Python and the C99 scalar kernel can differ by one or two binary ULPs in the
+    # accumulated log sum (frexp products quantized the same drift away before
+    # Wave 4). Quantize below material precision so both public rankings stay
+    # byte-identical across engines; the grid costs <=1e-13 pp of annualized value.
+    log_factor = round(log_factor, 15)
+    if days <= 0 or not math.isfinite(log_factor):
         return "Нет положительного капитала или календарного интервала для годовой доходности."
     try:
-        log_ratio = math.log(mant) + exp_sum * math.log(2.0)
-        strategy = 100 * math.expm1((365 / days) * log_ratio)
+        strategy = 100 * math.expm1((365 / days) * log_factor)
         benchmark = _growth(end_price / anchor_price, 365 / days)
     except (OverflowError, ValueError):
         strategy = benchmark = math.inf
@@ -227,57 +231,55 @@ def _account_series(
     return values, frees, posteds, opened, any(r["cash_shortfall"] for r in rows)
 
 
-def _step_twr_factor(
+def _step_twr_log(
     prev_w: float,
     curr_w: float,
     prev_f: float,
     m_active: float,
-) -> tuple[float, int, bool]:
+) -> tuple[float, bool]:
+    """Per-bar TWR step as a natural-log factor (#506 Wave 4).
+
+    The decay branch folds the old `floor(log2_decay)` exponent shift into the
+    sum: ``log g = log(above_factor) - x``, where ``x`` is the LQDT-bounded
+    decay fraction. Same branch structure and operation order as the C
+    `step_twr_log` — bit-for-bit C↔Python parity.
+    """
     prev_def = -prev_f if prev_f < -SHORTFALL_TOLERANCE else 0.0
     b_start = prev_w + prev_def
     if b_start <= SHORTFALL_TOLERANCE:
         if abs(curr_w - prev_w) <= SHORTFALL_TOLERANCE:
-            return 1.0, 0, prev_def > 0.0 or prev_w <= SHORTFALL_TOLERANCE
+            return 0.0, prev_def > 0.0 or prev_w <= SHORTFALL_TOLERANCE
         floor_init = m_active if m_active > SHORTFALL_TOLERANCE else 1.0
         prev_def = floor_init - prev_w
         b_start = floor_init
     v_end_pre = curr_w + prev_def
     deficit_seen = prev_def > 0.0
     if curr_w >= prev_w - SHORTFALL_TOLERANCE:
-        return v_end_pre / b_start, 0, deficit_seen
+        return math.log(v_end_pre / b_start), deficit_seen
     floor_m = m_active if m_active > SHORTFALL_TOLERANCE else b_start
     if v_end_pre >= floor_m - SHORTFALL_TOLERANCE and v_end_pre > SHORTFALL_TOLERANCE:
-        return v_end_pre / b_start, 0, deficit_seen
+        return math.log(v_end_pre / b_start), deficit_seen
     above_top = min(b_start, floor_m)
-    above_factor = above_top / b_start
-    ln2 = math.log(2.0)
-    log2_decay = -((above_top - v_end_pre) / floor_m) / ln2
-    exp_shift = math.floor(log2_decay)
-    rem = log2_decay - exp_shift
-    return above_factor * math.exp(rem * ln2), exp_shift, True
+    return math.log(above_top / b_start) - ((above_top - v_end_pre) / floor_m), True
 
 
-def _twr_period_factor(
+def _twr_log_factor(
     values: list[float],
     frees: list[float],
     posteds: list[float],
     opened: list[float],
     anchor_idx: int,
     end_idx: int,
-) -> tuple[float, int, bool]:
-    mant = 1.0
-    exp_sum = 0
+) -> tuple[float, bool]:
+    log_sum = 0.0
     any_deficit = frees[anchor_idx] < -SHORTFALL_TOLERANCE
     for i in range(anchor_idx + 1, end_idx + 1):
         m_active = max(posteds[i - 1], posteds[i], opened[i])
-        g_t, extra_exp, step_def = _step_twr_factor(
-            values[i - 1], values[i], frees[i - 1], m_active
-        )
+        step_log, step_def = _step_twr_log(values[i - 1], values[i], frees[i - 1], m_active)
         if step_def or frees[i] < -SHORTFALL_TOLERANCE:
             any_deficit = True
-        mant, dexp = math.frexp(mant * g_t)
-        exp_sum += dexp + extra_exp
-    return mant, exp_sum, any_deficit
+        log_sum += step_log
+    return log_sum, any_deficit
 
 
 def annualized_returns(
@@ -296,9 +298,9 @@ def annualized_returns(
     values, frees, posteds, opened, shortfalls = _account_series(proof, rows, idx)
     anchor = train_end if split.validation else start
     a_i, b_i = idx[anchor], len(rows) - 1
-    mant, exp_sum, any_deficit = _twr_period_factor(values, frees, posteds, opened, a_i, b_i)
+    log_factor, any_deficit = _twr_log_factor(values, frees, posteds, opened, a_i, b_i)
     result = (
-        annualize_twr(mant, exp_sum, prices[a_i], prices[b_i], anchor, end)
+        annualize_twr(log_factor, prices[a_i], prices[b_i], anchor, end)
         if any_deficit
         else annualize(values[a_i], values[b_i], prices[a_i], prices[b_i], anchor, end)
     )

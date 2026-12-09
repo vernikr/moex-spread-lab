@@ -554,8 +554,7 @@ def size_proof_fast_c(
             open_cum_net,
             open_topup_h,
             end_topup_h,
-            twr_mant,
-            twr_exp,
+            twr_log,
             any_twr_deficit,
             any_window_shortfall,
         ) = ledger_or_summary
@@ -584,7 +583,7 @@ def size_proof_fast_c(
         proof["_scalar_train_hurdle"] = hurdle
         proof["_scalar_train_open_topup_hurdle"] = open_topup_h
         proof["_scalar_train_end_topup_hurdle"] = end_topup_h
-        proof["_scalar_train_twr"] = (twr_mant, int(twr_exp), bool(any_twr_deficit))
+        proof["_scalar_train_twr"] = (twr_log, bool(any_twr_deficit))
     else:
         proof["trades"] = _hydrate_accepted_trades(
             intent_list, acc_tuples, plans, marks, native=terms.native

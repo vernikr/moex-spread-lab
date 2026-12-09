@@ -73,8 +73,8 @@ static Py_ssize_t raw_quantity(double budget, double required, double uc_sum) {
 typedef struct TradeSpec TradeSpec; static int parse_double_item(PyObject *obj, double *out);
 typedef struct {
     double start_wealth, open_wealth, open_cum_net, end_wealth, end_cum_net, end_price;
-    double open_topup_h, end_topup_h, twr_mant;
-    int twr_exp, any_twr_deficit, any_shortfall;
+    double open_topup_h, end_topup_h, twr_log;
+    int any_twr_deficit, any_shortfall;
 } ScalarWindow;
 typedef struct {
     Py_ssize_t i, start_idx, end_idx;
@@ -82,32 +82,32 @@ typedef struct {
     double prev_wealth, wealth, prev_free, free_cash, m_active;
     double open_wealth, topup_h, price_i, cumulative, prev_cum;
 } ScalarStep;
-static double step_twr_factor(
-    double prev_w, double curr_w, double prev_f, double m_active, int *out_exp, int *out_def
+/* Per-bar TWR step as a natural-log factor (#506 Wave 4): single log sum
+   replaces the frexp mantissa/exponent accumulation; identical op order to
+   `_step_twr_log` in evaluation.py — bit-for-bit C↔Python parity. */
+static double step_twr_log(
+    double prev_w, double curr_w, double prev_f, double m_active, int *out_def
 ) {
-    const double ln2 = 0.69314718055994530942;
     double prev_def = (prev_f < -SHORTFALL_TOLERANCE) ? (-prev_f) : 0.0;
     double b_start = prev_w + prev_def;
-    *out_exp = 0; *out_def = (prev_def > 0.0) ? 1 : 0;
+    *out_def = (prev_def > 0.0) ? 1 : 0;
     if (b_start <= SHORTFALL_TOLERANCE) {
         if (fabs(curr_w - prev_w) <= SHORTFALL_TOLERANCE) {
             if (prev_w <= SHORTFALL_TOLERANCE) *out_def = 1;
-            return 1.0;
+            return 0.0;
         }
         double floor_init = (m_active > SHORTFALL_TOLERANCE) ? m_active : 1.0;
         prev_def = floor_init - prev_w; b_start = floor_init; *out_def = 1;
     }
     double v_end_pre = curr_w + prev_def;
-    if (curr_w >= prev_w - SHORTFALL_TOLERANCE) return v_end_pre / b_start;
+    if (curr_w >= prev_w - SHORTFALL_TOLERANCE) return log(v_end_pre / b_start);
     double floor_m = (m_active > SHORTFALL_TOLERANCE) ? m_active : b_start;
     if (v_end_pre >= floor_m - SHORTFALL_TOLERANCE && v_end_pre > SHORTFALL_TOLERANCE) {
-        return v_end_pre / b_start;
+        return log(v_end_pre / b_start);
     }
     double above_top = fmin(b_start, floor_m);
-    double log2_decay = -((above_top - v_end_pre) / floor_m) / ln2;
-    double fl = floor(log2_decay);
-    *out_exp = (int)fl; *out_def = 1;
-    return (above_top / b_start) * exp((log2_decay - fl) * ln2);
+    *out_def = 1;
+    return log(above_top / b_start) - ((above_top - v_end_pre) / floor_m);
 }
 static void scalar_window_step(ScalarWindow *sw, const ScalarStep *st) {
     if (st->i >= st->start_idx && st->i <= st->end_idx && st->shortfall) sw->any_shortfall = 1;
@@ -117,10 +117,9 @@ static void scalar_window_step(ScalarWindow *sw, const ScalarStep *st) {
         if (st->shortfall) sw->any_twr_deficit = 1;
     }
     if (st->i > st->start_idx && st->i <= st->end_idx) {
-        int extra_exp = 0, step_def = 0;
-        double g_t = step_twr_factor(st->prev_wealth, st->wealth, st->prev_free, st->m_active, &extra_exp, &step_def);
+        int step_def = 0;
+        sw->twr_log += step_twr_log(st->prev_wealth, st->wealth, st->prev_free, st->m_active, &step_def);
         if (step_def || st->free_cash < -SHORTFALL_TOLERANCE) sw->any_twr_deficit = 1;
-        int dexp = 0; sw->twr_mant = frexp(sw->twr_mant * g_t, &dexp); sw->twr_exp += dexp + extra_exp;
     }
     if (st->i == st->end_idx) {
         sw->end_wealth = st->wealth; sw->end_cum_net = st->cumulative;
@@ -866,10 +865,10 @@ static PyObject *pack_sizing_output(
     PyObject *ret_obj = NULL;
     if (scalar_only) {
         PyObject *summary = Py_BuildValue(
-            "(ddddddddddiii)",
+            "(ddddddddddii)",
             p0, sw->end_price, sw->end_wealth, sw->end_cum_net, sw->start_wealth, sw->open_wealth,
-            sw->open_cum_net, sw->open_topup_h, sw->end_topup_h, sw->twr_mant,
-            sw->twr_exp, sw->any_twr_deficit, sw->any_shortfall
+            sw->open_cum_net, sw->open_topup_h, sw->end_topup_h, sw->twr_log,
+            sw->any_twr_deficit, sw->any_shortfall
         );
         if (summary) { ret_obj = PyTuple_Pack(2, summary, acc_tuples); Py_DECREF(summary); }
     } else {
@@ -985,7 +984,7 @@ static PyObject *fast_size_proof_metrics(PyObject *Py_UNUSED(self), PyObject *ar
     accepted_out = PyList_New(0); if (!accepted_out) goto cleanup;
     double cumulative = 0.0, free_cash = initial, posted = 0.0; double wealth = initial, topup_h = 0.0;
     SizingRules rules = {funding_only, initial}; double p0 = (n > 0) ? prices[0] : 1.0;
-    ScalarWindow sw = {initial, initial, 0.0, initial, 0.0, p0, 0.0, 0.0, 1.0, 0, 0, 0};
+    ScalarWindow sw = {initial, initial, 0.0, initial, 0.0, p0, 0.0, 0.0, 0.0, 0, 0};
     TradeSpec *open_list[MOEX_MAX_OPEN_TRADES]; int open_n = 0; Py_ssize_t next_trade_cursor = 0;
     for (Py_ssize_t i = 0; i < n; i++) {
         double unit_funding = 0.0; int unit_funding_contracts = 0;

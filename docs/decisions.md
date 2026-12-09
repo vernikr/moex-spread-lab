@@ -245,5 +245,12 @@ near-equal (0.01 tolerance); the full scope proceeds gradually in waves
   flip, the Threshold-flip playbook in `docs/performance-optimization.md`
   applies (pin the shrunk example, check the margin, resolve explicitly, never
   widen a tolerance silently).
+- **Decision (Wave 2, #525).** The pair population rolling z-score uses the same plain shifted
+  two-pass (divisor `n`) in `population_rolling_stats` (Python) and `fast_compute_rolling_z` (C);
+  the `dd_t`/`SlidingSum`/Neumaier machinery is fully removed from `_fastcore.c`. This upgrades
+  C↔Python parity from "differing in the last bit" (2.2e-16) to bit-for-bit; constant windows give
+  exactly `std == 0` (z `None`) on the C, pure-Python and vol-gaps paths. The cohort golden's
+  `NUMERIC_DIGEST` stays unchanged. Wide-window O(1) sliding remains a profile-gated option
+  (Wave 6), not part of the default path.
 - **Parity tiers for later waves.** New-vs-new comparisons use: z abs 1e-9;
   `annualized_excess_pp` abs 0.005 pp; money abs 0.005 ₽; discrete values exact.

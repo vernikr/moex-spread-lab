@@ -63,11 +63,24 @@ CALENDAR_EXIT_REASONS = ("z_reverted", "max_hold", "near_expiry_buffer", "end_of
 
 
 def population_rolling_stats(values: list[float]) -> tuple[float, float]:
-    """Population mean and standard deviation (used by ordinary pair mean reversion)."""
+    """Population mean and standard deviation (used by ordinary pair mean reversion).
+
+    Plain shifted two-pass (#506 Wave 2): shift by the first element so a constant
+    window gives exactly std==0, with operation order identical to the C kernel
+    (`fast_compute_rolling_z`) — bit-for-bit C↔Python parity without compensation.
+    """
     n = len(values)
-    mean = sum(values) / n
-    variance = sum((value - mean) ** 2 for value in values) / n
-    return mean, math.sqrt(variance)
+    x0 = values[0]
+    s = 0.0
+    for value in values:
+        s += value - x0
+    md = s / n
+    mean = x0 + md
+    acc = 0.0
+    for value in values:
+        t = (value - x0) - md
+        acc += t * t
+    return mean, math.sqrt(acc / n)
 
 
 def calendar_price(row: Mapping[str, Any], fill: str) -> float:

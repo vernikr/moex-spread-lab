@@ -8,7 +8,7 @@ after every wave (cite the closing commit SHA).
 
 ## #506 — Plain-double simplification of `_fastcore` and Python mirrors
 
-**Status:** Wave 1 implemented (2026-12-09, PR → #524); Waves 2–6 planned (owner decisions 2026-12-09, sub-issues #525–#529).
+**Status:** Waves 1–2 implemented (2026-12-09, PRs → #524, #525); Waves 3–6 planned (owner decisions 2026-12-09, sub-issues #526–#529).
 **Criterion:** user-facing numbers to 2 decimals (`annualized_excess_pp`,
 RUB amounts); intermediate accuracy does not matter. Rounding divergences
 acceptable if user-facing accuracy preserved. Optuna winner: near-equal
@@ -30,8 +30,9 @@ comment and here. Do not silently widen tolerance.
 | Wave | Change | Perf before → after | LOC/doc delta (`size`) | Goldens |
 |---|---|---|---|---|
 | 1 Calendar z (#524, 2026-12-09) | `statistics`+dd → plain shifted two-pass, identical op order in C and Python; entry-band levels keep `statistics` for now | C `calendar_sample_z` 1.68→0.21 / 1.75→0.17 / 6.95→0.72 ms (**~8–10×**); Python mirror 248.2→10.0 / 392.1→11.8 / 1564.1→47.5 ms (**~25–33×**) [^1] | `_fastcore.c` −5 lines, `engine.py` +9, parity test +33 (net production +2); `.so` 62 184→62 144 B | C↔Python **bit-exact** on all datasets; old-vs-new z drift ≤1.3e-14 (tier 1e-9); constant windows exactly `std==0` both sides; `NUMERIC_DIGEST` unchanged |
+| 2 Pair z (#525, 2026-12-09) | compensated `sum()`+dd/Neumaier → plain shifted two-pass, divisor `n`; `dd_t`/`SlidingSum` deleted | C `compute_rolling_z` 0.82→0.55 / 4.43→2.84 / 1.74→1.71 ms (**~1.0–1.6×**); Python mirror 34.7→21.8 / 175.9→109.0 / 101.2→67.1 ms (**~1.5–1.6×**) [^1] | `_fastcore.c` −49 lines (dd gone, grep clean), `base.py` +10, test +24; `.so` unchanged 62 144 B | C↔Python **bit-exact** (previously differed 2.2e-16); constant windows `None` on C, fallback and vol-gaps paths; `NUMERIC_DIGEST` unchanged |
 
-[^1]: Bench n×w = 2000×60, 5000×20, 20000×20, ~0.2% ineligible bars, `include_current=False`; gcc 14.2, `-O3 -ffp-contract=off`, min of 5 reps; data fixed across before/after (`bench/bench_wave1.py` in the agent workspace).
+[^1]: Benches: gcc 14.2, `-O3 -ffp-contract=off`, min of 5 reps, fixed seeded data across before/after (`bench/bench_wave1.py`, `bench/bench_wave2.py` in the agent workspace). Wave 1: n×w = 2000×60, 5000×20, 20000×20, ~0.2% ineligible bars. Wave 2: n×lb = 10000×20, 50000×20, 10000×80, `delay=1`.
 | 2 Pair z | compensated `sum()`+dd/Neumaier → plain shifted two-pass | _pending_ | _pending_ | _pending_ |
 | 3 Round2 | `exact_round2`+fallback → `rint(x*100)/100` unified | _pending_ | _pending_ | _pending_ |
 | 4 TWR | `frexp(mant,exp)` → `twr_log` sum | _pending_ | _pending_ | _pending_ |

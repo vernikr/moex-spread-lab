@@ -273,8 +273,7 @@ def _execution_scan_columns(
 ) -> tuple[array[float], array[float], array[float], array[float], array[float]]:
     exit_spreads = array("d")
     exit_points = array("d")
-    cost_0, cost_1, cost_2 = array("d"), array("d"), array("d")
-    cost_columns = (cost_0, cost_1, cost_2)
+    cost_columns = (array("d"), array("d"), array("d"))
     for i, row in enumerate(rows):
         if not exit_elig[i]:
             exit_spreads.append(float(row["spread"]))
@@ -291,7 +290,7 @@ def _execution_scan_columns(
         exit_points.append(terms.fill_point(i, at_open=terms.open_fill))
         for key, column in zip(_COST_KEYS, cost_columns, strict=True):
             column.append(float(costs.get(key, 0.0)))
-    return exit_spreads, exit_points, cost_0, cost_1, cost_2
+    return exit_spreads, exit_points, *cost_columns
 
 
 def _get_or_build_scan_columns(
@@ -313,12 +312,10 @@ def _get_or_build_scan_columns(
     dates: list[str] = [str(r["date"]) for r in rows]
     prices = array("d", (positive(marks[d], "отметка LQDT") for d in dates))
     spreads = array("d", (float(r["spread"]) for r in rows))
-    if terms.native:
-        points = array("d", (terms.point(i) for i in range(n)))
-        posted_units = array("d", (terms.posted_margin(i, 1) for i in range(n)))
-    else:
-        points = array("d", [1.0]) * n
-        posted_units = array("d", (terms.posted_margin(i, 1) for i in range(n)))
+    points = (
+        array("d", (terms.point(i) for i in range(n))) if terms.native else array("d", [1.0]) * n
+    )
+    posted_units = array("d", (terms.posted_margin(i, 1) for i in range(n)))
     elig = array("B", (bool(r.get("mark_eligible", True)) for r in rows))
     entry_elig = array("B", (bool(r.get("entry_eligible", True)) for r in rows))
     exit_elig = array("B", (bool(r.get("exit_eligible", True)) for r in rows))
@@ -360,7 +357,7 @@ def _build_single_trade_spec(
     same_day = exit_idx == entry_idx
     open_at_end = bool(trade.get("open_at_end"))
     entry_margin, entry_costs = terms.at_fill(trade["entry"], entry_idx, at_open=terms.open_fill)
-    if not entry_costs.keys() <= set(_COST_KEYS):
+    if not entry_costs.keys() <= _COST_KEY_SET:
         return None
     positive(entry_margin, "ГО пары")
     _validate_costs(entry_costs)
@@ -370,7 +367,7 @@ def _build_single_trade_spec(
             exit_idx,
             at_open=False if same_day else (terms.open_fill and not open_at_end),
         )
-        if not exit_costs.keys() <= set(_COST_KEYS):
+        if not exit_costs.keys() <= _COST_KEY_SET:
             return None
         exit_point = (
             terms.point(exit_idx)

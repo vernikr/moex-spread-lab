@@ -386,7 +386,6 @@ def build_daily_series(
 
 
 round_value = _round
-trade_cost_breakdown = _trade_cost_breakdown
 
 __all__ = [
     "ANALYTICS_SCHEMA",
@@ -407,5 +406,4 @@ __all__ = [
     "get_cost_scenario",
     "load_contracts",
     "round_value",
-    "trade_cost_breakdown",
 ]

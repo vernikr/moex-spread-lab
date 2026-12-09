@@ -11,17 +11,17 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Protocol, cast
+from typing import Any, Protocol
 
 from .workstation import patch_paths
 
 
 class SubparserRegistry(Protocol):
-    def add_parser(self, name: str, **kwargs: Any) -> argparse.ArgumentParser: ...
+    def add_parser(self, name: str, **_kwargs: Any) -> argparse.ArgumentParser: ...
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+    def redirect_request(self, *_args: Any, **_kwargs: Any) -> None:
         return None
 
 
@@ -36,13 +36,13 @@ def request(url: str, token: str, *, body: dict[str, Any] | None = None) -> dict
     try:
         with urllib.request.build_opener(NoRedirect()).open(req, timeout=660) as response:
             result: Any = json.load(response)
-    except (OSError, ValueError, urllib.error.URLError) as exc:
+    except (OSError, ValueError) as exc:
         raise RuntimeError(
             f"bridge request failed: {str(exc).replace(token, '[redacted]')}"
         ) from None
     if not isinstance(result, dict):
         raise RuntimeError("bridge returned invalid response")
-    return cast(dict[str, Any], result)
+    return result
 
 
 def _candidate_options(include_patch: bool) -> dict[str, str]:
@@ -55,7 +55,7 @@ def _candidate_options(include_patch: bool) -> dict[str, str]:
         raise ValueError("tracked patch exceeds the 16 KB bridge limit")
     # Defense in depth: market data must never leave the workstation in a patch.
     for path in patch_paths(patch):
-        if path == "data" or path == "data-lake" or path.startswith(("data/", "data-lake/")):
+        if path.split("/", 1)[0] in {"data", "data-lake"}:
             raise ValueError(f"patch touches market data ({path}); refusing to send it")
     return {"revision": revision, "patch": patch}
 
@@ -117,10 +117,8 @@ def run(args: argparse.Namespace) -> int:
         )
         return 2
     try:
-        if args.remote_command == "status":
-            health = request(base + "/health", token)
-            if not health.get("ok"):
-                raise RuntimeError("bridge health check failed")
+        if args.remote_command == "status" and not request(base + "/health", token).get("ok"):
+            raise RuntimeError("bridge health check failed")
         source = (Path(__file__).parent / "workstation.py").read_bytes()
         encoded = base64.b64encode(source).decode("ascii")
         code = f"import base64;exec(compile(base64.b64decode('{encoded}'),'<workstation>','exec'))"

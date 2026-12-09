@@ -18,10 +18,7 @@ HISTORICAL = "data/w1/historical-contracts.json"
 def read_terms(root: Path) -> dict[str, dict[str, Any]]:
     result: dict[str, dict[str, Any]] = {}
     for rel in (HISTORICAL, CURRENT):
-        path = root / rel
-        if path.is_file():
-            payload = json.loads(path.read_text())
-            result.update({r["secid"]: r for r in payload.get("instruments", [])})
+        result.update({r["secid"]: r for r in _document(root / rel).get("instruments", [])})
     return result
 
 
@@ -75,8 +72,7 @@ def _write_replacements(
     atomic_write_json(staging / HISTORICAL, {**payload, "instruments": list(historical.values())})
     intake = _document(root / CURRENT)
     existing = {r["secid"]: r for r in intake.get("instruments", [])}
-    for secid in existing.keys() & replacements.keys():
-        existing[secid] = replacements[secid]
+    existing.update((secid, replacements[secid]) for secid in existing.keys() & replacements.keys())
     atomic_write_json(staging / CURRENT, {**intake, "instruments": list(existing.values())})
     return {rel: (staging / rel).read_bytes() for rel in (CURRENT, HISTORICAL)}
 

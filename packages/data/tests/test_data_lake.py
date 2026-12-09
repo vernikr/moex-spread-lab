@@ -269,5 +269,29 @@ def test_data_root_shims_and_h1_archive_fail_to_import():
         importlib.import_module("moex_spread_lab.data.retention.h1_archive")
 
 
+@pytest.mark.parametrize(
+    ("field", "message"),
+    [
+        ("row_count", "manifest row count differs from legacy rows"),
+        ("source_page_count", "manifest source count differs from legacy provenance"),
+        ("legacy_sha256", "legacy SHA-256 differs from imported dataset"),
+        ("legacy_metadata", "legacy metadata differs from imported dataset"),
+        ("row_semantics", "legacy row semantics differ from imported dataset"),
+    ],
+)
+def test_legacy_verification_errors_precede_parquet_io(tmp_path, field, message):
+    from moex_spread_lab.data.lake.legacy_series import read_legacy_series
+    from moex_spread_lab.data.lake.parquet_catalog import verify_dataset_against_legacy
+
+    legacy = DataLakeTests()._legacy(tmp_path)
+    record = ParquetBarStore(tmp_path).import_legacy(legacy)
+    series = read_legacy_series(legacy)
+    record[field] = None
+    (tmp_path / record["bars_path"]).unlink()
+    with pytest.raises(DataLakeError) as caught:
+        verify_dataset_against_legacy(tmp_path, series, record)
+    assert str(caught.value) == f"{message}: {series.dataset_id}"
+
+
 if __name__ == "__main__":
     unittest.main()

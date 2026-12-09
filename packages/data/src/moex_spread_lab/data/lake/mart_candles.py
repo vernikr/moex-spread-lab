@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Iterable
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, cast
 
@@ -147,7 +148,7 @@ def candle_table(root: Path, paths: Iterable[Path]) -> tuple[list[dict[str, Any]
         _validate_series(series, path)
         if any(
             str(left.get("begin", "")) >= str(right.get("begin", ""))
-            for left, right in zip(series.rows, series.rows[1:], strict=False)
+            for left, right in pairwise(series.rows)
         ):
             raise DataLakeError(f"unordered candle series: {path}")
         rows.extend(_row(row, i, rel, path) for i, row in enumerate(series.rows))

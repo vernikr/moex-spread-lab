@@ -89,16 +89,6 @@ def _integer(value: Any, label: str) -> int | None:
     return integer
 
 
-def _source_key(source: dict[str, Any]) -> bytes:
-    return canonical_bytes(
-        {
-            "url": source.get("url"),
-            "received_at": source.get("received_at"),
-            "raw_response_sha256": source.get("raw_response_sha256"),
-        }
-    )
-
-
 def _load_legacy_payload(
     target: Path, display_path: Path, raw: bytes | None = None
 ) -> tuple[bytes, dict[str, Any]]:
@@ -167,7 +157,7 @@ def _record_row_source(
     raw_hash = page_provenance["raw_response_sha256"]
     if raw_hash is not None and not _HEX64.fullmatch(raw_hash):
         raise DataLakeError(f"legacy candle source raw_response_sha256 is invalid: {path}[{index}]")
-    key = _source_key(page_provenance)
+    key = canonical_bytes(page_provenance)
     source_page_id = source_ids.get(key)
     if source_page_id is None:
         source_page_id = len(sources)
@@ -263,8 +253,7 @@ def _read_legacy_series(path: Path, *, raw: bytes | None = None) -> LegacyCandle
         till_date=raw_till if isinstance(raw_till, str) else None,
         legacy_metadata={key: value for key, value in payload.items() if key != "rows"},
         row_semantics={
-            "price_proxy_kind": semantic_values["price_proxy_kind"],
-            "price_proxy_assumption": semantic_values["price_proxy_assumption"],
+            **semantic_values,
             "price_proxy_matches_close": True,
         },
         bars=bars,

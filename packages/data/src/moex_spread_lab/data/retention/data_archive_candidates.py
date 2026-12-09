@@ -7,7 +7,6 @@ active data, compact artifacts and control files are excluded.
 from __future__ import annotations
 
 import fcntl
-import hashlib
 import json
 import os
 import tarfile
@@ -22,7 +21,13 @@ from moex_spread_lab.core.constants import (
     READ_CHUNK_BYTES,
     ZSTD_LEVEL,
 )
-from moex_spread_lab.core.w0 import JsonObject, as_str_dict, canonical_bytes, sha256_file
+from moex_spread_lab.core.w0 import (
+    JsonObject,
+    as_str_dict,
+    canonical_bytes,
+    sha256_bytes,
+    sha256_file,
+)
 from moex_spread_lab.data.lake.bar_types import DataLakeError
 from moex_spread_lab.data.lake.io import writer_lock
 from moex_spread_lab.data.lake.parquet_catalog import parse_lake_manifest
@@ -88,7 +93,7 @@ def _entries(payload: JsonObject) -> list[_CandidateEntry]:
 
 
 def _fingerprint(files: list[_CandidateEntry]) -> str:
-    return hashlib.sha256(canonical_bytes(files)).hexdigest()
+    return sha256_bytes(canonical_bytes(files))
 
 
 def _json_new(path: Path, value: JsonObject) -> None:
@@ -127,7 +132,7 @@ def build_plan(root: Path, archive: Path) -> dict[str, Any]:
     registered = _registered_sources(root)
     inventory = build_data_inventory(root, include_hashes=True)
     entries = cast(list[JsonObject], inventory["files"])
-    files: list[dict[str, Any]] = sorted(
+    files: list[_CandidateEntry] = sorted(
         (
             {
                 "path": str(entry["path"]),
@@ -145,9 +150,9 @@ def build_plan(root: Path, archive: Path) -> dict[str, Any]:
         "root": str(root),
         "archive": str(archive),
         "files": files,
-        "source_fingerprint": _fingerprint(cast(list[_CandidateEntry], files)),
+        "source_fingerprint": _fingerprint(files),
         "file_count": len(files),
-        "logical_bytes": sum(e["logical_bytes"] for e in cast(list[_CandidateEntry], files)),
+        "logical_bytes": sum(e["logical_bytes"] for e in files),
     }
 
 

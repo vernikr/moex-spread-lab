@@ -162,14 +162,13 @@ def verify_dataset_against_legacy(
         raise DataLakeError(
             f"manifest source count differs from legacy provenance: {series.dataset_id}"
         )
-    if record.get("legacy_sha256") != series.sha256:
-        raise DataLakeError(f"legacy SHA-256 differs from imported dataset: {series.dataset_id}")
-    if record.get("legacy_metadata") != series.legacy_metadata:
-        raise DataLakeError(f"legacy metadata differs from imported dataset: {series.dataset_id}")
-    if record.get("row_semantics") != series.row_semantics:
-        raise DataLakeError(
-            f"legacy row semantics differ from imported dataset: {series.dataset_id}"
-        )
+    for field, expected, label in (
+        ("legacy_sha256", series.sha256, "SHA-256 differs"),
+        ("legacy_metadata", series.legacy_metadata, "metadata differs"),
+        ("row_semantics", series.row_semantics, "row semantics differ"),
+    ):
+        if record.get(field) != expected:
+            raise DataLakeError(f"legacy {label} from imported dataset: {series.dataset_id}")
     bars_path = root / record["bars_path"]
     sources_path = root / record["sources_path"]
     if sha256_file(bars_path) != record.get("parquet_sha256"):

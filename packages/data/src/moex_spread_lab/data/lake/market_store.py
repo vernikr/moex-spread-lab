@@ -124,7 +124,7 @@ class MarketDataStore:
                     source_sha256=str(record["legacy_sha256"]),
                 )
             except (DataLakeError, OSError, KeyError):
-                return self.legacy.read(legacy_path, columns=requested_columns)
+                pass
         return self.legacy.read(legacy_path, columns=requested_columns)
 
     def read(self, legacy_path: Path, *, columns: Iterable[str] | None = None) -> BarSeries:

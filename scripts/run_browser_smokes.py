@@ -38,13 +38,6 @@ PHASE_FIELDS = (
 )
 
 
-def cpu_limit() -> int:
-    count = os.cpu_count() or 1
-    if hasattr(os, "sched_getaffinity"):
-        count = min(count, len(os.sched_getaffinity(0)))
-    return 2 if count >= 4 else 1
-
-
 @contextmanager
 def _offline() -> Iterator[None]:
     """Hold `MOEX_OFFLINE_ONLY=1` for the whole run and restore the caller's value.
@@ -215,19 +208,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--filter", default="", help="suites whose filename contains this substring"
     )
-    parser.add_argument(
-        "--jobs",
-        type=int,
-        choices=(1, 2),
-        default=None,
-        help="workers (default: CPU-aware)",
-    )
+    # Suites run one at a time: they share process-wide state (os.environ budgets read by
+    # the proof engine via MOEX_UI_SMOKE_TRIALS, stdout capture, phase counters), so
+    # concurrent workers corrupt each other's results and lose failure tracebacks.
+    parser.add_argument("--jobs", type=int, choices=(1,), default=1, help="suites run sequentially")
     parser.add_argument("--no-timings", action="store_true", help="skip phase table")
     args = parser.parse_args(argv)
-    limit = cpu_limit()
-    if args.jobs is not None and args.jobs > limit:
-        parser.error(f"--jobs {args.jobs} exceeds the CPU-aware limit of {limit}")
-    jobs = args.jobs or limit
+    jobs = args.jobs
     suites = _suite_paths(args.filter)
     if not suites:
         print(f"No browser smoke suites match {args.filter!r}", file=sys.stderr)

@@ -60,7 +60,7 @@ Disconnected clients cancel expensive work. Concurrent searches receive HTTP 409
   Scripts and connections are same-origin; objects and framing are forbidden.
 - `static/index.html`, native acyclic `static/js/` modules and
   `static/css/layout.css` render the API data. Charting uses vendored
-  [Lightweight Charts 5.3.0, Apache-2.0](../src/moex_spread_lab/web/vendor/README.md),
+  [Lightweight Charts 5.4.0, Apache-2.0](../src/moex_spread_lab/web/vendor/README.md),
   never a CDN.
 - Unavailable metrics retain their missing-value semantics and explanations;
   same-bar fills remain diagnostic. Independent window studies are not a shared

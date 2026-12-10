@@ -3,18 +3,33 @@ import {
   CHART_PANE_ORDINAL_FREE_WITHOUT_FUNDING,
   CHART_PANE_ORDINAL_WITHOUT_FUNDING,
   CHART_PANE_ORDINAL_WITH_FUNDING,
+  CHART_PANE_STRETCH_COMPACT,
+  CHART_PANE_STRETCH_CUMULATIVE,
+  CHART_PANE_STRETCH_RAW_SPREAD,
+  CHART_PANE_STRETCH_SPREAD,
+  CHART_STAGE_MIN_HEIGHT_BASE_PX,
+  CHART_STAGE_MIN_HEIGHT_PER_PANE_PX,
   TIP_CURSOR_OFFSET_X_PX,
   TIP_CURSOR_OFFSET_Y_PX,
   TIP_EDGE_MARGIN_PX,
   TIP_EDGE_MARGIN_Y_PX,
 } from './constants.js';
-/** Lightweight-charts orchestration: panes, chart creation, series wiring and crosshair binding. */
+/** Lightweight-charts orchestration: single-chart multi-pane layout, top toggle bar, series wiring and crosshair tooltip. */
 
-import { $, cls, COLORS, chartTime, displayTime, escapeHtml, fmt, humanCost, minus, rub, signed } from './dom.js';
+import { $, COLORS, chartTime, cls, displayTime, el, escapeHtml, fmt, humanCost, minus, rub, signed } from './dom.js';
 import { buildFreeSeries, indexUnderwaterEpisodes } from './free-capital.js';
 import { NORM_PANEL, applyNormHint, spreadDisplayValues } from './normalizations.js';
 import { isIntraday, legPrice, state } from './state.js';
-import { buildMarkers, buildSeries, chartOpts, makePane, markValidationStart, paneOptions, tradeExitFills } from './chart-series.js';
+import {
+  attachPaneChrome,
+  buildMarkers,
+  buildPaneToggleBar,
+  buildSeries,
+  chartOpts,
+  markValidationStart,
+  paneScaleMargins,
+  tradeExitFills,
+} from './chart-series.js';
 
 export { applyNormHint };
 
@@ -31,7 +46,6 @@ export function destroyCharts() {
     } catch (_) {}
   }
   state.markersApis.length = 0;
-  state.primarySpreadChart = null;
 }
 
 export function fitChartsToVisibleArea() {
@@ -41,7 +55,6 @@ export function fitChartsToVisibleArea() {
       requestAnimationFrame(() => {
         if (snapshot.length === state.charts.length && snapshot.every((chart, idx) => state.charts[idx] === chart)) {
           for (const chart of snapshot) {
-            if (chart._pane?.classList.contains('hidden')) continue;
             try {
               chart.timeScale().fitContent();
             } catch (_) {}
@@ -73,133 +86,121 @@ export function buildCharts() {
   const root = $('charts');
   const tip = $('tip');
   destroyCharts();
+  tip.style.display = 'none';
   root.replaceChildren();
+
   const S = state.payload.series;
   const L = ledgerIndex();
-  const nearName = state.payload.instrument?.near ?? state.payload.window?.near ?? '';
-  const farName = state.payload.instrument?.far ?? state.payload.window?.far ?? '';
-  const nearPane = makePane(root, 'h-near', '1 · БЛИЖНЯЯ НОГА — ' + nearName, null, [['ближняя нога', COLORS.near]], true);
-  const farPane = makePane(root, 'h-far', '2 · ДАЛЬНЯЯ НОГА — ' + farName, null, [['дальняя нога', COLORS.far]], true);
-  const hasLast = S.some(r => r.spread_last_trade_rel != null);
   const normMode = $('norm')?.value || 'raw';
-  const showLast = normMode === 'raw' && hasLast;
-  const rawSpreadPane = makePane(
-    root,
-    'h-spread-raw',
-    '3 · СПРЕД (ненормализованный)',
-    '% от дальней ноги',
-    [['расчётный', COLORS.spread]]
-      .concat(hasLast ? [['последняя сделка', '#88a1b5']] : [])
-      .concat(
-        state.payload.signal_levels?.kind === 'entry_bands' && S.some(r => r.buy_level_rel != null)
-          ? [
-              ['порог покупки', '#65adf1'],
-              ['порог продажи', '#f0a36d'],
-            ]
-          : [],
-      ),
-    true,
-  );
-  const signalNote = state.payload.signal_levels?.note || '';
-  if (signalNote) rawSpreadPane.previousElementSibling.title = signalNote;
-  else rawSpreadPane.previousElementSibling.removeAttribute('title');
-  const spreadPane = makePane(
-    root,
-    'h-spread',
-    '4 · СПРЕД — входы и выходы',
-    null,
-    [['расчётный', COLORS.spread]].concat(showLast ? [['последняя сделка', '#88a1b5']] : []),
-  );
-  const calendarProxy = state.universe === 'calendar_native' && state.payload.window?.price_source === 'synthetic_leg_proxy';
-  const volTagline =
-    state.universe === 'pair_screen' || calendarProxy
-      ? 'min(ближняя, дальняя) — синхронные ноги / proxy'
-      : 'нативный инструмент спреда';
-  const volPane = makePane(
-    root,
-    'h-vol',
-    isIntraday(state.payload.selection?.timeframe) ? '5 · ОБЪЁМ за бар' : '5 · ОБЪЁМ за день',
-    volTagline,
-    [['объём', COLORS.vol]],
-    true,
-  );
-  const showFunding = S.some(r => r.funding_rub != null) || state.payload.ledger.some(r => r.funding_rub != null);
-  const totalFunding = showFunding ? state.payload.ledger.reduce((acc, r) => acc + (r.funding_rub ?? 0), 0) : null;
-  const fundingPane = showFunding
-    ? makePane(root, 'h-fund', '6 · ФАНДИНГ: начислено (+) / списано (−)', `по удерживаемой позиции · нетто ${rub(totalFunding, 2)}`, [['фондирование', COLORS.fund]])
-    : null;
-  // Pane numbering is positional: the cumulative pane keeps the same ordinal whether or not
-  // the funding pane is present, so the reader's mental map survives a toggle.
-  const cumNo = showFunding ? CHART_PANE_ORDINAL_WITH_FUNDING : CHART_PANE_ORDINAL_WITHOUT_FUNDING;
-  const cumPane = makePane(
-    root,
-    'h-cum',
-    `${cumNo} · КУМУЛЯТИВНЫЙ НЕТТО — ₽ после издержек`,
-    'просадка от текущего пика — по левой оси',
-    [
-      ['кумулятив', COLORS.spread],
-      ['просадка', COLORS.warn],
-    ],
-  );
-  // Free capital rides on the replayed ledger; third-party plugin payloads
-  // rebuild the ledger without per-day free cash, so the pane is omitted there.
-  const hasFreeCash = state.payload.ledger.some(r => r.free_cash_rub != null);
-  const freeNo = showFunding ? CHART_PANE_ORDINAL_FREE_WITH_FUNDING : CHART_PANE_ORDINAL_FREE_WITHOUT_FUNDING;
-  const freePane = hasFreeCash
-    ? makePane(
-        root,
-        'h-free',
-        `${freeNo} · СВОБОДНЫЙ КАПИТАЛ — ₽ сверх ГО`,
-        'свёрнут по умолчанию · ниже нуля — дефицит средств',
-        [['свободный капитал', COLORS.spread]],
-      )
-    : null;
-  const { legFrom, cumFrom, cumNoAxisFrom } = paneOptions(chartOpts());
-  const cNear = LWC.createChart(nearPane, legFrom());
-  const cFar = LWC.createChart(farPane, legFrom());
-  const cSpreadRaw = LWC.createChart(rawSpreadPane, legFrom());
-  const cSpread = LWC.createChart(spreadPane, chartOpts());
-  const cVol = LWC.createChart(volPane, chartOpts());
-  nearPane._chart = cNear;
-  farPane._chart = cFar;
-  rawSpreadPane._chart = cSpreadRaw;
-  spreadPane._chart = cSpread;
-  volPane._chart = cVol;
-  state.primarySpreadChart = cSpread;
-  const cFund = fundingPane ? LWC.createChart(fundingPane, legFrom()) : null;
-  const cCum = LWC.createChart(cumPane, freePane ? cumNoAxisFrom() : cumFrom());
-  const cFree = freePane ? LWC.createChart(freePane, chartOpts()) : null;
-  state.charts.push(cNear, cFar, cSpreadRaw, cSpread, cVol);
-  if (cFund) state.charts.push(cFund);
-  state.charts.push(cCum);
-  if (cFree) {
-    state.charts.push(cFree);
-    freePane._chart = cFree;
-  }
+  const specs = buildPaneSpecs(S, L, normMode);
+  if (!specs.some(s => state.expandedPanes.has(s.key))) state.expandedPanes.add('h-spread');
+
+  const stage = el('div', 'chart-stage');
+  let signalLevels = {};
+  let syncLeftScale = () => {};
+  let refreshValidationLine = () => {};
+  const syncStageMinHeight = () => {
+    const visibleCount = specs.filter(s => (s.pane ? s.pane.visible() : state.expandedPanes.has(s.key))).length;
+    stage.style.minHeight = `${Math.max(CHART_STAGE_MIN_HEIGHT_BASE_PX, visibleCount * CHART_STAGE_MIN_HEIGHT_PER_PANE_PX)}px`;
+  };
+  const { bar, sync: syncToggleBar } = buildPaneToggleBar(specs, spec => {
+    spec.pane.setVisible(!spec.pane.visible());
+    if (spec.pane.visible()) {
+      state.expandedPanes.add(spec.key);
+      mountSpecChrome(spec, signalLevels);
+    } else {
+      state.expandedPanes.delete(spec.key);
+    }
+    syncStageMinHeight();
+    syncLeftScale();
+    syncToggleBar();
+    refreshValidationLine();
+  });
+  syncStageMinHeight();
+  root.append(bar, stage, tip);
+
+  const chart = LWC.createChart(stage, chartOpts({ leftScaleVisible: state.expandedPanes.has('h-cum') }));
+  state.charts.push(chart);
+
+  const byKey = new Map();
+  specs.forEach((spec, idx) => {
+    const pane = idx === 0 ? chart.panes()[0] : chart.addPane(true);
+    pane.setPreserveEmptyPane(true);
+    pane.setStretchFactor(spec.stretch);
+    spec.pane = pane;
+    byKey.set(spec.key, spec);
+  });
 
   indexUnderwaterEpisodes();
-  const freeSeries = buildFreeSeries({ LWC, cFree });
-  const { nearSeries, farSeries, rawSpreadSeries, sRaw, spreadSeries, sDisp, volSeries, volumeOf, fundSeries, cumSeries } = buildSeries({
+  const hasLast = S.some(r => r.spread_last_trade_rel != null);
+  const calendarProxy = state.universe === 'calendar_native' && state.payload.window?.price_source === 'synthetic_leg_proxy';
+  const built = buildSeries({
     LWC,
     S,
     L,
-    cNear,
-    cFar,
-    cSpreadRaw,
-    cSpread,
-    cVol,
-    cFund,
-    cCum,
-    freeSeries,
-    rawSpreadPane,
+    nearPane: byKey.get('h-near').pane,
+    farPane: byKey.get('h-far').pane,
+    rawSpreadPane: byKey.get('h-spread-raw').pane,
+    spreadPane: byKey.get('h-spread').pane,
+    volPane: byKey.get('h-vol').pane,
+    fundPane: byKey.get('h-fund')?.pane ?? null,
+    cumPane: byKey.get('h-cum').pane,
     hasLast,
-    showLast,
+    showLast: normMode === 'raw' && hasLast,
     calendarProxy,
   });
+  signalLevels = built.signalLevels;
+  buildFreeSeries({ LWC, freePane: byKey.get('h-free')?.pane ?? null });
+
+  const cumPane = byKey.get('h-cum').pane;
+  syncLeftScale = () => {
+    const showLeft = cumPane.visible();
+    chart.applyOptions({ leftPriceScale: { visible: showLeft } });
+    cumPane.priceScale('left').applyOptions({ visible: showLeft, scaleMargins: paneScaleMargins() });
+  };
+  for (const spec of specs) {
+    if (!state.expandedPanes.has(spec.key)) spec.pane.setVisible(false);
+  }
+  syncLeftScale();
+  const mountAll = () => specs.forEach(spec => mountSpecChrome(spec, signalLevels));
+  mountAll();
+  syncToggleBar();
+  requestAnimationFrame(mountAll);
+
+  refreshValidationLine = markValidationStart(chart, stage, state.payload.evaluation.periods.validation?.[0]);
+
   const markers = buildMarkers();
-  state.markersApis.push(LWC.createSeriesMarkers(rawSpreadSeries, markers), LWC.createSeriesMarkers(spreadSeries, markers));
+  state.markersApis.push(
+    LWC.createSeriesMarkers(built.rawSpreadSeries, markers),
+    LWC.createSeriesMarkers(built.spreadSeries, markers),
+  );
 
   const seriesByTime = new Map(S.map((r, i) => [chartTime(r.date), { r, i }]));
+  const eventsByDate = indexEventsByDate();
+  const spreadPanes = new Set([byKey.get('h-spread-raw').pane.paneIndex(), byKey.get('h-spread').pane.paneIndex()]);
+  chart.subscribeClick(param => {
+    if (param.paneIndex != null && !spreadPanes.has(param.paneIndex)) return;
+    const day = param.time == null ? null : seriesByTime.get(param.time)?.r.date;
+    const hits = day ? [...new Set(eventsByDate[day]?.map(e => e.t))] : [];
+    if (!hits.length) return;
+    state.dayClick = state.dayClick.day === day ? { day, index: (state.dayClick.index + 1) % hits.length } : { day, index: 0 };
+    state.selectedTrade = hits[state.dayClick.index].number;
+    refreshSelection();
+  });
+
+  bindCrosshairTooltip({ root, stage, chart, tipDiv: tip, L, seriesByTime, eventsByDate });
+  return fitChartsToVisibleArea();
+}
+
+function mountSpecChrome(spec, signalLevels) {
+  const tr = attachPaneChrome(spec.pane, spec);
+  if (spec.key === 'h-spread-raw' && tr) {
+    tr._signalLevels = signalLevels;
+    tr.dataset.signalLines = String(Object.keys(signalLevels).length);
+  }
+}
+
+function indexEventsByDate() {
   const eventsByDate = {};
   for (const t of state.payload.trades) {
     (eventsByDate[t.entry.date] ||= []).push({ kind: 'ENTRY', t, leg: t.entry, quantity: t.quantity });
@@ -212,129 +213,137 @@ export function buildCharts() {
       });
     }
   }
-  subscribeTradeClick([cSpreadRaw, cSpread], seriesByTime, eventsByDate);
-
-  const tipDiv = tip;
-  const chartMeta = new Map([
-    [cNear, { pane: nearPane, series: nearSeries, value: r => r.near }],
-    [cFar, { pane: farPane, series: farSeries, value: r => r.far }],
-    [cSpreadRaw, { pane: rawSpreadPane, series: rawSpreadSeries, value: (_, i) => sRaw[i] }],
-    [cSpread, { pane: spreadPane, series: spreadSeries, value: (_, i) => sDisp[i] }],
-    [cVol, { pane: volPane, series: volSeries, value: volumeOf }],
-  ]);
-  if (cFund && fundSeries) chartMeta.set(cFund, { pane: fundingPane, series: fundSeries, value: r => r.funding_rub });
-  chartMeta.set(cCum, { pane: cumPane, series: cumSeries, value: r => L[r.date]?.cumulative_net_rub });
-  if (cFree && freeSeries) chartMeta.set(cFree, { pane: freePane, series: freeSeries, value: r => r.free_cash_rub });
-  chartMeta.forEach(({ pane }, chart) => {
-    chart._pane = pane;
-    markValidationStart(chart, pane, state.payload.evaluation.periods.validation?.[0]);
-  });
-
-  syncVisibleRanges(state.charts);
-  bindCrosshairTooltips({ root, tipDiv, chartMeta, L, seriesByTime, eventsByDate });
-  root.append(tipDiv);
-  return fitChartsToVisibleArea();
+  return eventsByDate;
 }
 
-function subscribeTradeClick(charts, seriesByTime, eventsByDate) {
-  const onSpreadClick = param => {
-    const day = param.time == null ? null : seriesByTime.get(param.time)?.r.date;
-    if (!day) return;
-    const hits = [...new Set(eventsByDate[day]?.map(e => e.t))];
-    if (!hits.length) return;
-    if (state.dayClick.day === day) state.dayClick.index = (state.dayClick.index + 1) % hits.length;
-    else state.dayClick = { day, index: 0 };
-    state.selectedTrade = hits[state.dayClick.index].number;
-    refreshSelection();
-  };
-  for (const chart of charts) chart.subscribeClick(onSpreadClick);
-}
-
-function syncVisibleRanges(charts) {
-  let syncing = false;
-  charts.forEach(chart => {
-    chart.timeScale().subscribeVisibleLogicalRangeChange(range => {
-      if (syncing || !range || chart._pane?.classList.contains('hidden') || chart._pane?._revealing) return;
-      syncing = true;
-      for (const other of charts) {
-        if (other !== chart && !other._pane?.classList.contains('hidden') && !other._pane?._revealing) {
-          try {
-            other.timeScale().setVisibleLogicalRange(range);
-          } catch (_) {}
-        }
-      }
-      syncing = false;
+function buildPaneSpecs(S, L, normMode) {
+  const nearName = state.payload.instrument?.near ?? state.payload.window?.near ?? '';
+  const farName = state.payload.instrument?.far ?? state.payload.window?.far ?? '';
+  const hasLast = S.some(r => r.spread_last_trade_rel != null);
+  const showLast = normMode === 'raw' && hasLast;
+  const calendarProxy = state.universe === 'calendar_native' && state.payload.window?.price_source === 'synthetic_leg_proxy';
+  const volTagline =
+    state.universe === 'pair_screen' || calendarProxy
+      ? 'min(ближняя, дальняя) — синхронные ноги / proxy'
+      : 'нативный инструмент спреда';
+  const showFunding = S.some(r => r.funding_rub != null) || state.payload.ledger.some(r => r.funding_rub != null);
+  const totalFunding = showFunding ? state.payload.ledger.reduce((acc, r) => acc + (r.funding_rub ?? 0), 0) : null;
+  const cumNo = showFunding ? CHART_PANE_ORDINAL_WITH_FUNDING : CHART_PANE_ORDINAL_WITHOUT_FUNDING;
+  const hasFreeCash = state.payload.ledger.some(r => r.free_cash_rub != null);
+  const freeNo = showFunding ? CHART_PANE_ORDINAL_FREE_WITH_FUNDING : CHART_PANE_ORDINAL_FREE_WITHOUT_FUNDING;
+  const specs = [
+    {
+      key: 'h-near',
+      chipLabel: '1 · Ближняя',
+      title: '1 · БЛИЖНЯЯ НОГА — ' + nearName,
+      legend: [['ближняя нога', COLORS.near]],
+      stretch: CHART_PANE_STRETCH_COMPACT,
+    },
+    {
+      key: 'h-far',
+      chipLabel: '2 · Дальняя',
+      title: '2 · ДАЛЬНЯЯ НОГА — ' + farName,
+      legend: [['дальняя нога', COLORS.far]],
+      stretch: CHART_PANE_STRETCH_COMPACT,
+    },
+    {
+      key: 'h-spread-raw',
+      chipLabel: '3 · Спред %',
+      title: '3 · СПРЕД (ненормализованный)',
+      tagline: '% от дальней ноги',
+      note: state.payload.signal_levels?.note || '',
+      legend: [['расчётный', COLORS.spread]]
+        .concat(hasLast ? [['последняя сделка', '#88a1b5']] : [])
+        .concat(
+          state.payload.signal_levels?.kind === 'entry_bands' && S.some(r => r.buy_level_rel != null)
+            ? [
+                ['порог покупки', '#65adf1'],
+                ['порог продажи', '#f0a36d'],
+              ]
+            : [],
+        ),
+      stretch: CHART_PANE_STRETCH_RAW_SPREAD,
+    },
+    {
+      key: 'h-spread',
+      chipLabel: '4 · Сделки',
+      title: '4 · СПРЕД — входы и выходы',
+      tagline: NORM_PANEL[normMode] || null,
+      legend: [['расчётный', COLORS.spread]].concat(showLast ? [['последняя сделка', '#88a1b5']] : []),
+      stretch: CHART_PANE_STRETCH_SPREAD,
+    },
+    {
+      key: 'h-vol',
+      chipLabel: '5 · Объём',
+      title: isIntraday(state.payload.selection?.timeframe) ? '5 · ОБЪЁМ за бар' : '5 · ОБЪЁМ за день',
+      tagline: volTagline,
+      legend: [['объём', COLORS.vol]],
+      stretch: CHART_PANE_STRETCH_COMPACT,
+    },
+  ];
+  if (showFunding) {
+    specs.push({
+      key: 'h-fund',
+      chipLabel: '6 · Фандинг',
+      title: '6 · ФАНДИНГ: начислено (+) / списано (−)',
+      tagline: `по удерживаемой позиции · нетто ${rub(totalFunding, 2)}`,
+      legend: [['фондирование', COLORS.fund]],
+      stretch: CHART_PANE_STRETCH_COMPACT,
     });
+  }
+  specs.push({
+    key: 'h-cum',
+    chipLabel: `${cumNo} · Кумулятив`,
+    title: `${cumNo} · КУМУЛЯТИВНЫЙ НЕТТО — ₽ после издержек`,
+    tagline: 'просадка от текущего пика — по левой оси',
+    legend: [
+      ['кумулятив', COLORS.spread],
+      ['просадка', COLORS.warn],
+    ],
+    stretch: CHART_PANE_STRETCH_CUMULATIVE,
   });
+  if (hasFreeCash) {
+    specs.push({
+      key: 'h-free',
+      chipLabel: `${freeNo} · Своб. капитал`,
+      title: `${freeNo} · СВОБОДНЫЙ КАПИТАЛ — ₽ сверх ГО`,
+      tagline: 'ниже нуля — дефицит средств',
+      legend: [['свободный капитал', COLORS.spread]],
+      stretch: CHART_PANE_STRETCH_COMPACT,
+    });
+  }
+  return specs;
 }
 
-function bindCrosshairTooltips({ root, tipDiv, chartMeta, L, seriesByTime, eventsByDate }) {
-  let syncingCrosshair = false;
-  let activeHoverChart = null;
-  const clearCrosshairs = (except = null) => {
-    syncingCrosshair = true;
-    for (const other of state.charts) {
-      if (other !== except) {
-        try {
-          other.clearCrosshairPosition();
-        } catch (_) {}
-      }
-    }
-    syncingCrosshair = false;
-  };
-  root.onmouseleave = () => {
-    activeHoverChart = null;
+function bindCrosshairTooltip({ root, stage, chart, tipDiv, L, seriesByTime, eventsByDate }) {
+  stage.addEventListener('mouseleave', () => {
     tipDiv.style.display = 'none';
-    clearCrosshairs();
-  };
-  chartMeta.forEach(({ pane: paneEl }, chart) => {
-    chart.subscribeCrosshairMove(param => {
-      if (syncingCrosshair) return;
-      const day = param.time;
-      const pt = param.point;
-      const entry = !day || !pt || pt.x < 0 || pt.y < 0 ? null : seriesByTime.get(day);
-      if (!entry) {
-        if (activeHoverChart === chart) {
-          activeHoverChart = null;
-          tipDiv.style.display = 'none';
-          clearCrosshairs(chart);
-        }
-        return;
-      }
-      activeHoverChart = chart;
-      syncingCrosshair = true;
-      chartMeta.forEach((otherMeta, other) => {
-        if (other === chart || otherMeta.pane.classList.contains('hidden')) return;
-        const v = otherMeta.value(entry.r, entry.i);
-        try {
-          other.setCrosshairPosition(v != null && isFinite(v) ? v : NaN, day, otherMeta.series);
-        } catch (_) {}
-      });
-      syncingCrosshair = false;
-      tipDiv.innerHTML = tipHtml(entry.r, L[entry.r.date], entry.i, eventsByDate[entry.r.date] || []);
-      tipDiv.style.display = 'block';
-      const wb = root.getBoundingClientRect();
-      const leftScaleW = (() => {
-        try {
-          return chart.priceScale('left').width() || 0;
-        } catch (_) {
-          return 0;
-        }
-      })();
-      const anchorX = paneEl.offsetLeft + leftScaleW + pt.x;
-      let left = anchorX + TIP_CURSOR_OFFSET_X_PX;
-      let top = paneEl.offsetTop + pt.y + TIP_CURSOR_OFFSET_Y_PX;
-      if (left + tipDiv.offsetWidth > wb.width - TIP_EDGE_MARGIN_PX)
-        left = Math.max(TIP_EDGE_MARGIN_PX, anchorX - tipDiv.offsetWidth - TIP_CURSOR_OFFSET_X_PX);
-      const minTop = root.scrollTop + TIP_EDGE_MARGIN_Y_PX;
-      const maxTop = Math.max(
-        minTop,
-        root.scrollTop + wb.height - tipDiv.offsetHeight - TIP_EDGE_MARGIN_Y_PX,
-      );
-      top = Math.min(Math.max(minTop, top), maxTop);
-      tipDiv.style.left = left + 'px';
-      tipDiv.style.top = top + 'px';
-    });
+  });
+  chart.subscribeCrosshairMove(param => {
+    const day = param.time;
+    const pt = param.point;
+    const entry = !day || !pt || pt.x < 0 || pt.y < 0 ? null : seriesByTime.get(day);
+    if (!entry) {
+      tipDiv.style.display = 'none';
+      return;
+    }
+    tipDiv.innerHTML = tipHtml(entry.r, L[entry.r.date], entry.i, eventsByDate[entry.r.date] || []);
+    tipDiv.style.display = 'block';
+    const rootRect = root.getBoundingClientRect();
+    const pane = chart.panes()[param.paneIndex ?? 0] || chart.panes().find(p => p.visible());
+    const plotRect = pane?.getHTMLElement()?.children[1]?.getBoundingClientRect() || stage.getBoundingClientRect();
+    const anchorX = plotRect.left - rootRect.left + pt.x;
+    const anchorY = plotRect.top - rootRect.top + root.scrollTop + pt.y;
+    let left = anchorX + TIP_CURSOR_OFFSET_X_PX;
+    let top = anchorY + TIP_CURSOR_OFFSET_Y_PX;
+    if (left + tipDiv.offsetWidth > rootRect.width - TIP_EDGE_MARGIN_PX) {
+      left = Math.max(TIP_EDGE_MARGIN_PX, anchorX - tipDiv.offsetWidth - TIP_CURSOR_OFFSET_X_PX);
+    }
+    const minTop = root.scrollTop + TIP_EDGE_MARGIN_Y_PX;
+    const maxTop = Math.max(minTop, root.scrollTop + rootRect.height - tipDiv.offsetHeight - TIP_EDGE_MARGIN_Y_PX);
+    top = Math.min(Math.max(minTop, top), maxTop);
+    tipDiv.style.left = `${left}px`;
+    tipDiv.style.top = `${top}px`;
   });
 }
 

@@ -118,3 +118,11 @@ def test_child_suite_exit_code_is_honoured(tmp_path, capsys, fake_playwright):
     output = capsys.readouterr().out
     assert "childok_smoke.py ... PASS" in output
     assert "childfail_smoke.py ... FAIL" in output
+
+
+def test_parallel_jobs_are_rejected(tmp_path, capsys):
+    """Suites share process-wide state, so only sequential runs are accepted."""
+    _suite(tmp_path, "solo", "print('ok')\n")
+    with pytest.raises(SystemExit):
+        runner.main(["--jobs", "2", "--no-timings"])
+    assert "invalid choice" in capsys.readouterr().err

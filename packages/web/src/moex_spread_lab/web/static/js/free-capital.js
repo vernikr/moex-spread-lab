@@ -56,9 +56,9 @@ export function indexUnderwaterEpisodes() {
 
 /* Free capital: positive above the zero baseline, red deficit below. Rows
  * without the field (third-party plugin payloads) keep the pane empty. */
-export function buildFreeSeries({ LWC, cFree }) {
-  if (!cFree) return null;
-  const series = cFree.addSeries(LWC.BaselineSeries, {
+export function buildFreeSeries({ LWC, freePane }) {
+  if (!freePane) return null;
+  const series = freePane.addSeries(LWC.BaselineSeries, {
     baseValue: { type: CHART_BASELINE_TYPE_PRICE, price: CHART_FREE_CASH_BASE_LEVEL },
     topLineColor: CHART_FREE_ABOVE_LINE_COLOR,
     topFillColor1: CHART_FREE_ABOVE_FILL_1,

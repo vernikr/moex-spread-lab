@@ -1,6 +1,7 @@
 /** Source prices are inspectable even when a financial calculation is unavailable. */
-import { $, api, chartTime, el } from './dom.js';
-import { chartOpts, makePane } from './chart-series.js';
+import { CHART_LINE_WIDTH_MAIN } from './constants.js';
+import { $, COLORS, api, chartTime, el } from './dom.js';
+import { attachPaneChrome, chartOpts } from './chart-series.js';
 import { state } from './state.js';
 
 export async function showWindowContext(request, fresh) {
@@ -9,17 +10,43 @@ export async function showWindowContext(request, fresh) {
   const charts = $('charts');
   $('charts-empty')?.remove();
   charts.append(el('p', 'status', data.notice));
+  const nonEmptyLegs = data.legs.filter(leg => leg.points.length > 0);
   for (const leg of data.legs) {
-    const points = leg.points.map(p => ({time: chartTime(p.time), value: p.value}));
-    charts.append(el('p', '', `${leg.secid}: ${points.length} ценовых баров · ${leg.points[0]?.time || '—'} — ${leg.points.at(-1)?.time || '—'}`));
-    if (!points.length) continue;
-    const pane = makePane(charts, 'h-spread', leg.secid, 'Локальная цена · без финансового расчёта', '', false);
-    const chart = LightweightCharts.createChart(pane, { ...chartOpts(), autoSize: true });
-    chart.addSeries(LightweightCharts.LineSeries).setData(points);
+    charts.append(
+      el('p', '', `${leg.secid}: ${leg.points.length} ценовых баров · ${leg.points[0]?.time || '—'} — ${leg.points.at(-1)?.time || '—'}`),
+    );
+  }
+  if (nonEmptyLegs.length) {
+    const stage = el('div', 'chart-stage context-stage');
+    charts.append(stage);
+    const chart = LightweightCharts.createChart(stage, chartOpts());
+    const colors = [COLORS.near, COLORS.far, COLORS.spread];
+    const specs = nonEmptyLegs.map((leg, idx) => {
+      const pane = idx === 0 ? chart.panes()[0] : chart.addPane(true);
+      pane.setPreserveEmptyPane(true);
+      const series = pane.addSeries(LightweightCharts.LineSeries, {
+        color: colors[idx % colors.length],
+        lineWidth: CHART_LINE_WIDTH_MAIN,
+        priceLineVisible: false,
+        lastValueVisible: false,
+      });
+      series.setData(leg.points.map(p => ({ time: chartTime(p.time), value: p.value })));
+      return {
+        pane,
+        key: `ctx-${idx}`,
+        title: leg.secid,
+        tagline: 'Локальная цена · без финансового расчёта',
+        legend: [],
+      };
+    });
+    const mountChrome = () => specs.forEach(s => attachPaneChrome(s.pane, s));
+    mountChrome();
+    requestAnimationFrame(mountChrome);
     state.charts.push(chart);
     chart.timeScale().fitContent();
+  } else {
+    charts.append(el('p', 'empty', 'Нет доступных локальных цен для графика.'));
   }
-  if (!data.legs.some(l => l.points.length)) charts.append(el('p', 'empty', 'Нет доступных локальных цен для графика.'));
   for (const error of data.errors) charts.append(el('p', 'status', error));
   const details = el('details');
   details.append(el('summary', '', 'Доступные сведения и ограничения окна'));

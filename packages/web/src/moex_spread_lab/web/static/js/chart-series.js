@@ -16,11 +16,14 @@ import {
   CHART_MARKER_SIZE_DEFAULT,
   CHART_MARKER_SIZE_SELECTED,
   CHART_MIN_MOVE_ONE,
+  CHART_PANE_BOTTOM_MARGIN,
+  CHART_PANE_HEADER_TOP_MARGIN,
   CHART_PRECISION_ZERO,
   CHART_PRICE_FORMAT_CUSTOM,
   CHART_PRICE_FORMAT_PERCENT,
   CHART_PRICE_FORMAT_PRICE,
   CHART_PRICE_FORMAT_VOLUME,
+  CHART_SEPARATOR_HOVER_COLOR,
   CHART_TICK_MARK_MONTH,
   CHART_TICK_MARK_YEAR,
   CHART_TIME_SCALE_RIGHT_OFFSET,
@@ -34,7 +37,7 @@ import {
   LEGEND_MIN_SERIES_FOR_TOGGLE,
 } from './constants.js';
 
-/** Lightweight-charts panes and series: collapsible panes, validation markers, per-pane data, price formats and trade markers. */
+/** Lightweight-charts multi-pane options, pane overlays, validation marker, series builders and trade markers. */
 
 import { COLORS, axisDateParts, axisDateText, chartTime, el, fmt, px, rub } from './dom.js';
 import { spreadDisplayValues } from './normalizations.js';
@@ -51,14 +54,23 @@ export function tradeExitFills(t) {
   }];
 }
 
-/** Base chart options; leg panes hide the time axis, the cumulative pane adds a left scale. */
-export function chartOpts() {
+export function paneScaleMargins() {
+  return { top: CHART_PANE_HEADER_TOP_MARGIN, bottom: CHART_PANE_BOTTOM_MARGIN };
+}
+
+/** Shared options for a single multi-pane chart instance. */
+export function chartOpts({ leftScaleVisible = false } = {}) {
   return {
     layout: {
       background: { color: 'transparent' },
       textColor: CHART_FONT_COLOR,
       fontSize: AXIS_FONT_SIZE_PX,
       attributionLogo: false,
+      panes: {
+        enableResize: true,
+        separatorColor: CHART_BORDER_COLOR,
+        separatorHoverColor: CHART_SEPARATOR_HOVER_COLOR,
+      },
     },
     grid: { vertLines: { color: CHART_GRID_COLOR }, horzLines: { color: CHART_GRID_COLOR } },
     crosshair: {
@@ -92,37 +104,81 @@ export function chartOpts() {
             : p.day + '.' + p.month;
       },
     },
-    rightPriceScale: { borderColor: CHART_BORDER_COLOR },
+    leftPriceScale: {
+      visible: leftScaleVisible,
+      borderColor: CHART_BORDER_COLOR,
+      scaleMargins: paneScaleMargins(),
+    },
+    rightPriceScale: {
+      visible: true,
+      borderColor: CHART_BORDER_COLOR,
+      scaleMargins: paneScaleMargins(),
+    },
     autoSize: true,
     localization: { locale: 'ru-RU', timeFormatter: time => axisDateText(time) ?? String(time) },
   };
 }
 
-export function paneOptions(opts) {
-  const cloneOpts = o => {
-    const c = { ...o };
-    for (const k of ['layout', 'grid', 'crosshair', 'handleScroll', 'handleScale', 'timeScale', 'rightPriceScale', 'localization']) {
-      if (c[k]) c[k] = { ...c[k] };
+export function buildPaneHeader({ title, tagline, legend, note }) {
+  const head = el('div', 'pane-overlay');
+  if (note) head.title = note;
+  const left = el('span', 'pane-overlay-title');
+  left.append(el('b', '', title));
+  if (tagline) left.append(el('span', 'tagline', ' · ' + tagline));
+  head.append(left);
+  if (legend?.length > LEGEND_MIN_SERIES_FOR_TOGGLE) {
+    const lg = el('span', 'legend');
+    for (const [label, color] of legend) {
+      const s = el('span');
+      const i = el('i');
+      i.style.cssText = `display:inline-block;width:14px;height:3px;border-radius:2px;background:${color};margin-right:5px;vertical-align:middle`;
+      s.append(i, label);
+      lg.append(s);
     }
-    return c;
+    head.append(lg);
+  }
+  return head;
+}
+
+export function attachPaneChrome(pane, spec) {
+  pane.priceScale('right').applyOptions({ scaleMargins: paneScaleMargins() });
+  const tr = pane.getHTMLElement();
+  if (!tr) return null;
+  tr.id = 'chart-' + spec.key;
+  const plotCell = tr.children[1];
+  if (plotCell && !plotCell.querySelector(':scope > .pane-overlay')) {
+    plotCell.append(buildPaneHeader(spec));
+  }
+  return tr;
+}
+
+export function buildPaneToggleBar(specs, onToggle) {
+  const bar = el('div', 'pane-toolbar');
+  bar.setAttribute('role', 'toolbar');
+  bar.setAttribute('aria-label', 'Панели графика');
+  const buttons = new Map();
+  for (const spec of specs) {
+    const btn = el('button', 'pane-toggle', spec.chipLabel);
+    btn.type = 'button';
+    btn.dataset.pane = spec.key;
+    btn.setAttribute('aria-controls', 'chart-' + spec.key);
+    btn.addEventListener('click', () => onToggle(spec));
+    bar.append(btn);
+    buttons.set(spec.key, btn);
+  }
+  const sync = () => {
+    const visibleSpecs = specs.filter(s => s.pane.visible());
+    for (const spec of specs) {
+      const btn = buttons.get(spec.key);
+      const vis = spec.pane.visible();
+      const locked = vis && visibleSpecs.length <= 1;
+      btn.setAttribute('aria-expanded', String(vis));
+      btn.setAttribute('aria-pressed', String(vis));
+      btn.setAttribute('aria-label', `${vis ? 'Скрыть' : 'Показать'} ${spec.title}`);
+      btn.disabled = locked;
+    }
   };
-  const legFrom = () => {
-    const o = cloneOpts(opts);
-    o.timeScale.visible = false;
-    return o;
-  };
-  const cumFrom = () => ({
-    ...cloneOpts(opts),
-    leftPriceScale: { visible: true, borderColor: CHART_BORDER_COLOR },
-  });
-  // The free-capital pane is the trailing pane, so the cumulative pane yields
-  // the shared time axis to it while keeping its own left drawdown scale.
-  const cumNoAxisFrom = () => {
-    const o = cumFrom();
-    o.timeScale.visible = false;
-    return o;
-  };
-  return { legFrom, cumFrom, cumNoAxisFrom };
+  return { bar, sync };
 }
 
 export function buildMarkers() {
@@ -164,21 +220,19 @@ export function buildSeries({
   LWC,
   S,
   L,
-  cNear,
-  cFar,
-  cSpreadRaw,
-  cSpread,
-  cVol,
-  cFund,
-  cCum,
-  freeSeries,
+  nearPane,
+  farPane,
   rawSpreadPane,
+  spreadPane,
+  volPane,
+  fundPane,
+  cumPane,
   hasLast,
   showLast,
   calendarProxy,
 }) {
-  const lineSeries = (chart, color, width = CHART_LINE_WIDTH_MAIN, dashed = false, priceFormat = null) =>
-    chart.addSeries(LWC.LineSeries, {
+  const lineSeries = (pane, color, width = CHART_LINE_WIDTH_MAIN, dashed = false, priceFormat = null) =>
+    pane.addSeries(LWC.LineSeries, {
       color,
       lineWidth: width,
       lineStyle: dashed ? CHART_LINE_STYLE_DASHED : CHART_LINE_STYLE_SOLID,
@@ -191,8 +245,8 @@ export function buildSeries({
   const legPriceFormat = legQuoteIsRuble()
     ? { type: CHART_PRICE_FORMAT_CUSTOM, formatter: axisRub, minMove: CHART_MIN_MOVE_ONE }
     : { type: CHART_PRICE_FORMAT_PRICE, precision: CHART_PRECISION_ZERO, minMove: CHART_MIN_MOVE_ONE };
-  const nearSeries = lineSeries(cNear, COLORS.near, CHART_LINE_WIDTH_MAIN, false, legPriceFormat);
-  const farSeries = lineSeries(cFar, COLORS.far, CHART_LINE_WIDTH_MAIN, false, legPriceFormat);
+  const nearSeries = lineSeries(nearPane, COLORS.near, CHART_LINE_WIDTH_MAIN, false, legPriceFormat);
+  const farSeries = lineSeries(farPane, COLORS.far, CHART_LINE_WIDTH_MAIN, false, legPriceFormat);
   nearSeries.setData(S.map(r => ({ time: chartTime(r.date), value: r.near })));
   farSeries.setData(S.map(r => ({ time: chartTime(r.date), value: r.far })));
 
@@ -201,23 +255,22 @@ export function buildSeries({
     precision: CHART_PRECISION_ZERO,
     minMove: CHART_MIN_MOVE_ONE,
   };
-  const rawSpreadSeries = lineSeries(cSpreadRaw, COLORS.spread, CHART_LINE_WIDTH_MAIN, false, rawSpreadFormat);
+  const rawSpreadSeries = lineSeries(rawSpreadPane, COLORS.spread, CHART_LINE_WIDTH_MAIN, false, rawSpreadFormat);
   const sRaw = spreadDisplayValues(S, 'raw');
   rawSpreadSeries.setData(S.map((r, i) => (sRaw[i] != null ? { time: chartTime(r.date), value: sRaw[i] } : { time: chartTime(r.date) })));
-  rawSpreadPane._signalLevels = {};
+  const signalLevels = {};
   for (const [name, key, color] of [
     ['buy', 'buy_level_rel', '#65adf1'],
     ['sell', 'sell_level_rel', '#f0a36d'],
   ]) {
     if (S.some(r => r[key] != null)) {
-      const line = lineSeries(cSpreadRaw, color, CHART_LINE_WIDTH_REFERENCE, false, rawSpreadFormat);
+      const line = lineSeries(rawSpreadPane, color, CHART_LINE_WIDTH_REFERENCE, false, rawSpreadFormat);
       line.setData(S.map(r => (r[key] != null ? { time: chartTime(r.date), value: r[key] } : { time: chartTime(r.date) })));
-      rawSpreadPane._signalLevels[name] = line;
+      signalLevels[name] = line;
     }
   }
-  rawSpreadPane.dataset.signalLines = String(Object.keys(rawSpreadPane._signalLevels).length);
   if (hasLast) {
-    const rawLt = lineSeries(cSpreadRaw, CHART_LAST_TRADE_COLOR, CHART_LINE_WIDTH_REFERENCE, true, rawSpreadFormat);
+    const rawLt = lineSeries(rawSpreadPane, CHART_LAST_TRADE_COLOR, CHART_LINE_WIDTH_REFERENCE, true, rawSpreadFormat);
     rawLt.setData(S.map(r => (r.spread_last_trade_rel != null ? { time: chartTime(r.date), value: r.spread_last_trade_rel } : { time: chartTime(r.date) })));
   }
 
@@ -226,16 +279,16 @@ export function buildSeries({
     precision: CHART_PRECISION_ZERO,
     minMove: CHART_MIN_MOVE_ONE,
   };
-  const spreadSeries = lineSeries(cSpread, COLORS.spread, CHART_LINE_WIDTH_MAIN, false, spreadDisplayFormat);
+  const spreadSeries = lineSeries(spreadPane, COLORS.spread, CHART_LINE_WIDTH_MAIN, false, spreadDisplayFormat);
   const sDisp = spreadDisplayValues(S);
   spreadSeries.setData(S.map((r, i) => (sDisp[i] != null ? { time: chartTime(r.date), value: sDisp[i] } : { time: chartTime(r.date) })));
   if (showLast) {
-    const lt = lineSeries(cSpread, CHART_LAST_TRADE_COLOR, CHART_LINE_WIDTH_REFERENCE, true, spreadDisplayFormat);
+    const lt = lineSeries(spreadPane, CHART_LAST_TRADE_COLOR, CHART_LINE_WIDTH_REFERENCE, true, spreadDisplayFormat);
     lt.setData(S.map(r => (r.spread_last_trade_rel != null ? { time: chartTime(r.date), value: r.spread_last_trade_rel } : { time: chartTime(r.date) })));
   }
 
   const volumeOf = r => (state.universe === 'pair_screen' || calendarProxy ? Math.min(r.near_volume ?? 0, r.far_volume ?? 0) : r.spread_volume) ?? 0;
-  const volSeries = cVol.addSeries(LWC.HistogramSeries, {
+  const volSeries = volPane.addSeries(LWC.HistogramSeries, {
     priceFormat: {
       type: CHART_PRICE_FORMAT_VOLUME,
       precision: CHART_PRECISION_ZERO,
@@ -264,16 +317,16 @@ export function buildSeries({
   }
 
   let fundSeries = null;
-  if (cFund) {
-    fundSeries = cFund.addSeries(LWC.HistogramSeries, {
+  if (fundPane) {
+    fundSeries = fundPane.addSeries(LWC.HistogramSeries, {
       priceLineVisible: false,
       lastValueVisible: false,
       base: CHART_VOLUME_BASE_LEVEL,
       priceFormat: {
-      type: CHART_PRICE_FORMAT_CUSTOM,
-      formatter: axisRub,
-      minMove: CHART_MIN_MOVE_ONE,
-    },
+        type: CHART_PRICE_FORMAT_CUSTOM,
+        formatter: axisRub,
+        minMove: CHART_MIN_MOVE_ONE,
+      },
     });
     fundSeries.setData(
       S.map(r => (r.funding_rub != null ? { time: chartTime(r.date), value: r.funding_rub, color: r.funding_rub >= 0 ? CHART_TRADE_WIN_COLOR : CHART_TRADE_LOSS_COLOR } : { time: chartTime(r.date) })),
@@ -287,7 +340,7 @@ export function buildSeries({
     });
   }
 
-  const cumSeries = cCum.addSeries(LWC.LineSeries, {
+  const cumSeries = cumPane.addSeries(LWC.LineSeries, {
     color: COLORS.spread,
     lineWidth: CHART_LINE_WIDTH_MAIN,
     priceLineVisible: false,
@@ -315,7 +368,7 @@ export function buildSeries({
     state.drawdownByDate[r.date] = dd;
     return { time: chartTime(r.date), value: dd };
   });
-  const ddSeries = cCum.addSeries(LWC.LineSeries, {
+  const ddSeries = cumPane.addSeries(LWC.LineSeries, {
     color: COLORS.warn,
     lineWidth: CHART_LINE_WIDTH_REFERENCE,
     lineStyle: CHART_LINE_STYLE_DASHED,
@@ -331,96 +384,38 @@ export function buildSeries({
   });
   ddSeries.setData(ddPoints);
 
-  return { nearSeries, farSeries, rawSpreadSeries, sRaw, spreadSeries, sDisp, volSeries, volumeOf, fundSeries, cumSeries, ddSeries, freeSeries };
+  return { nearSeries, farSeries, rawSpreadSeries, signalLevels, spreadSeries, volSeries, fundSeries, cumSeries, ddSeries };
 }
 
-/* Chart pane scaffolding: collapsible panes, validation markers, marker colours. */
-
-export function makePane(parent, heightClass, title, tagline, legend, collapsible = true) {
-  const head = el('div', 'panel-title');
-  const left = el('span');
-  const div = el('div', 'chart ' + heightClass);
-  if (collapsible) {
-    const initialExpanded = state.expandedPanes.has(heightClass);
-    div.id = 'chart-' + heightClass;
-    div.classList.toggle('hidden', !initialExpanded);
-    const toggle = el('button', 'pane-toggle');
-    toggle.type = 'button';
-    toggle.setAttribute('aria-expanded', String(initialExpanded));
-    toggle.setAttribute('aria-controls', div.id);
-    toggle.setAttribute('aria-label', `${initialExpanded ? 'Свернуть' : 'Развернуть'} ${title}`);
-    const chevron = el('span', 'pane-chevron', '▸');
-    chevron.setAttribute('aria-hidden', 'true');
-    toggle.append(chevron, el('b', '', title));
-    toggle.addEventListener('click', () => {
-      const expanded = toggle.getAttribute('aria-expanded') !== 'true';
-      const targetRange = expanded ? state.primarySpreadChart?.timeScale().getVisibleLogicalRange() : null;
-      if (expanded) {
-        state.expandedPanes.add(heightClass);
-        div._revealing = true;
-      } else state.expandedPanes.delete(heightClass);
-      toggle.setAttribute('aria-expanded', String(expanded));
-      toggle.setAttribute('aria-label', `${expanded ? 'Свернуть' : 'Развернуть'} ${title}`);
-      div.classList.toggle('hidden', !expanded);
-      if (expanded) {
-        requestAnimationFrame(() =>
-          requestAnimationFrame(() => {
-            try {
-              if (targetRange) div._chart?.timeScale().setVisibleLogicalRange(targetRange);
-              else div._chart?.timeScale().fitContent();
-            } catch (_) {
-              try {
-                div._chart?.timeScale().fitContent();
-              } catch (_err) {}
-            }
-            requestAnimationFrame(() => {
-              div._revealing = false;
-            });
-          }),
-        );
-      }
-    });
-    left.append(toggle);
-    if (tagline) left.append(el('span', 'tagline', '  ' + tagline));
-  } else {
-    left.append(el('b', '', title));
-    if (tagline) left.append(el('span', 'tagline', '  ' + tagline));
-  }
-  head.append(left);
-  if (legend?.length > LEGEND_MIN_SERIES_FOR_TOGGLE) {
-    const lg = el('span', 'legend');
-    for (const [label, color] of legend) {
-      const s = el('span');
-      const i = el('i');
-      i.style.cssText = `display:inline-block;width:14px;height:3px;border-radius:2px;background:${color};margin-right:5px;vertical-align:middle`;
-      s.append(i, label);
-      lg.append(s);
-    }
-    head.append(lg);
-  }
-  parent.append(head, div);
-  return div;
-}
-
-export function markValidationStart(chart, pane, day) {
-  if (!day) return;
+export function markValidationStart(chart, stage, day) {
+  if (!day) return () => {};
   const line = el('div', 'validation-line');
   const scale = chart.timeScale();
   line.hidden = true;
   line.setAttribute('aria-hidden', 'true');
-  pane.append(line);
+  stage.append(line);
+  const leftScaleWidth = () => {
+    for (const p of chart.panes()) {
+      if (!p.visible()) continue;
+      try {
+        return p.priceScale('left').width() || 0;
+      } catch (_) {}
+    }
+    return 0;
+  };
   const place = () => {
-    if (!pane.isConnected) return;
+    if (!stage.isConnected) return;
     const x = scale.timeToCoordinate(chartTime(day));
     line.hidden = x == null || x < 0 || x >= scale.width();
     if (!line.hidden) {
-      line.style.left = `${chart.priceScale('left').width() + x}px`;
-      line.style.bottom = scale.height() + 'px';
+      line.style.left = `${leftScaleWidth() + x}px`;
+      line.style.bottom = `${scale.height()}px`;
     }
   };
   scale.subscribeVisibleLogicalRangeChange(place);
   scale.subscribeSizeChange(place);
   requestAnimationFrame(place);
+  return () => requestAnimationFrame(place);
 }
 
 function markerColor(t, sel, fill = null) {

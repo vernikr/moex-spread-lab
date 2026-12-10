@@ -76,11 +76,25 @@ class WebPackageArchitectureTests(unittest.TestCase):
         bundle = vendor_dir / "lightweight-charts.standalone.production.js"
         self.assertTrue(bundle.is_file())
         self.assertGreater(bundle.stat().st_size, 100_000)
+        bundle_text = bundle.read_text(encoding="utf-8")
+        self.assertIn("TradingView Lightweight Charts™ v5.4.0", bundle_text)
+        self.assertIn('version:function(){return"5.4.0"}', bundle_text)
         self.assertIn(
             "Apache License",
             (vendor_dir / "LICENSE.lightweight-charts").read_text(encoding="utf-8"),
         )
         self.assertTrue((vendor_dir / "README.md").is_file())
+        js_dir = Path(web_server.__file__).resolve().parent / "static/js"
+        js_bundle = "\n".join(p.read_text(encoding="utf-8") for p in sorted(js_dir.glob("*.js")))
+        for retired in (
+            "syncVisibleRanges",
+            "bindCrosshairTooltips",
+            "_revealing",
+            "paneOptions",
+            "primarySpreadChart",
+            "setCrosshairPosition",
+        ):
+            self.assertNotIn(retired, js_bundle, retired)
 
     def test_cli_screener_subcommand_discovered_via_msl_web_entry_point(self) -> None:
         proc = subprocess.run(

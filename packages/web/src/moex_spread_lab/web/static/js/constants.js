@@ -117,6 +117,15 @@ export const TIP_CURSOR_OFFSET_Y_PX = 8; // why: vertical gap below the crosshai
 export const TIP_EDGE_MARGIN_PX = 8; // why: minimum gap from the pane edge, so a tooltip at the boundary keeps a readable frame.
 export const TIP_EDGE_MARGIN_Y_PX = 4; // why: tighter vertical margin than horizontal — vertical space is scarcer across stacked panes.
 export const LEGEND_MIN_SERIES_FOR_TOGGLE = 1; // why: a pane legend becomes interactive as soon as it lists more than the single primary series, i.e. there is something to toggle.
+export const CHART_PANE_HEADER_TOP_MARGIN = 0.16; // why: top headroom inside each pane's vertical scale so plotted curves clear the overlaid pane title and legend.
+export const CHART_PANE_BOTTOM_MARGIN = 0.08; // why: gentle bottom breathing room so series troughs and markers do not sit flush against the pane separator.
+export const CHART_PANE_STRETCH_COMPACT = 1; // why: baseline vertical share for supporting leg, volume, funding and free-capital panes.
+export const CHART_PANE_STRETCH_CUMULATIVE = 1.25; // why: extra vertical share for the cumulative P&L and drawdown pane so two overlaid curves stay separable.
+export const CHART_PANE_STRETCH_RAW_SPREAD = 1.5; // why: taller vertical share for the raw spread pane so entry/exit markers and signal bands stay legible.
+export const CHART_PANE_STRETCH_SPREAD = 2; // why: largest vertical share for the primary spread pane where trade markers and normalized regimes are inspected first.
+export const CHART_SEPARATOR_HOVER_COLOR = '#70e1b933'; // why: subtle accent highlight on pane dividers when hovered so draggable boundaries are discoverable without visual noise.
+export const CHART_STAGE_MIN_HEIGHT_BASE_PX = 360; // why: floor height of the multi-pane stage when only a few panes are open so even a narrow viewport shows readable curves.
+export const CHART_STAGE_MIN_HEIGHT_PER_PANE_PX = 115; // why: minimum vertical budget per visible pane so opening seven or eight panes scrolls the container rather than cramping series below ~115 px.
 
 // ---------------------------------------------------------------------------
 // Refetch debounce & schedule delays

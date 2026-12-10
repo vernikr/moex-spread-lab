@@ -22,12 +22,11 @@ export const state = {
   universe: 'pair_screen',
   dayClick: { day: null, index: 0 },
   markersApis: [],
-  primarySpreadChart: null,
   drawdownByDate: {},
   autoRunTimer: null,
   inspecting: false,
   analysisRequestId: 0,
-  expandedPanes: new Set(['h-spread-raw', 'h-spread', 'h-fund', 'h-cum']),
+  expandedPanes: new Set(['h-spread-raw', 'h-spread', 'h-vol', 'h-fund', 'h-cum']),
   timeframeOptions: [
     { id: '1h', label: '1 час', intraday: true, supports_calendar: true },
     { id: '1d', label: '1 день', intraday: false, supports_calendar: true },

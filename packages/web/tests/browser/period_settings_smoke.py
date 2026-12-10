@@ -162,7 +162,7 @@ def verify_preferences(page, other, original, requests):
     expect(other.locator("#clookback")).to_have_value("10")
     for trade in other.evaluate("payload.trades"):
         assert trade["entry"]["costs"]["slippage"] == 2.5 * trade["quantity"]
-    expect(page.locator("#chart-h-spread .validation-line")).to_be_visible()
+    expect(page.locator("#charts .validation-line")).to_be_visible()
     expect(page.locator("#chart-scope")).to_contain_text("пунктир")
     page.locator("#tab-table").click()
     expect(page.locator("tr.validation-start")).to_contain_text(

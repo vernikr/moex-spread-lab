@@ -93,6 +93,7 @@ def metric_columns_fit(page):
 
 
 def bands(page):
+    page.locator("#chart-h-spread-raw").wait_for()
     return page.evaluate(
         "Object.fromEntries(Object.entries(document.getElementById('chart-h-spread-raw')._signalLevels).map(([k,s])=>[k,s.data()]))"
     )
@@ -347,9 +348,45 @@ def run_shortfall(page, url, root):
     expect(page.locator("#plateau-tip .tip-current")).to_have_count(1)
 
 
+def assert_multipane_controls_and_left_axis(page) -> None:
+    """Single-chart multi-pane contract (#597): one chart, top toolbar, and left axis tracking cCum."""
+    toolbar = page.locator('#charts > .pane-toolbar[role="toolbar"]')
+    expect(toolbar).to_be_visible()
+    assert page.evaluate("window.LightweightCharts.version()") == "5.4.0"
+    assert (
+        page.evaluate("async () => (await import('/static/js/state.js')).state.charts.length") == 1
+    )
+    cum_toggle = page.locator('button[aria-controls="chart-h-cum"]')
+    left_width = "async () => (await import('/static/js/state.js')).state.charts[0].panes()[0].priceScale('left').width()"
+    assert page.evaluate(left_width) > 0
+    cum_toggle.click()
+    expect(cum_toggle).to_have_attribute("aria-expanded", "false")
+    expect(page.locator("#chart-h-cum")).to_be_hidden()
+    assert page.evaluate(left_width) == 0
+    cum_toggle.click()
+    expect(cum_toggle).to_have_attribute("aria-expanded", "true")
+    expect(page.locator("#chart-h-cum")).to_be_visible()
+    assert page.evaluate(left_width) > 0
+    expect(page.locator("#chart-h-cum .pane-overlay")).to_contain_text("КУМУЛЯТИВНЫЙ НЕТТО")
+    # Collapsing all other panes leaves the last visible pane's button disabled (LWC v5.4.0 constraint).
+    for key in ("h-spread-raw", "h-vol", "h-fund", "h-cum"):
+        btn = page.locator(f'button[aria-controls="chart-{key}"]')
+        if btn.count() and btn.get_attribute("aria-expanded") == "true":
+            btn.click()
+    spread_btn = page.locator('button[aria-controls="chart-h-spread"]')
+    expect(spread_btn).to_be_disabled()
+    expect(spread_btn).to_have_attribute("aria-expanded", "true")
+    for key in ("h-spread-raw", "h-vol", "h-fund", "h-cum"):
+        btn = page.locator(f'button[aria-controls="chart-{key}"]')
+        if btn.count() and btn.get_attribute("aria-expanded") == "false":
+            btn.click()
+    expect(spread_btn).to_be_enabled()
+
+
 def assert_free_pane_and_underwater_tooltip(page, checks) -> None:
     """The Free Capital pane starts collapsed, renders both baseline regions and
     describes the hovered bar's underwater episode."""
+    assert_multipane_controls_and_left_axis(page)
     pane = page.locator("#chart-h-free")
     toggle = page.locator('button[aria-controls="chart-h-free"]')
     expect(toggle).to_have_attribute("aria-expanded", "false")
@@ -389,20 +426,15 @@ def assert_free_pane_and_underwater_tooltip(page, checks) -> None:
         }"""
     )
     assert episodes_seen == checks["underwater_episodes"]
-    box = page.locator("#chart-h-free canvas").first.bounding_box()
+    box = page.locator("#chart-h-free").locator("td").nth(1).locator("canvas").first.bounding_box()
+    plot = box["width"]
     count = len(dates)
     tip = page.locator("#tip")
 
     def hover_bar(target):
-        """Hover one bar of the free pane, self-correcting from the tooltip date.
-
-        LWC maps the fitted logical range [0, count + rightOffset - 1] over the
-        plot area; the right price scale width is estimated, so the first guess
-        may land on a neighbouring bar and the tooltip's date steers back.
-        """
+        """Hover one bar of the free pane, self-correcting from the tooltip date."""
         index = target
         for _ in range(6):
-            plot = box["width"] - 62
             page.mouse.move(
                 box["x"] + plot * (index + 0.5) / (count + 3), box["y"] + box["height"] / 2
             )

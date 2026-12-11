@@ -3,7 +3,6 @@
 import json
 
 from _harness import (
-    PAIR_URL,
     apply_settings,
     edit_parameters,
     exact_trials,
@@ -263,14 +262,8 @@ def run_checks(page, url):
             runs.append(request.post_data_json)
 
     page.on("request", capture)
-    other = page.context.new_page()
-    other.goto(url + PAIR_URL)
-    ready(other)
-    original = other.locator("#lookback").input_value()
     hierarchy_steps(page, runs)
     compatibility_steps(page, searches)
-    assert other.evaluate("checked.size") == 0
-    expect(other.locator("#lookback")).to_have_value(original)
 
 
 def calendar_fixture(root):

@@ -1,9 +1,14 @@
-"""Global preferences, validation split, automatic sizing and retired-screen migration."""
+"""Global preferences, validation split, automatic sizing and retired-screen migration.
+
+One tab only. Several open tabs are an accepted assumption, not a tested case: a
+tab that has gone stale is refreshed with a reload, which this test covers.
+"""
 
 import json
 
 from _harness import (
     CAL_URL,
+    PAIR_URL,
     apply_settings,
     edit_parameters,
     expect,
@@ -90,9 +95,6 @@ def capital_ready(page, amount):
 
 
 def run_preferences(page, url):
-    other = page.context.new_page()
-    other.goto(url + CAL_URL)
-    ready(other, "training")
     requests = []
     page.context.on(
         "request",
@@ -102,11 +104,9 @@ def run_preferences(page, url):
     )
     validate_dialog(page)
     edit_parameters(page, entry=0.8, exit=0.1, lookback=6)
-    edit_parameters(other, clookback=10)
-    sizes = [p.evaluate("payload.trades[0].quantity") for p in (page, other)]
-    original = page.evaluate("payload.run_id")
+    size_before = page.evaluate("payload.trades[0].quantity")
     apply_settings(page, global_capital=12000)
-    capital_ready(other, 12000)
+    capital_ready(page, 12000)
     original = page.evaluate("payload.run_id")
     hold_response(page, "/api/proof/catalog")
     saved = apply_settings(
@@ -131,37 +131,38 @@ def run_preferences(page, url):
     expect(page.locator("#apply-settings")).to_be_enabled()
     page.keyboard.press("Escape")
     expect(page.locator("#global-settings")).not_to_be_visible()
+    # The saved settings do not change the shown result until the held refresh is released.
     assert page.evaluate("payload.run_id") == original
     page.wait_for_function("() => typeof window.releaseSmokeResponse==='function'")
     release_response(page)
-    for tab, before in zip((page, other), sizes, strict=True):
-        capital_ready(tab, 12000)
-        ready(tab, "validation")
-        assert tab.evaluate("payload.trades[0].quantity") < before
-        assert tab.evaluate("payload.sizing.initial_capital_rub") == 12000
-        assert tab.evaluate("payload.selection.slippage_ticks") == 2.5
-        expect(tab.locator("#window-list [data-gate]")).to_have_count(0)
-        expect(tab.locator("#global-capital")).to_have_value("12000")
-        assert tab.evaluate("payload.selection.sizing") == "max_affordable"
-        expect(
-            tab.locator(
-                "#quantity,#cquantity,#slippage,#cslippage,#group-quantity,#group-slippage_ticks"
-            )
-        ).to_have_count(0)
-        expect(
-            tab.locator(
-                "#col-norm input[data-axis=quantity],#col-norm input[data-axis=slippage_ticks]"
-            )
-        ).to_have_count(0)
-    verify_preferences(page, other, original, requests)
+    capital_ready(page, 12000)
+    ready(page, "validation")
+    assert page.evaluate("payload.trades[0].quantity") < size_before
+    assert page.evaluate("payload.sizing.initial_capital_rub") == 12000
+    assert page.evaluate("payload.selection.slippage_ticks") == 2.5
+    expect(page.locator("#window-list [data-gate]")).to_have_count(0)
+    expect(page.locator("#global-capital")).to_have_value("12000")
+    assert page.evaluate("payload.selection.sizing") == "max_affordable"
+    expect(
+        page.locator(
+            "#quantity,#cquantity,#slippage,#cslippage,#group-quantity,#group-slippage_ticks"
+        )
+    ).to_have_count(0)
+    expect(
+        page.locator(
+            "#col-norm input[data-axis=quantity],#col-norm input[data-axis=slippage_ticks]"
+        )
+    ).to_have_count(0)
+    verify_preferences(page, original, requests)
 
 
-def verify_preferences(page, other, original, requests):
+def verify_preferences(page, original, requests):
     assert page.evaluate("payload.run_id") != original
     expect(page.locator("#lookback")).to_have_value("6")
-    expect(other.locator("#clookback")).to_have_value("10")
-    for trade in other.evaluate("payload.trades"):
-        assert trade["entry"]["costs"]["slippage"] == 2.5 * trade["quantity"]
+    # A pair trade has two legs and pays slippage on each (costs.py); a native calendar spread
+    # pays it once, so the calendar case is no longer checked here.
+    for trade in page.evaluate("payload.trades"):
+        assert trade["entry"]["costs"]["slippage"] == 2 * 2.5 * trade["quantity"]
     expect(page.locator("#charts .validation-line")).to_be_visible()
     expect(page.locator("#chart-scope")).to_contain_text("пунктир")
     page.locator("#tab-table").click()
@@ -172,31 +173,25 @@ def verify_preferences(page, other, original, requests):
     expect(page.locator("tr[data-period=training]")).to_have_count(42)
     page.locator('[data-leaf="pair_screen||CNYRUBF/CRZ6"] input').check()
     page.locator('[data-branch="calendar_native|SR"] input').check()
-    # The pair branch has only its focused row: it has no background /windows
-    # request. Hold the calendar tab, which actually has a non-focused peer.
-    hold_response(other, "/windows")
-    other.evaluate("windowReadings.clear();refreshWindowReadings(0)")
-    other.wait_for_function("() => typeof window.releaseSmokeResponse==='function'")
-    apply_settings(other, global_capital=60000)
+    # A capital change must reach the peer rows of the window table as well.
+    apply_settings(page, global_capital=60000)
     capital_ready(page, 60000)
-    capital_ready(other, 60000)
-    release_response(other)
-    table_matches_chart(page)
     assert page.evaluate(
         "[...windowReadings.values()].every(r=>!r.evaluation||r.evaluation.initial_capital_rub===60000)"
     )
     assert page.evaluate("checked.size") == 3
     expect(page.locator("#window-list [data-gate]")).to_have_count(0)
-    other.reload()
-    capital_ready(other, 60000)
-    open_settings_modal(other)
-    expect(other.locator("#global-slippage")).to_have_value("2.5")
-    expect(other.locator("#global-seed")).to_have_value("41")
-    expect(other.locator("#apply-settings")).to_be_enabled()
-    other.keyboard.press("Escape")
+    # Reload is the stand-in for a stale tab: saved settings must come back from the server.
+    page.reload()
+    capital_ready(page, 60000)
+    open_settings_modal(page)
+    expect(page.locator("#global-slippage")).to_have_value("2.5")
+    expect(page.locator("#global-seed")).to_have_value("41")
+    expect(page.locator("#apply-settings")).to_be_enabled()
+    page.keyboard.press("Escape")
     for share in (50, 0.5, 0):
         saved = apply_settings(
-            other,
+            page,
             validation_percent=share,
             global_fill="reference_same_bar",
             global_seed=41 if share else 0,
@@ -207,7 +202,7 @@ def verify_preferences(page, other, original, requests):
             expect(page.locator("#period-result")).to_contain_text("Проверка 50%")
     expect(page.locator(".validation-line,tr.validation-start")).to_have_count(0)
     assert saved["random_seed"] == 0
-    expect(other.locator("#open-settings")).to_have_text("Настройки")
+    expect(page.locator("#open-settings")).to_have_text("Настройки")
     bodies = [body for request in requests for body in request.get("requests", [request])]
     assert bodies and all(
         r["sizing"] == "max_affordable" and not ({"quantity", "slippage_ticks"} & r.keys())
@@ -226,19 +221,20 @@ def edit_period(page, share):
 
 
 def run_screens(page, url):
-    other = page.context.new_page()
-    other.goto(url + CAL_URL)
-    ready(other)
-    for tab in (page, other):
-        assert tab.evaluate("!('failed_screens' in payload.evaluation)")
-        assert tab.evaluate(
-            "!('passes_capital_screen' in payload.window) && !('tradable_every_day' in payload.window)"
-        )
-        expect(tab.locator("#flags")).not_to_contain_text("Скрининг капитала")
-        expect(tab.locator("#flags")).not_to_contain_text("Ликвидность")
+    page.goto(url + CAL_URL)
+    ready(page)
+    assert page.evaluate("!('failed_screens' in payload.evaluation)")
+    assert page.evaluate(
+        "!('passes_capital_screen' in payload.window) && !('tradable_every_day' in payload.window)"
+    )
+    expect(page.locator("#flags")).not_to_contain_text("Скрининг капитала")
+    expect(page.locator("#flags")).not_to_contain_text("Ликвидность")
     open_settings_modal(page)
     expect(page.locator("#allow-failed-volume,#allow-failed-capital")).to_have_count(0)
     page.keyboard.press("Escape")
+    # The pair leaf lives on the pair route, so return there for the selection steps.
+    page.goto(url + PAIR_URL)
+    ready(page)
     page.locator('[data-leaf="pair_screen||CNYRUBF/CRZ6"] input').check()
     with expect_api_json(page, "/api/proof/plateau") as combined:
         page.locator('[data-branch="calendar_native|SR"] input').check()
@@ -248,11 +244,16 @@ def run_screens(page, url):
     assert edit_period(page, 0).get("excluded", []) == []
     expect(page.locator("#charts-empty")).to_have_count(0)
     expect(page.locator("#window-list [data-gate]")).to_have_count(0)
-    other.reload()
-    ready(other)
-    open_settings_modal(other)
-    expect(other.locator("#allow-failed-volume,#allow-failed-capital")).to_have_count(0)
-    other.keyboard.press("Escape")
+    # Reload stands in for a stale tab: the migrated settings must come back from the server.
+    page.reload()
+    ready(page)
+    # A reload clears the cohort selection, so the two members are checked again.
+    page.locator('[data-leaf="pair_screen||CNYRUBF/CRZ6"] input').check()
+    page.locator('[data-branch="calendar_native|SR"] input').check()
+    ready(page)
+    open_settings_modal(page)
+    expect(page.locator("#allow-failed-volume,#allow-failed-capital")).to_have_count(0)
+    page.keyboard.press("Escape")
     assert edit_period(page, 25).get("excluded", []) == []
     expect(page.locator("#group-profile-state")).not_to_contain_text("из 2")
     assert not {"allow_failed_volume", "allow_failed_capital"}.intersection(

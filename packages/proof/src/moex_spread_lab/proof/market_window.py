@@ -17,6 +17,7 @@ from moex_spread_lab.core.timeframes import get_timeframe
 from moex_spread_lab.strategies.pair_mean_reversion.engine import compute_rolling_z
 from moex_spread_lab.strategies.pair_screener import _session_volumes
 
+from .liquid_window import starts_at_L
 from .payload_tools import UNIT_QUANTITY, has_positive_leg_observations
 
 
@@ -71,16 +72,32 @@ def _inside_cutoff(row: dict[str, Any], through: str, intraday: bool) -> bool:
     return key <= through
 
 
+def _cap_cutoff(through: str | None, last: str) -> str:
+    """The earlier of a request cut-off and R, at the precision of each.
+
+    A date-only value means the whole session; a timestamp is exact. When both fall on
+    the same session, the timestamp is the tighter bound. Mixed precision is never
+    compared as plain strings, because `2026-06-10T12:00:00` sorts after `2026-06-10`.
+    """
+    if through is None:
+        return last
+    if len(through) == 10 and len(last) > 10:
+        return last if through >= last[:10] else through
+    if len(through) > 10 and len(last) == 10:
+        return through if through[:10] <= last else last
+    return min(through, last)
+
+
 def effective_through(spec: ReplaySpec) -> str | None:
-    """Replay cut-off: the request's `through`, never later than the liquid R."""
+    """Replay cut-off: the request's `through`, never later than the liquid R.
+
+    Same-timeframe plans cut at R's bar timestamp; other plans at R's session.
+    """
     if spec.liquid is None:
         return spec.through
-    last_session = spec.liquid.period.last_session
-    return last_session if spec.through is None else min(spec.through, last_session)
-
-
-def _from_session(row: dict[str, Any], first_session: str) -> bool:
-    return str(row.get("session_date", row["date"][:10])) >= first_session
+    plan = spec.liquid
+    last = plan.last_key if plan.exact else plan.period.last_session
+    return _cap_cutoff(spec.through, last)
 
 
 def _base_window(spec: ReplaySpec) -> tuple[Any, ...]:
@@ -101,12 +118,11 @@ def _base_window(spec: ReplaySpec) -> tuple[Any, ...]:
         }
         analysis_rows = [row for row in analysis_rows if _inside_cutoff(row, through, intraday)]
     if liquid is not None:
-        first_session = liquid.period.first_session
         series = {
             **series,
-            "rows": [row for row in series["rows"] if _from_session(row, first_session)],
+            "rows": [row for row in series["rows"] if starts_at_L(row, liquid)],
         }
-        analysis_rows = [row for row in analysis_rows if _from_session(row, first_session)]
+        analysis_rows = [row for row in analysis_rows if starts_at_L(row, liquid)]
     return (
         series,
         analysis_rows,

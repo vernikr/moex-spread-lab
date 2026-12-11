@@ -93,7 +93,12 @@ def _snapshot(spec: ReplaySpec) -> tuple[WindowSnapshot, dict[str, float]]:
         extra=(
             {}
             if spec.liquid is None
-            else {"liquid_start_session": spec.liquid.period.first_session}
+            else {
+                "liquid_start_session": (
+                    spec.liquid.first_key if spec.liquid.exact else spec.liquid.period.first_session
+                ),
+                "liquid_start_exact": spec.liquid.exact,
+            }
         ),
     )
     return snapshot, {row["date"]: row["benchmark_price"] for row in series["rows"]}
@@ -148,6 +153,10 @@ def _liquid_provenance(spec: ReplaySpec) -> dict[str, Any]:
             "last_index": plan.last_index,
             "score": plan.period.score,
             "liquidity_timeframe": plan.liquidity_timeframe,
+            "exact_bounds": plan.exact,
+            "first_key": plan.first_key or plan.period.first_session,
+            "last_key": plan.last_key or plan.period.last_session,
+            "r_t_sha256": plan.r_t_sha256,
         }
     }
 

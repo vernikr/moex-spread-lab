@@ -81,7 +81,10 @@ from proof_fixtures import fixture
 # liquidity_timeframe (global) with schema research-settings.v4. Verified: stripping
 # those two keys and projecting v4 -> v3 reproduces the previous digest exactly, so
 # every trade, aggregate and selected parameter is unchanged; only run identity moved.
-NUMERIC_DIGEST = "763f462c78dbf75de4ae273d6165159ffafe0ba0e25bfed115b4818646462654"
+# Re-recorded for #602 review: validation results now also report annualized return over
+# the whole liquid window [L, R] (annualized_returns()["window"]). Verified: removing that
+# single additive key reproduces the previous digest exactly; no trade or selection moved.
+NUMERIC_DIGEST = "4e62b2f8d6f4171575486e1d94871241bc138df3b679b64d08b9090c59feaa1d"
 ROUND_DIGITS = 9
 
 

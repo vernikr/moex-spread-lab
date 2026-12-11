@@ -20,6 +20,7 @@ from moex_spread_lab.core.settings import ResearchSettings
 from moex_spread_lab.core.w0 import W0Error, run_id
 from moex_spread_lab.strategies.pair_screener.intents import pair_price_intent_trades
 
+from .liquid_window import row_key
 from .pair_funding_replay import attach_daily_unit_funding
 
 if TYPE_CHECKING:
@@ -230,11 +231,12 @@ def _plugin_trades(
     start_session = window.extra.get("liquid_start_session")
     liquid_extra: dict[str, Any] = {}
     if start_session is not None:
+        exact = bool(window.extra.get("liquid_start_exact", False))
         start = next(
             (
                 index
                 for index, row in enumerate(analysis_rows)
-                if str(row.get("session_date", row["date"][:10])) >= str(start_session)
+                if row_key(row, exact) >= str(start_session)
             ),
             len(analysis_rows),
         )

@@ -43,6 +43,10 @@ def test_validation_uses_continuous_automatic_account_and_reports_shortfall():
     assert result["lqdt_annualized_pct"] == pytest.approx(10)
     assert result["annualized_excess_pp"] == pytest.approx(-0.4)
     assert result["cash_shortfall"] is True
+    # The window [L, R] is annualized over its own span, from its first date (issue #602).
+    window = result["window"]
+    assert window["calendar_days"] == 730
+    assert window["lqdt_annualized_pct"] == pytest.approx(10.0)
     assert evaluation.account_checks(proof) == {
         "cash_shortfall_rows": 1,
         "first_cash_shortfall_date": days[1],

@@ -307,7 +307,26 @@ def annualized_returns(
         raise W0Error("Непригодная отметка LQDT в расчётном периоде.")
     values, frees, posteds, opened, shortfalls = _account_series(proof, rows, idx)
     anchor = train_end if split.validation else start
-    a_i, b_i = idx[anchor], len(rows) - 1
+    series = (values, frees, posteds, opened)
+    result = _annualize_from(series, idx, prices, anchor, end)
+    out: dict[str, Any] = {**result, "cash_shortfall": shortfalls}
+    if split.validation:
+        # The headline above annualizes the validation span only (from the last training
+        # mark). The reported window return is over [L, R] from its first date (issue #602).
+        out["window"] = _annualize_from(series, idx, prices, start, end)
+    return out
+
+
+def _annualize_from(
+    series: tuple[Any, Any, Any, Any],
+    idx: dict[str, int],
+    prices: list[float],
+    anchor: str,
+    end: str,
+) -> dict[str, float]:
+    """One annualized wealth return from `anchor` to the last row, labelled with its span."""
+    values, frees, posteds, opened = series
+    a_i, b_i = idx[anchor], len(prices) - 1
     log_factor, any_deficit = _twr_log_factor(values, frees, posteds, opened, a_i, b_i)
     result = (
         annualize_twr(log_factor, prices[a_i], prices[b_i], anchor, end)
@@ -316,7 +335,7 @@ def annualized_returns(
     )
     if isinstance(result, str):
         raise W0Error(result)
-    return {**result, "cash_shortfall": shortfalls}
+    return dict(result)
 
 
 def missing_exposure(

@@ -12,6 +12,8 @@ funding evidence start at ``L``; that is enforced by the replay, not here.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, cast
@@ -40,10 +42,43 @@ class LiquidWindowPlan:
     last_index: int
     warmup: int
     liquidity_timeframe: str = "global"
+    # Same timeframe as the simulation: bar bounds are exact and `first_key`/`last_key`
+    # are the simulation row dates of L and R. Otherwise `[L,R]` maps by session date.
+    exact: bool = False
+    first_key: str = ""
+    last_key: str = ""
+    # Canonical hash of the liquidity evidence (date, r_t, reference position per bar).
+    r_t_sha256: str = ""
 
     @property
     def observations(self) -> int:
         return self.last_index - self.first_index + 1
+
+
+def row_key(row: Mapping[str, Any], exact: bool) -> str:
+    """Comparable key of a simulation row: the bar timestamp when `exact`, else its session date."""
+    return str(row["date"]) if exact else str(row.get("session_date", str(row["date"])[:10]))
+
+
+def starts_at_L(row: Mapping[str, Any], plan: LiquidWindowPlan) -> bool:
+    """True when the row is inside `[L, ...)` at the plan's granularity."""
+    start = plan.first_key if plan.exact else plan.period.first_session
+    return row_key(row, plan.exact) >= str(start)
+
+
+def bars_digest(rows: Sequence[Mapping[str, Any]], bars: Sequence[Any]) -> str:
+    """Canonical SHA-256 of the liquidity evidence: date, r_t and reference position per bar."""
+    payload = [
+        [
+            str(row["date"]),
+            None if bar.ratio is None else round(float(bar.ratio), 12),
+            int(bar.reference_position),
+        ]
+        for row, bar in zip(rows, bars, strict=True)
+    ]
+    return hashlib.sha256(
+        json.dumps(payload, separators=(",", ":"), allow_nan=False).encode()
+    ).hexdigest()
 
 
 def warmup_bars(axes: Mapping[str, Axis], decision_delay_bars: int) -> int:
@@ -80,6 +115,45 @@ def plan_liquid_window(
     enough complete bars before ``L`` or not enough bars inside ``[L, R]``.
     """
     first, last = session_indices(session_dates, period)
+    _check_window(first, last, period, warmup=warmup, minimum=minimum)
+    return LiquidWindowPlan(
+        period=period,
+        warmup_start=first - warmup,
+        first_index=first,
+        last_index=last,
+        warmup=warmup,
+    )
+
+
+def plan_exact_window(
+    rows: Sequence[Mapping[str, Any]],
+    period: LiquidSubPeriod,
+    *,
+    warmup: int,
+    minimum: int,
+) -> LiquidWindowPlan:
+    """Same-timeframe window: the liquidity bars are the simulation rows, so bounds stay exact."""
+    first, last = period.first_index, period.last_index
+    if not 0 <= first <= last < len(rows):
+        raise LiquidityUnavailableError(
+            f"liquid sub-period {period.first_session}..{period.last_session} points outside the bars"
+        )
+    _check_window(first, last, period, warmup=warmup, minimum=minimum)
+    return LiquidWindowPlan(
+        period=period,
+        warmup_start=first - warmup,
+        first_index=first,
+        last_index=last,
+        warmup=warmup,
+        exact=True,
+        first_key=str(rows[first]["date"]),
+        last_key=str(rows[last]["date"]),
+    )
+
+
+def _check_window(
+    first: int, last: int, period: LiquidSubPeriod, *, warmup: int, minimum: int
+) -> None:
     if first < warmup:
         raise LiquidityUnavailableError(
             f"liquid sub-period starts {period.first_session}: {first} complete bars exist "
@@ -92,13 +166,6 @@ def plan_liquid_window(
             f"liquid sub-period {period.first_session}..{period.last_session} has {observed} "
             f"bars; the search needs at least {minimum}."
         )
-    return LiquidWindowPlan(
-        period=period,
-        warmup_start=first - warmup,
-        first_index=first,
-        last_index=last,
-        warmup=warmup,
-    )
 
 
 def plan_from_series(
@@ -143,13 +210,16 @@ def plan_from_series(
         variant=settings.liquidity_period,
     )
     period = liquid_sub_period(bars, variant=settings.liquidity_period)
-    plan = plan_liquid_window(
-        [str(row["session_date"]) for row in rows],
-        period,
-        warmup=warmup_bars(axes, decision_delay_bars),
-        minimum=minimum_observations(axes),
-    )
-    return replace(plan, liquidity_timeframe=timeframe)
+    warmup = warmup_bars(axes, decision_delay_bars)
+    minimum = minimum_observations(axes)
+    digest = bars_digest(source["rows"], bars)
+    if source is series:
+        plan = plan_exact_window(rows, period, warmup=warmup, minimum=minimum)
+    else:
+        plan = plan_liquid_window(
+            [str(row["session_date"]) for row in rows], period, warmup=warmup, minimum=minimum
+        )
+    return replace(plan, liquidity_timeframe=timeframe, r_t_sha256=digest)
 
 
 def member_provenance(report: Mapping[str, Any]) -> dict[str, Any]:

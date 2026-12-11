@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import copy
 from collections import OrderedDict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
 from typing import Any, cast
@@ -14,8 +16,11 @@ import pyarrow.parquet as pq
 from moex_spread_lab.core.constants import (
     MARKET_STORE_CACHE_CAP,
 )
+from moex_spread_lab.core.w0 import sha256_bytes
 
 from .bar_types import BarSeries, DataLakeError
+from .contract_refresh import CURRENT, HISTORICAL
+from .history_reuse import query_key
 from .io import dataset_lock
 from .mart_benchmark import benchmark_marks
 from .mart_candles import candle_series, project_candle_rows
@@ -55,6 +60,41 @@ def _restore_contract(row: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+@dataclass(frozen=True, slots=True)
+class MartProvenance:
+    """Scalar input lineage of a verified generation; never exposes raw manifest dicts."""
+
+    inputs_manifest_sha256: str | None
+    benchmark_input_sha256: str
+    current_contracts_sha256: str
+    historical_contracts_sha256: str | None
+    contracts_sha256: str
+    ruonia_input_sha256: str | None
+
+    @classmethod
+    def from_manifest(cls, manifest: Mapping[str, Any]) -> MartProvenance:
+        raw_contracts: object = manifest["contract_input_sha256"]
+        if not isinstance(raw_contracts, Mapping):
+            raise DataLakeError("invalid mart contract provenance")
+        contracts = cast("Mapping[str, Any]", raw_contracts)
+        current = str(contracts[CURRENT])
+        raw_historical = contracts.get(HISTORICAL)
+        historical = None if raw_historical is None else str(raw_historical)
+        combined = (
+            sha256_bytes(f"{current}:{historical}".encode("ascii")) if historical else current
+        )
+        inputs = manifest.get("inputs_manifest_sha256")
+        ruonia = manifest.get("ruonia_input_sha256")
+        return cls(
+            inputs_manifest_sha256=None if inputs is None else str(inputs),
+            benchmark_input_sha256=str(manifest["benchmark_input_sha256"]),
+            current_contracts_sha256=current,
+            historical_contracts_sha256=historical,
+            contracts_sha256=combined,
+            ruonia_input_sha256=None if ruonia is None else str(ruonia),
+        )
+
+
 class MartReader:
     """Pin and verify a single generation; its data and cache remain immutable."""
 
@@ -62,24 +102,32 @@ class MartReader:
         self.root = root.absolute()
         self.path = mart_path if mart_path is not None else self.root / "data/mart"
         with dataset_lock(self.root):
-            self.manifest = verify_mart(self.path)
+            manifest = verify_mart(self.path)
             try:
                 self._tables = {
                     name: cast("pa.Table", cast(Any, pq.ParquetFile)(self.path / name).read())
-                    for name in self.manifest["tables"]
+                    for name in manifest["tables"]
                 }
             except (OSError, pa.ArrowException) as exc:
                 raise DataLakeError(f"cannot read mart table: {exc}") from exc
-        self.digest: str = self.manifest["mart_sha256"]
-        self.series: dict[str, dict[str, Any]] = {
-            r["path"]: r for r in self.manifest["candle_series"]
-        }
+        self.digest: str = manifest["mart_sha256"]
+        self.series: dict[str, dict[str, Any]] = {r["path"]: r for r in manifest["candle_series"]}
+        self.provenance = MartProvenance.from_manifest(manifest)
+        raw_views: object = manifest.get("history_views", [])
+        if not isinstance(raw_views, list):
+            raise DataLakeError("invalid mart history views")
+        self._history_views: tuple[dict[str, Any], ...] = tuple(
+            cast("list[dict[str, Any]]", raw_views)
+        )
+        self._history_view_by_key: dict[str, dict[str, Any]] = {}
+        for view in self._history_views:
+            self._history_view_by_key.setdefault(query_key(view["target"]), view)
         self._cache: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
         self._cache_lock = Lock()
         page_rows = _rows(self._tables["history-pages.parquet"])
         self._pages = {row["page"]: row for row in page_rows}
         self._candle_ranges = _ranges(
-            self.manifest["candle_series"], "path", self._tables["candles.parquet"]
+            manifest["candle_series"], "path", self._tables["candles.parquet"]
         )
         self._history_ranges = _ranges(page_rows, "page", self._tables["history.parquet"])
 
@@ -185,6 +233,15 @@ class MartReader:
     def history_pages(self) -> list[dict[str, Any]]:
         return list(self._pages.values())
 
+    def history_views(self) -> list[dict[str, Any]]:
+        """Return detached view documents so callers cannot mutate pinned metadata."""
+        return copy.deepcopy(list(self._history_views))
+
+    def history_view_for(self, target: dict[str, Any]) -> dict[str, Any] | None:
+        """Return a detached copy of the first view matching ``target``, if any."""
+        view = self._history_view_by_key.get(query_key(target))
+        return None if view is None else copy.deepcopy(view)
+
     def candle_columns(self, path: Path, names: tuple[str, ...]) -> dict[str, list[Any]]:
         """Return raw column values for one series without building row dictionaries."""
         relative = self._relative(path)
@@ -226,7 +283,7 @@ class MartReader:
         """Fail closed for old generations and explicitly absent source data."""
         if RUONIA_TABLE not in self._tables:
             raise DataLakeError("mart lacks RUONIA snapshot; run build-mart")
-        if self.manifest["ruonia_input_sha256"] is None:
+        if self.provenance.ruonia_input_sha256 is None:
             raise DataLakeError("RUONIA is absent from the data mart")
 
     def ruonia_rates(self) -> tuple[list[str], dict[str, float]]:

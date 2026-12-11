@@ -277,7 +277,7 @@ class ProofService:
         manifest_sha = (
             manifest.get("manifest_sha256")
             if manifest is not None
-            else (mart.manifest.get("inputs_manifest_sha256") if mart is not None else None)
+            else (mart.provenance.inputs_manifest_sha256 if mart is not None else None)
         )
         if manifest_sha is not None and "manifest_sha256" not in result:
             result = {**result, "manifest_sha256": manifest_sha}

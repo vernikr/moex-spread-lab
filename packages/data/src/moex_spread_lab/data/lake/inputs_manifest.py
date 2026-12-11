@@ -404,7 +404,7 @@ def coverage_health_from_mart(
         raise DataLakeError("active mart inputs manifest is missing")
     digest = manifest.get("manifest_sha256")
     body = {key: value for key, value in manifest.items() if key != "manifest_sha256"}
-    if digest != mart.manifest.get("inputs_manifest_sha256") or digest != sha256_bytes(
+    if digest != mart.provenance.inputs_manifest_sha256 or digest != sha256_bytes(
         canonical_bytes(body)
     ):
         raise DataLakeError("active mart inputs manifest does not match the verified generation")

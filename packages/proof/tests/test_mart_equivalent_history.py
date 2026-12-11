@@ -1,14 +1,20 @@
 """Proof consumers retain the original response lineage through an equivalent query view."""
 
 import json
+import shutil
 
 import pytest
 
+from moex_spread_lab.core.w0 import canonical_bytes, sha256_bytes
 from moex_spread_lab.data.lake.history_refresh import HISTORY_REQUIREMENTS
 from moex_spread_lab.data.lake.history_reuse import VIEWS_PATH, find_equivalent_history
 from moex_spread_lab.data.lake.inputs_manifest import build_inputs_manifest
 from moex_spread_lab.data.lake.refresh_publication import publish_mart
-from moex_spread_lab.strategies.mart_sources import mart_fetch_history, mart_history_batch
+from moex_spread_lab.strategies.mart_sources import (
+    mart_fetch_history,
+    mart_history_batch,
+    mart_input_hashes,
+)
 from test_history_reuse import source_fixture
 from test_mart_builder import _fixture
 
@@ -54,6 +60,67 @@ def test_individual_and_batch_consume_original_pages_with_lineage(workspace):
     assert result["page_cache"][0]["page"].startswith("data/spread-history-cache/")
     with mart_history_batch(root) as read:
         assert read(directory, target["secid"], target["from"], target["till"]) == result
+
+
+def test_consumer_lineage_mutation_does_not_poison_shared_reader(workspace):
+    root, target, view = workspace
+    directory = root / "data" / target["folder"]
+    args = (root, directory, target["secid"], target["from"], target["till"])
+    first = mart_fetch_history(*args)
+    assert first is not None
+    expected_rows = first["rows"]
+    first["source"]["equivalent_query"]["target"]["secid"] = "MUTATED"
+    first["source"]["equivalent_query"]["pages"].clear()
+
+    second = mart_fetch_history(*args)
+    assert second is not None
+    assert second["rows"] == expected_rows
+    assert second["source"]["equivalent_query"] == view
+
+
+def test_reader_history_views_are_detached_and_lookup_keeps_first_match(workspace):
+    from moex_spread_lab.data.lake.mart_reader import MartReader
+
+    root, target, view = workspace
+    reader = MartReader(root)
+    assert not hasattr(reader, "manifest")
+    query = {k: target[k] for k in ("folder", "secid", "from", "till")}
+
+    views = reader.history_views()
+    assert views == [view]
+    views[0]["target"]["secid"] = "MUTATED"
+    views[0]["pages"].clear()
+    assert reader.history_views() == [view]
+
+    found = reader.history_view_for(query)
+    assert found == view
+    assert found is not None
+    found["source"]["secid"] = "MUTATED"
+    found["pages"][0]["sha256"] = "0" * 64
+    assert reader.history_view_for(query) == view
+    assert reader.history_view_for({**query, "secid": "OTHER"}) is None
+
+    dup_dir = root / "data/mart-dup"
+    shutil.copytree(root / "data/mart", dup_dir)
+    manifest_path = dup_dir / "mart-manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    later = {**view, "target": dict(view["target"]), "pages": []}
+    manifest["history_views"] = [view, later]
+    manifest.pop("mart_sha256")
+    manifest["mart_sha256"] = sha256_bytes(canonical_bytes(manifest))
+    manifest_path.write_text(json.dumps(manifest))
+    assert MartReader(root, dup_dir).history_view_for(query) == view
+
+
+def test_consumer_input_hashes_match_signed_generation(workspace):
+    root, _, _ = workspace
+    manifest = json.loads((root / "data/mart/mart-manifest.json").read_text())
+    contracts = manifest["contract_input_sha256"]
+    assert mart_input_hashes(root) == {
+        "benchmark_sha256": manifest["benchmark_input_sha256"],
+        "contracts_sha256": contracts["data/w1/current-intake.json"],
+        "historical_contracts_sha256": contracts.get("data/w1/historical-contracts.json"),
+    }
 
 
 def test_raw_corruption_blocks_rebuild_not_the_pinned_verified_generation(workspace):

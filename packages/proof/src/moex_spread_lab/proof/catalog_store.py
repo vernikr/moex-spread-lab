@@ -352,7 +352,7 @@ def _mart_catalog_payload(
         raise W0Error("Data Mart changed during catalog materialization")
     mart.require_ruonia()
     code_digest = _code_digest.math_code_digest()
-    ruonia_digest = mart.manifest.get("ruonia_input_sha256")
+    ruonia_digest = mart.provenance.ruonia_input_sha256
     hit = _read_valid_base_catalog(service.root, mart_sha256, code_digest, ruonia_digest)
     if hit is not None:
         return project_base_catalog(hit, settings, mart_sha256)

@@ -1,16 +1,24 @@
 from __future__ import annotations
 
 import json
+import re
+from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
+from moex_spread_lab.core.w0 import canonical_bytes, sha256_bytes
 from moex_spread_lab.data.iss import iss_http
 from moex_spread_lab.data.lake.bar_types import DataLakeError
-from moex_spread_lab.data.lake.inputs_manifest import build_inputs_manifest
+from moex_spread_lab.data.lake.inputs_manifest import (
+    build_inputs_manifest,
+    coverage_health_from_mart,
+)
 from moex_spread_lab.data.lake.legacy_series import LegacyJsonBarStore
 from moex_spread_lab.data.lake.mart_builder import build_mart
-from moex_spread_lab.data.lake.mart_reader import MartReader
+from moex_spread_lab.data.lake.mart_reader import MartProvenance, MartReader
 from test_mart_builder import _fixture
 
 
@@ -52,6 +60,94 @@ def test_reader_parity_and_no_source_reads_after_open(tmp_path, monkeypatch):
     assert {row["secid"] for row in reader.contracts()} == {"NEAR", "FAR"}
     with pytest.raises(DataLakeError, match="not registered"):
         reader.read(tmp_path / "missing.json")
+
+
+def test_reader_exposes_frozen_scalar_provenance_without_public_manifest(
+    tmp_path: Path,
+) -> None:
+    _fixture(tmp_path)
+    inputs = build_inputs_manifest(
+        tmp_path,
+        registry=[{"pair_id": "NEAR/FAR", "near": "NEAR", "far": "FAR"}],
+        timeframes=["1d"],
+        as_of="2026-01-04",
+    )
+    (tmp_path / "data/w1/inputs-manifest.json").write_text(json.dumps(inputs))
+    build_mart(tmp_path, tmp_path / "data/mart")
+    reader = MartReader(tmp_path)
+
+    assert not hasattr(reader, "manifest")
+    assert "_manifest" not in reader.__dict__
+    prov = reader.provenance
+    assert prov.inputs_manifest_sha256 == inputs["manifest_sha256"]
+    assert re.fullmatch(r"[0-9a-f]{64}", prov.benchmark_input_sha256)
+    assert re.fullmatch(r"[0-9a-f]{64}", prov.current_contracts_sha256)
+    assert prov.historical_contracts_sha256 is None or re.fullmatch(
+        r"[0-9a-f]{64}", prov.historical_contracts_sha256
+    )
+    assert prov.ruonia_input_sha256 is None
+    mutable = cast("Any", prov)
+    with pytest.raises(FrozenInstanceError):
+        mutable.benchmark_input_sha256 = "0" * 64
+    with pytest.raises(FrozenInstanceError):
+        mutable.ruonia_input_sha256 = "1" * 64
+    with pytest.raises(DataLakeError, match="absent"):
+        reader.require_ruonia()
+    health = coverage_health_from_mart(tmp_path, reader)
+    assert health["published"] is True
+    assert health["manifest_sha256"] == inputs["manifest_sha256"]
+
+
+def test_provenance_preserves_optional_none_and_combines_contract_inputs() -> None:
+    cur, hist, bench, inputs = "a" * 64, "b" * 64, "c" * 64, "d" * 64
+    base = {
+        "inputs_manifest_sha256": inputs,
+        "benchmark_input_sha256": bench,
+        "contract_input_sha256": {"data/w1/current-intake.json": cur},
+    }
+    current_only = MartProvenance.from_manifest(base)
+    assert current_only.contracts_sha256 == cur
+    assert current_only.historical_contracts_sha256 is None
+    assert current_only.ruonia_input_sha256 is None
+
+    explicit_null = MartProvenance.from_manifest({**base, "ruonia_input_sha256": None})
+    assert explicit_null.ruonia_input_sha256 is None
+
+    combined = MartProvenance.from_manifest(
+        {
+            **base,
+            "contract_input_sha256": {
+                "data/w1/current-intake.json": cur,
+                "data/w1/historical-contracts.json": hist,
+            },
+            "ruonia_input_sha256": "e" * 64,
+        }
+    )
+    assert combined.historical_contracts_sha256 == hist
+    assert combined.contracts_sha256 == sha256_bytes(f"{cur}:{hist}".encode("ascii"))
+    assert combined.ruonia_input_sha256 == "e" * 64
+    assert combined.inputs_manifest_sha256 == inputs
+
+
+def test_old_generation_provenance_reports_missing_ruonia_key_as_none(tmp_path: Path) -> None:
+    _fixture(tmp_path)
+    rates = tmp_path / "data/benchmark-cache/CBR_RUONIA.json"
+    rates.parent.mkdir(parents=True)
+    rates.write_text(json.dumps({"rows": [{"date": "2026-01-01", "rate": 15.0}]}))
+    build_mart(tmp_path, tmp_path / "data/mart")
+    manifest_path = tmp_path / "data/mart/mart-manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["tables"].pop("ruonia.parquet")
+    manifest.pop("ruonia_input_sha256")
+    (tmp_path / "data/mart/ruonia.parquet").unlink()
+    manifest.pop("mart_sha256")
+    manifest["mart_sha256"] = sha256_bytes(canonical_bytes(manifest))
+    manifest_path.write_text(json.dumps(manifest))
+
+    reader = MartReader(tmp_path)
+    assert reader.provenance.ruonia_input_sha256 is None
+    with pytest.raises(DataLakeError, match="run build-mart"):
+        reader.require_ruonia()
 
 
 def test_reader_rejects_corrupt_generation(tmp_path):

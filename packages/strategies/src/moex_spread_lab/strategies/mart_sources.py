@@ -9,7 +9,6 @@ their JSON fallback.
 
 from __future__ import annotations
 
-import hashlib
 import math
 import re
 import threading
@@ -29,11 +28,14 @@ from moex_spread_lab.data.iss.iss_http import (
     IssHistoryError,
     history_url,
 )
-from moex_spread_lab.data.lake.history_reuse import query_key
 from moex_spread_lab.data.lake.io import dataset_lock
 from moex_spread_lab.data.lake.mart_history_views import read_mart_history_view
 from moex_spread_lab.data.lake.mart_manifest import MartSignature, mart_signature
-from moex_spread_lab.data.lake.mart_reader import MartReader, acquire_mart_reader
+from moex_spread_lab.data.lake.mart_reader import (
+    MartProvenance,
+    MartReader,
+    acquire_mart_reader,
+)
 
 _CURRENT_VINTAGES = frozenset({"current_snapshot", "fixture"})
 
@@ -44,6 +46,7 @@ class MartIndex:
 
     reader: MartReader
     digest: str
+    provenance: MartProvenance
     pages_by_dir: dict[str, dict[str, dict[str, Any]]]
     contracts_by_secid: dict[str, dict[str, Any]]
     current_contracts: tuple[dict[str, Any], ...]
@@ -77,6 +80,7 @@ def _build_index(reader: MartReader) -> MartIndex:
     return MartIndex(
         reader=reader,
         digest=reader.digest,
+        provenance=reader.provenance,
         pages_by_dir=pages_by_dir,
         contracts_by_secid=by_secid,
         current_contracts=current or tuple(contracts),
@@ -152,7 +156,7 @@ def mart_file_available(root: Path, path: Path) -> bool | None:
     # A verified equivalent query has no relabelled raw page on disk. Recognize
     # only its exact logical entry point, then recheck the bound original pages
     # just as the history reader does. Never grant a neighbouring query or page.
-    for view in index.reader.manifest.get("history_views", []):
+    for view in index.reader.history_views():
         target = view["target"]
         entry = (
             Path("data")
@@ -302,14 +306,7 @@ def _fetch_index_history(
         "from": query.from_date,
         "till": query.till_date,
     }
-    view = next(
-        (
-            v
-            for v in index.reader.manifest.get("history_views", [])
-            if query_key(v["target"]) == query_key(target)
-        ),
-        None,
-    )
+    view = index.reader.history_view_for(target)
     if view is not None:
         try:
             all_rows, hashes = read_mart_history_view(index.reader, view)
@@ -406,13 +403,7 @@ def mart_pair_contracts(
             )
         except W0Error as exc:
             raise error(str(exc)) from exc
-    contract_hashes = index.reader.manifest["contract_input_sha256"]
-    cur_sha = str(contract_hashes["data/w1/current-intake.json"])
-    hist_sha = contract_hashes.get("data/w1/historical-contracts.json")
-    combined = (
-        hashlib.sha256(f"{cur_sha}:{hist_sha}".encode("ascii")).hexdigest() if hist_sha else cur_sha
-    )
-    return selected, combined
+    return selected, index.provenance.contracts_sha256
 
 
 def mart_benchmark_marks_for(benchmark_path: Path) -> tuple[list[str], dict[str, float]] | None:
@@ -432,18 +423,18 @@ def mart_benchmark_rows_for(
     index = active_mart_index(root)
     if index is None:
         return None
-    return index.benchmark_rows, str(index.reader.manifest["benchmark_input_sha256"])
+    return index.benchmark_rows, index.provenance.benchmark_input_sha256
 
 
 def mart_input_hashes(root: Path) -> dict[str, str | None] | None:
     index = active_mart_index(root)
     if index is None:
         return None
-    contract_hashes = index.reader.manifest["contract_input_sha256"]
+    prov = index.provenance
     return {
-        "benchmark_sha256": str(index.reader.manifest["benchmark_input_sha256"]),
-        "contracts_sha256": str(contract_hashes["data/w1/current-intake.json"]),
-        "historical_contracts_sha256": contract_hashes.get("data/w1/historical-contracts.json"),
+        "benchmark_sha256": prov.benchmark_input_sha256,
+        "contracts_sha256": prov.current_contracts_sha256,
+        "historical_contracts_sha256": prov.historical_contracts_sha256,
     }
 
 

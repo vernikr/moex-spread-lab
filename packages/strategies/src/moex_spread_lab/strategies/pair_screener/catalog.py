@@ -425,7 +425,7 @@ def catalog(
     manifest_sha = (
         manifest.get("manifest_sha256")
         if manifest
-        else (mart.manifest.get("inputs_manifest_sha256") if mart is not None else None)
+        else (mart.provenance.inputs_manifest_sha256 if mart is not None else None)
     )
     return {
         "timeframe": timeframe,

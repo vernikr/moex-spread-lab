@@ -136,7 +136,7 @@ def _mart_calendar_provenance(root: Path, names: dict[str, str | None]) -> dict[
         if val:
             provenance[f"{label}_sha256"] = val
     mart = active_mart(root)
-    if mart is not None and (digest := mart.manifest.get("ruonia_input_sha256")):
+    if mart is not None and (digest := mart.provenance.ruonia_input_sha256):
         provenance["ruonia_sha256"] = digest
     return provenance
 

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from moex_spread_lab.core.liquidity import (
     LiquidityUnavailableError,
@@ -138,8 +138,15 @@ def plan_from_rows(
     )
 
 
+def member_provenance(report: Mapping[str, Any]) -> dict[str, Any]:
+    """Per-member liquid `[L,R]` for a cohort row; empty for full history so it stays unchanged."""
+    window = cast(Mapping[str, Any], report.get("provenance") or {}).get("liquid_window")
+    return {} if window is None else {"liquid_window": window}
+
+
 __all__ = [
     "LiquidWindowPlan",
+    "member_provenance",
     "minimum_observations",
     "plan_from_rows",
     "plan_liquid_window",

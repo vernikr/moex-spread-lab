@@ -8,6 +8,7 @@ warmup and length rules, the cut, the account start and the evaluation split run
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -84,6 +85,9 @@ def test_cut_window_bounds_series_ledger_trades_and_evaluation(root: Path) -> No
         assert dates[FIRST] <= trade["exit"]["date"][:10] <= dates[LAST]
     assert res["evaluation"]["periods"]["training"] == [dates[FIRST], dates[LAST]]
     assert len(res["series"]) < len(base["series"])
+    # Annualization spans the liquid window's own dated range, not the full history.
+    span = date.fromisoformat(dates[LAST]) - date.fromisoformat(dates[FIRST])
+    assert res["evaluation"]["result"]["calendar_days"] == span.days
 
 
 def test_liquid_setting_changes_run_identity_and_is_deterministic(root: Path) -> None:
@@ -101,3 +105,57 @@ def test_liquid_setting_changes_run_identity_and_is_deterministic(root: Path) ->
         second = _run(root)
     assert first["run_id"] == second["run_id"]
     assert first["run_id"] != base["run_id"]
+
+
+def test_search_and_evaluation_stay_inside_the_liquid_window(root: Path) -> None:
+    base = _run(root)
+    dates = [row["date"] for row in base["series"]]
+    save_settings(root, {"liquidity_period": "kadane_discrete", "validation_percent": 30})
+    lo, hi = dates[FIRST], dates[LAST]
+    with (
+        patch(
+            "moex_spread_lab.proof.liquid_window.liquid_sub_period",
+            side_effect=lambda bars, variant: _period_from(dates),
+        ),
+        patch("moex_spread_lab.proof.liquid_window.warmup_bars", return_value=0),
+    ):
+        report = research_run(ProofService(root), PAIR, optimize=True, include_plateau=False)
+        periods = report["evaluation"]["periods"]
+        assert lo <= periods["training"][0] and periods["training"][-1] <= hi
+        if periods["validation"] is not None:
+            assert lo <= periods["validation"][0] and periods["validation"][-1] <= hi
+            assert periods["training"][-1] < periods["validation"][0]
+        assert report["group"]["liquidity_period"] == "kadane_discrete"
+        for member in report["group"]["members"]:
+            assert member["liquid_window"]["first_session"] == lo
+            assert member["liquid_window"]["last_session"] == hi
+        final_request = {**PAIR, "parameters": report["selected_parameters"]}
+        final = research_run(
+            ProofService(root), final_request, optimize=False, include_plateau=False
+        )
+    assert all(lo <= row["date"] <= hi for row in final["series"])
+    assert final["provenance"]["liquid_window"]["first_session"] == lo
+
+
+def test_full_span_liquid_window_still_changes_run_identity(root: Path) -> None:
+    base = _run(root)
+    dates = [row["date"] for row in base["series"]]
+    save_settings(root, {"liquidity_period": "kadane_discrete"})
+    full_span = LiquidSubPeriod(
+        variant="kadane_discrete",
+        first_index=0,
+        last_index=len(dates) - 1,
+        first_session=dates[0],
+        last_session=dates[-1],
+        score=float(len(dates)),
+    )
+    with (
+        patch(
+            "moex_spread_lab.proof.liquid_window.liquid_sub_period",
+            return_value=full_span,
+        ),
+        patch("moex_spread_lab.proof.liquid_window.warmup_bars", return_value=0),
+    ):
+        spanning = _run(root)
+    assert [row["date"] for row in spanning["series"]] == dates
+    assert spanning["run_id"] != base["run_id"]

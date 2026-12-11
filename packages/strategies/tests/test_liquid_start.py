@@ -94,7 +94,9 @@ def test_warmup_before_l_makes_an_entry_possible_on_the_first_liquid_bar() -> No
     without_warmup = _entries(_window(rows[start:]))
     assert rows[start]["date"] in with_warmup
     assert rows[start]["date"] not in without_warmup
-    assert without_warmup == [] or all(day >= rows[start]["date"] for day in without_warmup)
+    # Without warmup the z-score has no history until LOOKBACK bars into the slice, so any
+    # entry must come no earlier than that. This is the exact floor, not a vacuous bound.
+    assert all(day >= rows[start + LOOKBACK]["date"] for day in without_warmup)
 
 
 def test_liquid_start_index_is_validated() -> None:

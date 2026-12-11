@@ -185,6 +185,13 @@ def _notes_block(spec: PairPayloadSpec, far: str) -> list[str]:
 
 
 def _run_identity(spec: PairPayloadSpec, payload: dict[str, Any]) -> str:
+    # A liquid sub-period is part of the result identity even when it spans the full history.
+    # `full` carries no liquid provenance, so its identity stays byte-for-byte unchanged.
+    liquid_identity = (
+        {"liquid_window": spec.provenance["liquid_window"]}
+        if "liquid_window" in spec.provenance
+        else {}
+    )
     funding_evidence = (
         {
             "funding_evidence": {
@@ -199,6 +206,7 @@ def _run_identity(spec: PairPayloadSpec, payload: dict[str, Any]) -> str:
             "selection": payload["selection"],
             "daily": payload["series"],
             **funding_evidence,
+            **liquid_identity,
             "source_hashes": {
                 key: value
                 for key, value in spec.provenance.items()

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.strategies.calendar.calendar_spreads import CalendarData
 
+from .liquid_window import member_provenance
 from .proof_kernel import StudyWindow, clamped_case
 from .request_validation import compact_result
 from .strategy_catalog import get_strategy_axes
@@ -178,6 +179,7 @@ def worker_report_cohort(
                         "run_id": single["run_id"],
                         "evaluation": single["evaluation"],
                         "window_reading": compact_result(single),
+                        **member_provenance(single),
                     },
                     exec_ref,
                     single,

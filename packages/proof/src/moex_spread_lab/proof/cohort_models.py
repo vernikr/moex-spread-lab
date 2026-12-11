@@ -11,6 +11,7 @@ from moex_spread_lab.core.settings import EvaluationSplit, ResearchSettings
 from moex_spread_lab.core.w0 import W0Error
 
 from .landscape import Landscape, lamps, probe_points
+from .liquid_window import member_provenance
 from .request_validation import compact_result
 from .worker_metrics import measure_phase
 
@@ -148,6 +149,7 @@ class Cohort:
                         "run_id": single["run_id"],
                         "evaluation": single["evaluation"],
                         "window_reading": compact_result(single),
+                        **member_provenance(single),
                     }
                 )
             except (W0Error, OSError) as exc:

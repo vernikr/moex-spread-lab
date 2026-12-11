@@ -280,7 +280,7 @@ def test_peak_and_incomplete_samples(monkeypatch):
     monkeypatch.setattr(routes_dev, "pool_snapshot", lambda *args, **kwargs: next(values))
     sampler = routes_dev.WorkerRSSSampler(object())
     for _ in range(3):
-        sampler._sample()
+        sampler.sample_once()
     assert sampler.snapshot() == {
         "sample_interval_ms": 100,
         "samples": 2,
@@ -301,8 +301,64 @@ def test_disabled_and_exception_cleanup(monkeypatch):
         assert disabled is None
     with pytest.raises(ValueError), routes_dev.sample_worker_rss(object(), True) as sampler:
         raise ValueError("failure")
-    assert sampler is not None and not sampler.thread.is_alive()
+    assert sampler is not None and not sampler.is_alive()
     assert sampler.snapshot()["samples"] >= 1
+    settled = sampler.snapshot()
+    sampler.close()  # idempotent: no second final sample after exceptional exit
+    assert sampler.snapshot() == settled
+    with pytest.raises(RuntimeError, match="already closed"):
+        sampler.start()
+
+
+def test_close_without_start_is_idempotent_and_forbids_late_start():
+    sampler = routes_dev.WorkerRSSSampler(object())
+    sampler.close()
+    sampler.close()
+    assert not sampler.is_alive()
+    assert sampler.snapshot()["samples"] == 0
+    assert sampler.snapshot()["sampler_stopped"] is True
+    with pytest.raises(RuntimeError, match="already closed"):
+        sampler.start()
+
+
+def test_stuck_sampler_skips_final_sample_and_reports_unstopped(monkeypatch):
+    entered = threading.Event()
+    release = threading.Event()
+    drained = threading.Event()
+    calls = 0
+
+    def blocking_snapshot(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        try:
+            if calls == 1:
+                entered.set()
+                release.wait(timeout=5)
+        finally:
+            drained.set()
+        return {"worker_resources": {"complete": True, "rss_kb": 64, "sampled_workers": 1}}
+
+    # join(0) is a pure liveness check: no wall-clock sleep needed to test the stuck path.
+    monkeypatch.setattr(routes_dev, "DEV_PROBE_RSS_JOIN_S", 0)
+    monkeypatch.setattr(routes_dev, "pool_snapshot", blocking_snapshot)
+    sampler = routes_dev.WorkerRSSSampler(object(), interval=0.01)
+    sampler.start()
+    try:
+        assert entered.wait(timeout=2)
+        sampler.close()
+        assert calls == 1  # no main-thread sample while the worker is still inside pool_snapshot
+        assert sampler.is_alive()
+        assert sampler.snapshot() == {
+            "sample_interval_ms": 10,
+            "samples": 0,
+            "incomplete_samples": 0,
+            "max_workers_sampled": 0,
+            "sampler_stopped": False,
+            "peak_sampled_pool_rss_kb": None,
+        }
+    finally:
+        release.set()
+    assert drained.wait(timeout=2)
 
 
 def test_probe_p95_reports_the_maximum_honestly_for_small_repeats() -> None:

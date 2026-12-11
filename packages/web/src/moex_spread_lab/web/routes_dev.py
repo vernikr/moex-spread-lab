@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from moex_spread_lab.core import _fastcore_loader
-from moex_spread_lab.core.constants import HEALTH_GIT_TTL_S
+from moex_spread_lab.core.constants import DEV_PROBE_RSS_JOIN_S, HEALTH_GIT_TTL_S
 from moex_spread_lab.core.derived_cache import collect_cache_metrics
 from moex_spread_lab.core.settings import settings_with_override
 from moex_spread_lab.core.w0 import W0Error
@@ -146,10 +146,32 @@ class WorkerRSSSampler:
         self.incomplete = 0
         self.peak_kb: int | None = None
         self.max_workers = 0
-        self.stop = threading.Event()
-        self.thread = threading.Thread(target=self._run, daemon=True, name="probe-worker-rss")
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True, name="probe-worker-rss")
+        self._closed = False
 
-    def _sample(self) -> None:
+    def start(self) -> None:
+        """Start polling once; a closed sampler cannot be restarted."""
+        if self._closed:
+            raise RuntimeError("WorkerRSSSampler is already closed")
+        if self._thread.ident is None:
+            self._thread.start()
+
+    def close(self) -> None:
+        """Idempotent stop + bounded join; drain once only after the worker exits."""
+        if self._closed:
+            return
+        self._closed = True
+        self._stop.set()
+        if self._thread.ident is not None:
+            self._thread.join(timeout=DEV_PROBE_RSS_JOIN_S)
+            if not self._thread.is_alive():
+                self.sample_once()
+
+    def is_alive(self) -> bool:
+        return self._thread.is_alive()
+
+    def sample_once(self) -> None:
         try:
             census = pool_snapshot(self.store, resources=True)["worker_resources"]
             if not census["complete"] or census["rss_kb"] is None:
@@ -163,9 +185,9 @@ class WorkerRSSSampler:
             self.incomplete += 1
 
     def _run(self) -> None:
-        while not self.stop.is_set():
-            self._sample()
-            self.stop.wait(self.interval)
+        while not self._stop.is_set():
+            self.sample_once()
+            self._stop.wait(self.interval)
 
     def snapshot(self) -> dict[str, Any]:
         return {
@@ -173,7 +195,7 @@ class WorkerRSSSampler:
             "samples": self.samples,
             "incomplete_samples": self.incomplete,
             "max_workers_sampled": self.max_workers,
-            "sampler_stopped": not self.thread.is_alive(),
+            "sampler_stopped": not self.is_alive(),
             "peak_sampled_pool_rss_kb": self.peak_kb,
         }
 
@@ -184,14 +206,11 @@ def sample_worker_rss(store: Any, enabled: bool) -> Generator[WorkerRSSSampler |
         yield None
         return
     sampler = WorkerRSSSampler(store)
-    sampler.thread.start()
+    sampler.start()
     try:
         yield sampler
     finally:
-        sampler.stop.set()
-        sampler.thread.join(timeout=3)
-        if not sampler.thread.is_alive():
-            sampler._sample()
+        sampler.close()
 
 
 _GIT_STATE: dict[Path, tuple[float, str | None, str | None]] = {}

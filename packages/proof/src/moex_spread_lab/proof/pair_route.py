@@ -16,6 +16,7 @@ from moex_spread_lab.core.contracts import (
     WindowSnapshot,
     plugin_is_builtin,
 )
+from moex_spread_lab.core.liquidity import LiquidityUnavailableError
 from moex_spread_lab.core.settings import DEFAULT_RESEARCH_SETTINGS, ResearchSettings
 from moex_spread_lab.core.timeframes import get_timeframe
 from moex_spread_lab.core.universe import PAIR_UNIVERSE
@@ -28,6 +29,7 @@ from moex_spread_lab.strategies.pair_screener import (
     _pair,
     _parameters,
     execution_settings,
+    pair_price_inputs,
 )
 from moex_spread_lab.strategies.pair_screener import (
     catalog as _pair_catalog,
@@ -145,6 +147,7 @@ def _liquid_provenance(spec: ReplaySpec) -> dict[str, Any]:
             "first_index": plan.first_index,
             "last_index": plan.last_index,
             "score": plan.period.score,
+            "liquidity_timeframe": plan.liquidity_timeframe,
         }
     }
 
@@ -298,37 +301,63 @@ def _pair_source_hashes(inputs: Any) -> dict[str, Any]:
     }
 
 
-def _liquid_plan_for(
-    prepared: tuple[Any, ...],
-    settings: ResearchSettings,
-    pair: dict[str, Any],
-    plugin: Any,
-    price_strategy: bool,
-    fill: str,
-    plans: dict[int, Any],
-) -> Any:
-    """Liquid plan for this fill's decision delay (warmup depends on it); None = full history."""
-    if settings.liquidity_period == "full":
-        return None
-    if not price_strategy:
-        raise W0Error("Ликвидный период пока не поддерживается для стратегий фандинга.")
-    from .liquid_window import plan_from_rows
-    from .strategy_catalog import get_strategy_axes, get_strategy_registry
+class LiquidPlanner:
+    """Liquid `[L,R]` plans for one pair request: one per decision delay, other timeframes read once."""
 
-    delay, _ = PRICE_FILLS[fill]
-    if delay not in plans:
-        series = prepared[0]
-        axes = get_strategy_axes(get_strategy_registry())[plugin.strategy_id]
-        plans[delay] = plan_from_rows(
-            series["rows"],
-            series["contracts"][pair["near"]],
-            series["contracts"][pair["far"]],
-            settings,
-            axes,
-            series["timeframe"],
-            delay,
-        )
-    return plans[delay]
+    def __init__(self, inputs: Any, funding: Any, pair: dict[str, Any]) -> None:
+        self._inputs = inputs
+        self._funding = funding
+        self._pair = pair
+        self._plans: dict[int, Any] = {}
+        self._liquidity: dict[str, Any] = {}
+
+    def _liquidity_series(self, timeframe: str) -> Any:
+        """Normalized rows at the liquidity timeframe; missing data is unavailable, never a fallback."""
+        if timeframe not in self._liquidity:
+            try:
+                series, _ = pair_price_inputs(
+                    self._inputs, self._pair, self._funding, timeframe=timeframe
+                )
+            except (W0Error, OSError) as exc:
+                raise LiquidityUnavailableError(
+                    f"liquidity timeframe {timeframe} data is missing for this pair"
+                ) from exc
+            self._liquidity[timeframe] = series
+        return self._liquidity[timeframe]
+
+    def plan_for(
+        self,
+        prepared: tuple[Any, ...],
+        settings: ResearchSettings,
+        plugin: Any,
+        price_strategy: bool,
+        fill: str,
+    ) -> Any:
+        """Liquid plan for this fill's decision delay (warmup depends on it); None = full history."""
+        if settings.liquidity_period == "full":
+            return None
+        if not price_strategy:
+            raise W0Error("Ликвидный период пока не поддерживается для стратегий фандинга.")
+        from .liquid_window import plan_from_series
+        from .strategy_catalog import get_strategy_axes, get_strategy_registry
+
+        delay, _ = PRICE_FILLS[fill]
+        if delay not in self._plans:
+            series = prepared[0]
+            other = None
+            if settings.liquidity_timeframe not in ("global", series["timeframe"]):
+                other = self._liquidity_series(settings.liquidity_timeframe)
+            axes = get_strategy_axes(get_strategy_registry())[plugin.strategy_id]
+            self._plans[delay] = plan_from_series(
+                series,
+                other,
+                self._pair["near"],
+                self._pair["far"],
+                settings,
+                axes,
+                delay,
+            )
+        return self._plans[delay]
 
 
 def _plan_cache(
@@ -390,7 +419,7 @@ def prepare_pair(
     def cache_for(plan_key: Any) -> dict[str, Any]:
         return _plan_cache(base_cache, plan_caches, plan_key)
 
-    liquid_plans: dict[int, Any] = {}
+    liquid_planner = LiquidPlanner(inputs, funding, pair)
 
     last: dict[str, Any] = {}
 
@@ -414,14 +443,12 @@ def prepare_pair(
             if carry_plugin is None
             else _plugin_parameters(carry_plugin, request, pair, settings)
         )
-        liquid = _liquid_plan_for(
+        liquid = liquid_planner.plan_for(
             prepared,
             settings,
-            pair,
             base_cache.get("plugin"),
             price_strategy,
             cast(str, execution["fill"]),
-            liquid_plans,
         )
         spec = ReplaySpec(
             inputs=inputs,

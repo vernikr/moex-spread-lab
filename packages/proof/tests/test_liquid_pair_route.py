@@ -84,6 +84,10 @@ def test_cut_window_bounds_series_ledger_trades_and_evaluation(root: Path) -> No
         assert dates[FIRST] <= trade["entry"]["date"][:10] <= dates[LAST]
         assert dates[FIRST] <= trade["exit"]["date"][:10] <= dates[LAST]
     assert res["evaluation"]["periods"]["training"] == [dates[FIRST], dates[LAST]]
+    # Every LQDT benchmark mark used by the metrics is taken inside [L, R].
+    for row in res["ledger"]:
+        mark = (row.get("benchmark_mark_date") or row["date"])[:10]
+        assert dates[FIRST] <= mark <= dates[LAST]
     assert len(res["series"]) < len(base["series"])
     # Annualization spans the liquid window's own dated range, not the full history.
     span = date.fromisoformat(dates[LAST]) - date.fromisoformat(dates[FIRST])
@@ -187,3 +191,10 @@ def test_metrics_only_search_without_validation_stays_inside_the_liquid_window(
         result = report["evaluation"]["result"]
         span = date.fromisoformat(hi) - date.fromisoformat(lo)
         assert result["calendar_days"] == span.days
+
+
+def test_missing_liquidity_timeframe_data_fails_closed_on_the_route(root: Path) -> None:
+    # The fixture has daily candles only. Asking for hourly liquidity must not fall back to global.
+    save_settings(root, {"liquidity_period": "kadane_discrete", "liquidity_timeframe": "1h"})
+    with pytest.raises(LiquidityUnavailableError, match="liquidity timeframe 1h"):
+        _run(root)

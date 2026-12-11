@@ -308,7 +308,7 @@ near-equal (0.01 tolerance); the full scope proceeds gradually in waves
 **Consequences and boundaries.**
 - Pilot boundaries A-02 and A-04 are not touched. The default `full` keeps every existing result.
 - Scope is the pair universe. Calendar windows ignore the setting and are labelled as full history.
-- The liquidity timeframe fails closed unless it is `global` or the strategy's own timeframe. Cross-timeframe liquidity is open and needs a separate decision.
+- The liquidity timeframe may differ from the strategy's timeframe in either direction. `[L,R]` is mapped by session date, inclusive at both ends. Missing liquidity-timeframe data is `unavailable`, never a fallback to `global`.
 - Carry (funding-only) strategies with a liquid plan raise an explicit error rather than running on full history.
 - `r_min` and `Q_t` are not UI settings. Fake-volume protection is out of scope for v1.
 

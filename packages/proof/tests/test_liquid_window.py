@@ -5,9 +5,11 @@ from __future__ import annotations
 import pytest
 
 from moex_spread_lab.core.liquidity import LiquidityUnavailableError, LiquidSubPeriod
+from moex_spread_lab.core.settings import ResearchSettings
 from moex_spread_lab.proof.landscape import Axis
 from moex_spread_lab.proof.liquid_window import (
     minimum_observations,
+    plan_from_series,
     plan_liquid_window,
     warmup_bars,
 )
@@ -110,3 +112,103 @@ def test_intraday_rows_count_bars_not_sessions_for_warmup() -> None:
     # 2026-01-03 starts after only two sessions (six bars), short of the nine required.
     with pytest.raises(LiquidityUnavailableError, match="6 complete bars"):
         plan_liquid_window(sessions, _period("2026-01-03", "2026-01-06"), warmup=9, minimum=7)
+
+
+# --- Cross-timeframe liquidity (issue #602): r_t on one timeframe, the window on another. ---
+
+UNIT_CONTRACT = {"tick_value": 1.0, "tick_size": 1.0}
+LIQUID_VOLUME = 90_000  # margin 10 at price 100 -> Q = 3000; 90 000 / 3000 = 30 > r_min 20
+ILLIQUID_VOLUME = 1
+CROSS_AXES = {"lookback": Axis(2, 5, 1, kind="int")}  # warmup 5 bars, minimum 4 bars
+
+
+def _bar(stamp: str, volume: int) -> dict[str, object]:
+    # Normalized rows carry the date only in session_date; intraday stamps live in "date".
+    return {
+        "date": stamp,
+        "session_date": stamp[:10],
+        "near_close": 100.0,
+        "far_close": 100.0,
+        "near_volume": volume,
+        "far_volume": volume,
+    }
+
+
+def _series(timeframe: str, rows: list[dict[str, object]]) -> dict[str, object]:
+    return {
+        "timeframe": timeframe,
+        "rows": rows,
+        "contracts": {"A": UNIT_CONTRACT, "B": UNIT_CONTRACT},
+    }
+
+
+def _settings(liquidity_timeframe: str) -> ResearchSettings:
+    return ResearchSettings(
+        liquidity_period="kadane_discrete",
+        liquidity_timeframe=liquidity_timeframe,
+        initial_capital_rub=30_000.0,
+        entry_volume_cap_percent=5.0,
+    )
+
+
+def _daily_sessions(count: int) -> list[str]:
+    return [f"2026-02-{day:02d}" for day in range(1, count + 1)]
+
+
+def _hourly_bars(days: int) -> list[str]:
+    return [f"{day}T{hour:02d}" for day in _daily_sessions(days) for hour in (9, 10, 11)]
+
+
+def test_hourly_liquidity_maps_onto_daily_simulation_by_session_date() -> None:
+    sessions = _daily_sessions(20)
+    sim = _series("1d", [_bar(day, LIQUID_VOLUME) for day in sessions])
+    # Liquid on the 11th-14th only, and only from 09:00 on the 11th to 11:00 on the 14th.
+    hourly = []
+    for stamp in _hourly_bars(20):
+        day = stamp.split("T")[0]
+        liquid = "2026-02-11" <= day <= "2026-02-14"
+        hourly.append(_bar(stamp, LIQUID_VOLUME if liquid else ILLIQUID_VOLUME))
+    plan = plan_from_series(
+        sim, _series("1h", hourly), "A", "B", _settings("1h"), CROSS_AXES, decision_delay_bars=0
+    )
+    assert plan.liquidity_timeframe == "1h"
+    assert (plan.period.first_session, plan.period.last_session) == ("2026-02-11", "2026-02-14")
+    # Mapped by date, inclusive at both ends: the whole 11th through the 14th of the daily rows.
+    assert (plan.first_index, plan.last_index) == (10, 13)
+    assert plan.warmup == 5 and plan.warmup_start == 5
+
+
+def test_daily_liquidity_maps_onto_hourly_simulation_by_session_date() -> None:
+    days = _daily_sessions(20)
+    sim = _series("1h", [_bar(stamp, LIQUID_VOLUME) for stamp in _hourly_bars(20)])
+    daily = [
+        _bar(day, LIQUID_VOLUME if "2026-02-11" <= day <= "2026-02-14" else ILLIQUID_VOLUME)
+        for day in days
+    ]
+    plan = plan_from_series(
+        sim, _series("1d", daily), "A", "B", _settings("1d"), CROSS_AXES, decision_delay_bars=0
+    )
+    assert plan.liquidity_timeframe == "1d"
+    # Every intraday bar of the 11th through the 14th is kept: bars 30..41 of the 60.
+    assert (plan.first_index, plan.last_index) == (30, 41)
+
+
+def test_missing_liquidity_timeframe_series_is_unavailable_not_global() -> None:
+    sim = _series("1d", [_bar(day, LIQUID_VOLUME) for day in _daily_sessions(20)])
+    with pytest.raises(LiquidityUnavailableError, match="no fallback"):
+        plan_from_series(sim, None, "A", "B", _settings("1h"), CROSS_AXES, decision_delay_bars=0)
+
+
+def test_global_liquidity_keeps_the_simulation_timeframe_in_provenance() -> None:
+    # Days 1-5 are illiquid so that the liquid period starts after the 5-bar warmup.
+    sim = _series(
+        "1d",
+        [
+            _bar(day, ILLIQUID_VOLUME if index < 5 else LIQUID_VOLUME)
+            for index, day in enumerate(_daily_sessions(20))
+        ],
+    )
+    plan = plan_from_series(
+        sim, None, "A", "B", _settings("global"), CROSS_AXES, decision_delay_bars=0
+    )
+    assert plan.liquidity_timeframe == "1d"

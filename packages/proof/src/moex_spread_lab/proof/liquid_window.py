@@ -13,7 +13,7 @@ funding evidence start at ``L``; that is enforced by the replay, not here.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, cast
 
 from moex_spread_lab.core.liquidity import (
@@ -39,6 +39,7 @@ class LiquidWindowPlan:
     first_index: int
     last_index: int
     warmup: int
+    liquidity_timeframe: str = "global"
 
     @property
     def observations(self) -> int:
@@ -100,42 +101,55 @@ def plan_liquid_window(
     )
 
 
-def plan_from_rows(
-    rows: Sequence[Mapping[str, Any]],
-    near_contract: Mapping[str, Any],
-    far_contract: Mapping[str, Any],
+def plan_from_series(
+    series: Mapping[str, Any],
+    liquidity_series: Mapping[str, Any] | None,
+    near: str,
+    far: str,
     settings: ResearchSettings,
     axes: Mapping[str, Axis],
-    simulation_timeframe: str,
     decision_delay_bars: int,
 ) -> LiquidWindowPlan:
-    """Full pipeline on the simulation rows: score, Kadane, then warmup and length checks.
+    """Score, Kadane, map to the simulation rows, then check warmup and length.
 
-    Only ``liquidity_timeframe`` equal to the simulation timeframe (or ``global``) is
-    implemented. Any other choice fails closed: no silent substitution.
+    ``series`` is the normalized simulation series (``rows``, ``timeframe``,
+    ``contracts``). ``liquidity_series`` is the same shape at the liquidity timeframe
+    when ``settings.liquidity_timeframe`` names another one; it is ``None`` otherwise.
+    The period is found on the liquidity rows and mapped to the simulation rows by
+    session date, inclusive at both ends, so the two timeframes may differ in either
+    direction. Missing liquidity data is a hard error, never a fallback to ``global``.
     """
-    if settings.liquidity_timeframe not in ("global", simulation_timeframe):
+    simulation_timeframe = str(series["timeframe"])
+    requested = settings.liquidity_timeframe
+    if requested in ("global", simulation_timeframe):
+        source, timeframe = series, simulation_timeframe
+    elif liquidity_series is None:
         raise LiquidityUnavailableError(
-            f"liquidity timeframe {settings.liquidity_timeframe} differs from the simulation "
-            f"timeframe {simulation_timeframe}; cross-timeframe liquidity is not available yet"
+            f"liquidity timeframe {requested} has no data for this pair; no fallback is used"
         )
+    else:
+        source, timeframe = liquidity_series, requested
+    rows = series["rows"]
     if not rows:
         raise LiquidityUnavailableError("no complete pair bars to build the liquid sub-period")
+    if not source["rows"]:
+        raise LiquidityUnavailableError(f"liquidity timeframe {timeframe} has no complete bars")
     bars = liquidity_bars(
-        rows,
-        near_contract=near_contract,
-        far_contract=far_contract,
+        source["rows"],
+        near_contract=source["contracts"][near],
+        far_contract=source["contracts"][far],
         initial_capital_rub=settings.initial_capital_rub,
         entry_volume_cap_percent=settings.entry_volume_cap_percent,
         variant=settings.liquidity_period,
     )
     period = liquid_sub_period(bars, variant=settings.liquidity_period)
-    return plan_liquid_window(
+    plan = plan_liquid_window(
         [str(row["session_date"]) for row in rows],
         period,
         warmup=warmup_bars(axes, decision_delay_bars),
         minimum=minimum_observations(axes),
     )
+    return replace(plan, liquidity_timeframe=timeframe)
 
 
 def member_provenance(report: Mapping[str, Any]) -> dict[str, Any]:
@@ -148,7 +162,7 @@ __all__ = [
     "LiquidWindowPlan",
     "member_provenance",
     "minimum_observations",
-    "plan_from_rows",
+    "plan_from_series",
     "plan_liquid_window",
     "warmup_bars",
 ]

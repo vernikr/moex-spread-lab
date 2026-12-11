@@ -532,18 +532,25 @@ static int scan_mean_reversion_rows(const MeanReversionScan *scan) {
 fail: FASTCORE_FREE(open); return -1;
 }
 static PyObject *fast_mean_reversion_scan(PyObject *Py_UNUSED(self), PyObject *args) {
-    PyObject *z_list; Py_ssize_t row_count, lookback, delay; double entry_z, exit_z;
+    PyObject *z_list; Py_ssize_t row_count, lookback, delay, decision_start = -1;
+    double entry_z, exit_z;
     int want_positions;
-    if (!PyArg_ParseTuple(args, "O!nnnddp", &PyList_Type, &z_list, &row_count, &lookback,
-            &delay, &entry_z, &exit_z, &want_positions)) return NULL;
+    if (!PyArg_ParseTuple(args, "O!nnnddp|n", &PyList_Type, &z_list, &row_count, &lookback,
+            &delay, &entry_z, &exit_z, &want_positions, &decision_start)) return NULL;
     if (require_mr_window(row_count, lookback, delay) < 0) return NULL;
+    if (decision_start < -1) {
+        PyErr_SetString(PyExc_ValueError, "decision_start must be >= 0 or omitted"); return NULL;
+    }
     if (PyList_GET_SIZE(z_list) != row_count) {
         PyErr_SetString(PyExc_ValueError, "z_list length mismatch"); return NULL;
     }
+    /* -1 keeps the warmup rule lookback + delay; a liquid sub-period passes 0, because its
+       precomputed z already encodes the warmup bars that precede the start. */
+    Py_ssize_t start = decision_start >= 0 ? decision_start : lookback + delay;
     PyObject *trades = PyList_New(0); if (!trades) return NULL;
     PyObject *actions = want_positions ? PyList_New(row_count) : NULL;
     if (want_positions && !actions) { Py_DECREF(trades); return NULL; }
-    MeanReversionScan scan = {z_list, trades, actions, row_count, lookback + delay, entry_z, exit_z};
+    MeanReversionScan scan = {z_list, trades, actions, row_count, start, entry_z, exit_z};
     if (scan_mean_reversion_rows(&scan) < 0) {
         Py_DECREF(trades); Py_XDECREF(actions); return NULL;
     }

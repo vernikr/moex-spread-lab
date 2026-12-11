@@ -388,16 +388,13 @@ def try_fast_intents_scan(
 ) -> dict[str, Any] | None:
     if not (params.metrics_only and params.sizing_intents and params.precomputed_z is not None):
         return None
-    # The C kernel always starts deciding at lookback + delay; an explicit start
-    # (liquid sub-period) must take the Python path instead.
-    if params.decision_start is not None:
-        return None
     use_open = params.fill == "open"
     if not all(row_quote_ok(r, use_open) for r in rows):
         return None
     fc = load_fastcore()
     if fc is None:
         return None
+    start_args = () if params.decision_start is None else (params.decision_start,)
     trade_tuples, action_pairs = fc.mean_reversion_scan(
         params.precomputed_z,
         len(rows),
@@ -406,6 +403,7 @@ def try_fast_intents_scan(
         params.entry_z,
         params.exit_z,
         bool(params.funding_swaprates),
+        *start_args,
     )
     trades = [
         _fast_trade_row(

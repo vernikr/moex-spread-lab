@@ -104,3 +104,40 @@ def test_liquid_start_index_is_validated() -> None:
             liquid_start_index(_window(rows, {LIQUID_START_KEY: bad}))
     assert liquid_start_index(_window(rows)) == 0
     assert liquid_start_index(_window(rows, {LIQUID_START_KEY: 9})) == 9
+
+
+def _random_rows(count: int, seed: int) -> tuple[dict, ...]:
+    import random
+
+    rng = random.Random(seed)
+    rows = list(_rows(count))
+    spread = 100.0
+    for index, row in enumerate(rows):
+        spread += rng.gauss(0.0, 2.0) - 0.15 * (spread - 100.0)
+        row["spread_ticks"] = spread + (-30.0 if 60 <= index < 75 else 0.0)
+    return tuple(rows)
+
+
+@pytest.mark.parametrize("start", [0, 1, 19, 20, 21, 40, 79, 100])
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_c_kernel_matches_python_fallback_on_liquid_slices(start: int, seed: int) -> None:
+    from unittest.mock import patch
+
+    from moex_spread_lab.strategies.pair_mean_reversion import fast_scan
+
+    assert fast_scan.load_fastcore() is not None, "C kernel must be built for this parity test"
+    rows = _random_rows(170, seed)
+    window = _window(rows, {LIQUID_START_KEY: start})
+    native = PairMeanReversionPlugin().evaluate_intents(window, PARAMS, "reference_same_bar")
+    with patch.object(fast_scan, "load_fastcore", return_value=None):
+        fallback = PairMeanReversionPlugin().evaluate_intents(window, PARAMS, "reference_same_bar")
+    assert native.intents == fallback.intents
+    assert all(item["entry_date"] >= rows[start]["date"] for item in native.intents)
+
+
+def test_negative_decision_start_is_rejected_by_python_params() -> None:
+    from moex_spread_lab.strategies.pair_mean_reversion.fast_scan import parse_baseline_params
+    from moex_spread_lab.strategies.pair_mean_reversion.series_builder import AnalyticsError
+
+    with pytest.raises(AnalyticsError):
+        parse_baseline_params({"lookback": 20, "entry_z": 1.0, "exit_z": 0.2, "decision_start": -1})

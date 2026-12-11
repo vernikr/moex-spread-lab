@@ -224,7 +224,21 @@ def _plugin_trades(
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     enforce_compatibility, isolate = options
     # Do not hand a plugin the original snapshot: benchmark/funding/extra fields
-    # may contain future observations or unvalidated external data.
+    # may contain future observations or unvalidated external data. The only field
+    # that crosses over is the liquid start, resolved here to an index over the rows
+    # the plugin receives, so warmup rows stay visible while decisions start at L.
+    start_session = window.extra.get("liquid_start_session")
+    liquid_extra: dict[str, Any] = {}
+    if start_session is not None:
+        start = next(
+            (
+                index
+                for index, row in enumerate(analysis_rows)
+                if str(row.get("session_date", row["date"][:10])) >= str(start_session)
+            ),
+            len(analysis_rows),
+        )
+        liquid_extra = {"liquid_start_index": start}
     analysis_window = WindowSnapshot(
         universe=window.universe,
         pair=window.pair,
@@ -236,6 +250,7 @@ def _plugin_trades(
         far=window.far,
         initial_capital_rub=settings.initial_capital_rub,
         slippage_ticks=settings.slippage_ticks,
+        extra=liquid_extra,
     )
     context = InstrumentContext(
         universe=window.universe, pair=window.pair, timeframe=window.timeframe

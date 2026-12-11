@@ -34,6 +34,8 @@ class ReplaySpec:
     cache: dict[str, Any] | None = None
     benchmark_dates: list[str] | None = None
     benchmark_prices: dict[str, float] | None = None
+    # Liquid sub-period plan over the prepared rows; None means the full history.
+    liquid: Any = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,11 +71,28 @@ def _inside_cutoff(row: dict[str, Any], through: str, intraday: bool) -> bool:
     return key <= through
 
 
+def effective_through(spec: ReplaySpec) -> str | None:
+    """Replay cut-off: the request's `through`, never later than the liquid R."""
+    if spec.liquid is None:
+        return spec.through
+    last_session = spec.liquid.period.last_session
+    return last_session if spec.through is None else min(spec.through, last_session)
+
+
+def _from_session(row: dict[str, Any], first_session: str) -> bool:
+    return str(row.get("session_date", row["date"][:10])) >= first_session
+
+
 def _base_window(spec: ReplaySpec) -> tuple[Any, ...]:
-    """Cut the prepared series at `through` and derive the cut-specific primitives."""
+    """Cut the prepared series at `through` and derive the cut-specific primitives.
+
+    With a liquid plan the account and every report start at L and end at R. The
+    rows before L are kept only as warmup in the plugin window (see `_snapshot`).
+    """
     series, analysis_rows, window = spec.prepared[0], spec.prepared[1], spec.prepared[2]
     intraday = get_timeframe(series["timeframe"]).intraday
-    through = spec.through
+    liquid = spec.liquid
+    through = effective_through(spec)
     evidence = window.resolve(through) if window is not None else None
     if through is not None:
         series = {
@@ -81,6 +100,13 @@ def _base_window(spec: ReplaySpec) -> tuple[Any, ...]:
             "rows": [row for row in series["rows"] if _inside_cutoff(row, through, intraday)],
         }
         analysis_rows = [row for row in analysis_rows if _inside_cutoff(row, through, intraday)]
+    if liquid is not None:
+        first_session = liquid.period.first_session
+        series = {
+            **series,
+            "rows": [row for row in series["rows"] if _from_session(row, first_session)],
+        }
+        analysis_rows = [row for row in analysis_rows if _from_session(row, first_session)]
     return (
         series,
         analysis_rows,
@@ -95,7 +121,8 @@ def _base_window(spec: ReplaySpec) -> tuple[Any, ...]:
 def resolve_window(spec: ReplaySpec) -> PairMarketWindow:
     """Apply the cut-off and derive everything the replay reuses across parameters."""
     through_cache = spec.cache["through"] if spec.cache is not None else None
-    base = cached(through_cache, (spec.through,), lambda: _base_window(spec))
+    liquid_key = None if spec.liquid is None else (spec.liquid.first_index, spec.liquid.last_index)
+    base = cached(through_cache, (spec.through, liquid_key), lambda: _base_window(spec))
     series, analysis_rows, ticks, evidence, marks, rates, volume_map = base
     near, far = spec.pair["near"], spec.pair["far"]
     near_contract, far_contract = series["contracts"][near], series["contracts"][far]

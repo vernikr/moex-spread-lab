@@ -36,7 +36,7 @@ from moex_spread_lab.strategies.registry import builtin_pair_strategies
 
 from .carry_payload import run_carry
 from .ledger_blocks import chart_rows, sizing_unit, unit_intents
-from .market_window import ReplaySpec, cached, chart_signal_z, resolve_window
+from .market_window import ReplaySpec, cached, chart_signal_z, effective_through, resolve_window
 from .pair_payload import full_payload, merge_pair_series_row
 from .pair_plugin_accounting import prepare_daily_pair_unit as _prepare_unit
 from .payload_tools import benchmark_marks, load_instruments, sha256_bytes
@@ -74,7 +74,11 @@ def _native_gates(spec: ReplaySpec, rows: int, margin_pair: float) -> None:
 
 
 def _snapshot(spec: ReplaySpec) -> tuple[WindowSnapshot, dict[str, float]]:
-    """Uncut plugin window and benchmark marks; the accounting applies `through` itself."""
+    """Uncut plugin window and benchmark marks; the accounting applies the cut itself.
+
+    With a liquid plan the rows before L stay in the window as warmup; the plugin
+    starts deciding at the liquid start (resolved over the analysis rows).
+    """
     series = spec.prepared[0]
     snapshot = WindowSnapshot(
         universe=PAIR_UNIVERSE,
@@ -84,6 +88,11 @@ def _snapshot(spec: ReplaySpec) -> tuple[WindowSnapshot, dict[str, float]]:
         far=spec.pair["far"],
         rows=series["rows"],
         contracts=series["contracts"],
+        extra=(
+            {}
+            if spec.liquid is None
+            else {"liquid_start_session": spec.liquid.period.first_session}
+        ),
     )
     return snapshot, {row["date"]: row["benchmark_price"] for row in series["rows"]}
 
@@ -122,6 +131,24 @@ def _unit_rows(unit: dict[str, Any], template_rows: list[dict[str, Any]]) -> lis
     return rows
 
 
+def _liquid_provenance(spec: ReplaySpec) -> dict[str, Any]:
+    if spec.liquid is None:
+        return {}
+    plan = spec.liquid
+    return {
+        "liquid_window": {
+            "period": plan.period.variant,
+            "first_session": plan.period.first_session,
+            "last_session": plan.period.last_session,
+            "warmup_bars": plan.warmup,
+            "warmup_start_index": plan.warmup_start,
+            "first_index": plan.first_index,
+            "last_index": plan.last_index,
+            "score": plan.period.score,
+        }
+    }
+
+
 def builtin_pair_proof(
     spec: ReplaySpec, *, metrics_only: bool = False, template: bool = False
 ) -> dict[str, Any]:
@@ -139,7 +166,7 @@ def builtin_pair_proof(
         window.funding_window,
         marks,
         cache["settings"],
-        through=spec.through,
+        through=effective_through(spec),
         enforce_compatibility=False,
         isolate=False,
         memo=cache.setdefault("unit_rows", {}),
@@ -163,6 +190,7 @@ def builtin_pair_proof(
             **provenance,
             **(window.evidence.provenance if window.evidence else {}),
             **unit["provenance"],
+            **(_liquid_provenance(spec)),
         },
     )
     # Adapters that only need the chart/market template never get intents to size.
@@ -270,6 +298,54 @@ def _pair_source_hashes(inputs: Any) -> dict[str, Any]:
     }
 
 
+def _liquid_plan_for(
+    prepared: tuple[Any, ...],
+    settings: ResearchSettings,
+    pair: dict[str, Any],
+    plugin: Any,
+    price_strategy: bool,
+    fill: str,
+    plans: dict[int, Any],
+) -> Any:
+    """Liquid plan for this fill's decision delay (warmup depends on it); None = full history."""
+    if settings.liquidity_period == "full":
+        return None
+    if not price_strategy:
+        raise W0Error("Ликвидный период пока не поддерживается для стратегий фандинга.")
+    from .liquid_window import plan_from_rows
+    from .strategy_catalog import get_strategy_axes, get_strategy_registry
+
+    delay, _ = PRICE_FILLS[fill]
+    if delay not in plans:
+        series = prepared[0]
+        axes = get_strategy_axes(get_strategy_registry())[plugin.strategy_id]
+        plans[delay] = plan_from_rows(
+            series["rows"],
+            series["contracts"][pair["near"]],
+            series["contracts"][pair["far"]],
+            settings,
+            axes,
+            series["timeframe"],
+            delay,
+        )
+    return plans[delay]
+
+
+def _plan_cache(
+    base_cache: dict[str, Any], plan_caches: dict[Any, dict[str, Any]], plan_key: Any
+) -> dict[str, Any]:
+    """The request cache for one liquid plan key, created on first use."""
+    if plan_key not in plan_caches:
+        plan_caches[plan_key] = {
+            **base_cache,
+            "through": {},
+            "z": {},
+            "series": {},
+            "funding_through": {},
+        }
+    return plan_caches[plan_key]
+
+
 def prepare_pair(
     service: Any,
     selection: dict[str, Any],
@@ -303,18 +379,18 @@ def prepare_pair(
     # Reuse immutable input hashes throughout this request's search trials.
     source_hashes = _pair_source_hashes(inputs)
     prepared = (*prepared, source_hashes)
-    pair_cache: dict[str, Any] = {
-        "through": {},
-        "z": {},
-        "series": {},
-        "funding_through": {},
-        "carry_plugin": carry_plugin,
-        "settings": settings,
-    }
+    base_cache: dict[str, Any] = {"carry_plugin": carry_plugin, "settings": settings}
     if price_strategy:
         from .strategy_catalog import get_strategy_registry
 
-        pair_cache["plugin"] = cast(Any, get_strategy_registry()).get(strategy)
+        base_cache["plugin"] = cast(Any, get_strategy_registry()).get(strategy)
+    # One cache per liquid plan: every derived value depends on the cut window.
+    plan_caches: dict[Any, dict[str, Any]] = {}
+
+    def cache_for(plan_key: Any) -> dict[str, Any]:
+        return _plan_cache(base_cache, plan_caches, plan_key)
+
+    liquid_plans: dict[int, Any] = {}
 
     last: dict[str, Any] = {}
 
@@ -338,6 +414,15 @@ def prepare_pair(
             if carry_plugin is None
             else _plugin_parameters(carry_plugin, request, pair, settings)
         )
+        liquid = _liquid_plan_for(
+            prepared,
+            settings,
+            pair,
+            base_cache.get("plugin"),
+            price_strategy,
+            cast(str, execution["fill"]),
+            liquid_plans,
+        )
         spec = ReplaySpec(
             inputs=inputs,
             pair=pair,
@@ -346,9 +431,10 @@ def prepare_pair(
             terms=terms,
             prepared=prepared,
             through=through,
-            cache=pair_cache,
+            cache=cache_for(None if liquid is None else (liquid.first_index, liquid.last_index)),
             benchmark_dates=dates,
             benchmark_prices=prices,
+            liquid=liquid,
         )
         last["spec"] = spec
         if template:

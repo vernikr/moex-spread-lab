@@ -14,12 +14,16 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from moex_spread_lab.core.liquidity import (
     LiquidityUnavailableError,
     LiquidSubPeriod,
+    liquid_sub_period,
+    liquidity_bars,
     session_indices,
 )
+from moex_spread_lab.core.settings import ResearchSettings
 
 from .landscape import Axis
 
@@ -96,9 +100,48 @@ def plan_liquid_window(
     )
 
 
+def plan_from_rows(
+    rows: Sequence[Mapping[str, Any]],
+    near_contract: Mapping[str, Any],
+    far_contract: Mapping[str, Any],
+    settings: ResearchSettings,
+    axes: Mapping[str, Axis],
+    simulation_timeframe: str,
+    decision_delay_bars: int,
+) -> LiquidWindowPlan:
+    """Full pipeline on the simulation rows: score, Kadane, then warmup and length checks.
+
+    Only ``liquidity_timeframe`` equal to the simulation timeframe (or ``global``) is
+    implemented. Any other choice fails closed: no silent substitution.
+    """
+    if settings.liquidity_timeframe not in ("global", simulation_timeframe):
+        raise LiquidityUnavailableError(
+            f"liquidity timeframe {settings.liquidity_timeframe} differs from the simulation "
+            f"timeframe {simulation_timeframe}; cross-timeframe liquidity is not available yet"
+        )
+    if not rows:
+        raise LiquidityUnavailableError("no complete pair bars to build the liquid sub-period")
+    bars = liquidity_bars(
+        rows,
+        near_contract=near_contract,
+        far_contract=far_contract,
+        initial_capital_rub=settings.initial_capital_rub,
+        entry_volume_cap_percent=settings.entry_volume_cap_percent,
+        variant=settings.liquidity_period,
+    )
+    period = liquid_sub_period(bars, variant=settings.liquidity_period)
+    return plan_liquid_window(
+        [str(row["session_date"]) for row in rows],
+        period,
+        warmup=warmup_bars(axes, decision_delay_bars),
+        minimum=minimum_observations(axes),
+    )
+
+
 __all__ = [
     "LiquidWindowPlan",
     "minimum_observations",
+    "plan_from_rows",
     "plan_liquid_window",
     "warmup_bars",
 ]

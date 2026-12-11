@@ -19,5 +19,5 @@
     "redistribution": "disabled"
   },
   "determinism": {"required": false, "randomness": "delegated_to_proof"},
-  "health": {"supported_python": ">=3.12,<3.13", "status": "active"}
+  "health": {"supported_python": ">=3.15", "status": "active"}
 }

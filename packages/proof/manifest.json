@@ -37,7 +37,7 @@
     "randomness": "configured_seed_or_explicit_random_seed"
   },
   "health": {
-    "supported_python": ">=3.12,<3.13",
+    "supported_python": ">=3.15",
     "status": "active"
   }
 }

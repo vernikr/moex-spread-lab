@@ -33,7 +33,7 @@
     "randomness": "none"
   },
   "health": {
-    "supported_python": ">=3.12,<3.13",
+    "supported_python": ">=3.15",
     "status": "active"
   }
 }

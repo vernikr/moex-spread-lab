@@ -103,17 +103,28 @@ def _check_manifest_shape(manifest: dict[str, Any], prefix: str) -> list[str]:
     return errors
 
 
-def _check_version(manifest: dict[str, Any], project: dict[str, Any], prefix: str) -> list[str]:
-    errors: list[str] = []
+def _check_package_metadata(
+    manifest: dict[str, Any], project: dict[str, Any], prefix: str
+) -> list[str]:
     version = project.get("version")
     if not isinstance(version, str) or not version:
-        errors.append(f"{prefix}: pyproject.toml [project].version missing")
-        return errors
+        return [f"{prefix}: pyproject.toml [project].version missing"]
+    errors: list[str] = []
     release = manifest.get("release")
     if isinstance(release, str) and release != version:
         errors.append(f"{prefix}: release {release!r} != pyproject version {version!r}")
     if "version" in manifest and manifest["version"] != version:
         errors.append(f"{prefix}: version {manifest['version']!r} != pyproject version {version!r}")
+
+    requires_python = project.get("requires-python")
+    health = manifest.get("health")
+    supported_python = health.get("supported_python") if isinstance(health, dict) else None
+    if not isinstance(requires_python, str) or not requires_python:
+        errors.append(f"{prefix}: pyproject [project].requires-python missing or invalid")
+    elif not isinstance(supported_python, str) or not supported_python:
+        errors.append(f"{prefix}: manifest health.supported_python missing or invalid")
+    elif supported_python != requires_python:
+        errors.append(f"{prefix}: health.supported_python must match pyproject requires-python")
     return errors
 
 
@@ -200,7 +211,7 @@ def _validate_package(package_dir: Path, known: set[str]) -> list[str]:
     module_id = manifest.get("module_id")
     if isinstance(module_id, str) and module_id != f"moex-spread-lab.{name}":
         errors.append(f"{prefix}: module_id {module_id!r} != expected 'moex-spread-lab.{name}'")
-    errors.extend(_check_version(manifest, project, prefix))
+    errors.extend(_check_package_metadata(manifest, project, prefix))
     errors.extend(_check_dependencies(manifest, project, known, prefix))
     return errors
 

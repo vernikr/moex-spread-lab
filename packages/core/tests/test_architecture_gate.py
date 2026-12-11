@@ -35,12 +35,16 @@ def _manifest(name: str = "core", **overrides: Any) -> dict[str, Any]:
         "dependencies": [],
         "owner": "project-core",
         "determinism": {"required": True},
+        "health": {"supported_python": ">=3.15"},
     } | overrides
 
 
 def _pyproject(name: str = "core", version: str = "0.1.0", deps: tuple[str, ...] = ()) -> str:
     rendered = ", ".join(json.dumps(dep) for dep in deps)
-    return f'[project]\nname = "msl-{name}"\nversion = "{version}"\ndependencies = [{rendered}]\n'
+    return (
+        f'[project]\nname = "msl-{name}"\nrequires-python = ">=3.15"\n'
+        f'version = "{version}"\ndependencies = [{rendered}]\n'
+    )
 
 
 def _package(root: Path, name: str = "core", manifest: Any = None, pyproject: Any = "") -> Path:
@@ -99,6 +103,28 @@ MANIFEST_FAILURES = [
     ({"module_id": "moex-spread-lab.other"}, "", "module_id 'moex-spread-lab.other'"),
     ({"release": "9.9.9"}, "", "release '9.9.9' != pyproject version '0.1.0'"),
     ({"version": "9.9.9"}, "", "version '9.9.9' != pyproject version"),
+    ({"health": None}, "", "health.supported_python missing or invalid"),
+    ({"health": {}}, "", "health.supported_python missing or invalid"),
+    (
+        {"health": {"supported_python": 3.15}},
+        "",
+        "health.supported_python missing or invalid",
+    ),
+    (
+        {"health": {"supported_python": ">=3.12,<3.13"}},
+        "",
+        "health.supported_python must match pyproject requires-python",
+    ),
+    (
+        ...,
+        '[project]\nname = "msl-core"\nversion = "0.1.0"\ndependencies = []\n',
+        "requires-python missing or invalid",
+    ),
+    (
+        ...,
+        '[project]\nname = "msl-core"\nrequires-python = 3.15\nversion = "0.1.0"\n',
+        "requires-python missing or invalid",
+    ),
     ({"dependencies": ["moex-spread-lab.data"] * 2}, "", "dependencies contain duplicates"),
     (
         {"dependencies": ["moex-spread-lab.ghost"]},

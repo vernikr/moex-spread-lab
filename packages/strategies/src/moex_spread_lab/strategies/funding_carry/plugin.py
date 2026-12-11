@@ -20,7 +20,7 @@ from moex_spread_lab.core.universe import PAIR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error
 
 from ..base import PairPluginBase
-from .engine import build_carry_strategy
+from .engine import run_carry_intent_scan
 
 
 class FundingCarryPlugin(PairPluginBase):
@@ -57,9 +57,8 @@ class FundingCarryPlugin(PairPluginBase):
     ) -> StrategyIntentRun:
         validated = self.prepare_intent_eval(window, params, fill, "incompatible carry window")
         contracts_path = window.extra.get("contracts_path")
-        benchmark_path = window.benchmark
-        if not isinstance(contracts_path, Path) or not isinstance(benchmark_path, Path):
-            raise W0Error("carry strategy evaluation requires contracts_path and benchmark Path")
+        if not isinstance(contracts_path, Path):
+            raise W0Error("carry strategy evaluation requires contracts_path")
         study = window.carry_study
         assert study is not None
         if len(study["rows"]) <= int(validated["lookback"]):
@@ -70,9 +69,8 @@ class FundingCarryPlugin(PairPluginBase):
                 intents=(),
             )
         cost_scenario = str(window.extra.get("transaction_cost_scenario", "tariff"))
-        report = build_carry_strategy(
+        decisions = run_carry_intent_scan(
             dict(window.carry_study),  # type: ignore[arg-type]
-            benchmark_path,
             contracts_path,
             transaction_cost_scenario=cost_scenario,
             warmup_observations=int(validated["lookback"]),
@@ -84,10 +82,10 @@ class FundingCarryPlugin(PairPluginBase):
             slippage_ticks=float(window.slippage_ticks),
             metrics_only=True,
         )
-        last_date = report["daily"][-1]["date"]
+        last_date = decisions["daily"][-1]["date"]
         reasons = {
             (sig["date"], sig["action"]): sig.get("reason")
-            for sig in report["signals"]
+            for sig in decisions["signals"]
             if sig.get("execution_available")
         }
         intents = tuple(
@@ -100,7 +98,7 @@ class FundingCarryPlugin(PairPluginBase):
                 "entry_reason": reasons.get((row["entry_decision_date"], "entry")),
                 "open_at_end": row["status"] == "open_at_data_end_no_executable_exit",
             }
-            for row in report["trades"]
+            for row in decisions["trades"]
         )
         return self._intent_run(fill, validated, intents)
 

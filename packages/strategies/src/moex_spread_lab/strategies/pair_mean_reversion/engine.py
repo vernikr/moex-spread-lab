@@ -360,6 +360,37 @@ def _apply_row_funding(ctx: SimContext, state: _SimState, date_key: str, lot_siz
     return funding_today
 
 
+def _scan_intent_rows(
+    rows: list[dict[str, Any]], params: BaselineParams, context: SimContext
+) -> dict[str, Any] | None:
+    lot_size = float(context.near_contract["lot_size"])
+    fast = try_fast_intents_scan(
+        rows, params, context.near_multiplier, context.far_multiplier, lot_size
+    )
+    if fast is not None:
+        return fast
+    if params.metrics_only and params.sizing_intents and params.precomputed_z is not None:
+        return repeated_intents_scan(
+            rows, params, context.near_multiplier, context.far_multiplier, lot_size
+        )
+    return None
+
+
+def scan_mean_reversion_intents(series: dict[str, Any], **options: Any) -> dict[str, Any]:
+    """Return decision rows without assembling an analytics report."""
+    from moex_spread_lab.core.history_support import require_supported_days
+
+    require_supported_days(str(series.get("near", "")), (r["date"] for r in series.get("rows", [])))
+    params = parse_baseline_params(options)
+    if not (params.metrics_only and params.sizing_intents and params.precomputed_z is not None):
+        raise AnalyticsError("intent scan requires precomputed z-scores and sizing mode")
+    context = build_sim_context(series, params)
+    result = _scan_intent_rows(series.get("rows", []), params, context)
+    if result is None:
+        raise AnalyticsError("intent scan could not produce decisions")
+    return result
+
+
 def run_mean_reversion_baseline(series: dict[str, Any], **options: Any) -> dict[str, Any]:
     """Run the delayed z-score control."""
     from moex_spread_lab.core.history_support import require_supported_days
@@ -369,15 +400,9 @@ def run_mean_reversion_baseline(series: dict[str, Any], **options: Any) -> dict[
     ctx = build_sim_context(series, params)
     rows = series.get("rows", [])
     lot_size = float(ctx.near_contract["lot_size"])
-    fast_res = try_fast_intents_scan(
-        rows, params, ctx.near_multiplier, ctx.far_multiplier, lot_size
-    )
-    if fast_res is not None:
-        return fast_res
-    if params.metrics_only and params.sizing_intents and params.precomputed_z is not None:
-        return repeated_intents_scan(
-            rows, params, ctx.near_multiplier, ctx.far_multiplier, lot_size
-        )
+    intent_rows = _scan_intent_rows(rows, params, ctx)
+    if intent_rows is not None:
+        return intent_rows
     benchmark_start = float(rows[0]["benchmark_price"])
     quote_ok = [row_quote_ok(item, params.fill == "open") for item in rows]
     z_series = _precompute_row_z(rows, params, [True] * len(rows))

@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Literal
 
-from moex_spread_lab.accounting.costs import tariff_profile
 from moex_spread_lab.core.constants import DEFAULT_FAR_POINT_VALUE_RUB
 from moex_spread_lab.core.contracts import (
     CompatibilityVerdict,
@@ -19,7 +18,7 @@ from moex_spread_lab.core.universe import PAIR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error
 
 from ..base import PRICE_FILLS, PairPluginBase
-from .engine import compute_pair_entry_bands, run_mean_reversion_baseline
+from .engine import compute_pair_entry_bands, scan_mean_reversion_intents
 from .fast_scan import compute_rolling_z, row_quote_ok
 
 LIQUID_START_KEY = "liquid_start_index"
@@ -73,14 +72,8 @@ class PairMeanReversionPlugin(PairPluginBase):
         validated = self.prepare_intent_eval(window, params, fill, "incompatible window")
         full_rows = list(window.rows)
         delay, fill_quote = PRICE_FILLS[fill]
-        cost_profile = (
-            dict(window.cost_profile)
-            if window.cost_profile is not None
-            else tariff_profile(float(window.slippage_ticks))
-        )
         lookback = int(validated["lookback"])
-        # Rows before the liquid start are warmup: they feed the z-score only. The
-        # engine runs from the liquid start, so the account, ledger and benchmark begin there.
+        # Rows before the liquid start warm the z-score; decisions begin at the liquid row.
         start = liquid_start_index(window)
         pre_z = compute_rolling_z([float(r["spread_ticks"]) for r in full_rows], lookback, delay)
         series = {
@@ -89,21 +82,16 @@ class PairMeanReversionPlugin(PairPluginBase):
             "timeframe": window.timeframe,
             "contracts": dict(window.contracts),
             "rows": full_rows[start:],
-            "provenance": dict(window.extra.get("provenance", {})),
         }
-        report = run_mean_reversion_baseline(
+        decision_rows = scan_mean_reversion_intents(
             series,
-            initial_capital=window.initial_capital_rub,
             lookback=lookback,
             entry_z=float(validated["entry_z"]),
             exit_z=float(validated["exit_z"]),
             quantity=1,
             decision_delay_bars=delay,
             analysis_role="diagnostic_only",
-            cost_profile=cost_profile,
             fill=fill_quote,
-            cash_in_lqdt=True,
-            funding_swaprates=dict(window.funding_swaprates) if window.funding_swaprates else None,
             sizing_intents=True,
             metrics_only=True,
             precomputed_z=pre_z[start:],
@@ -143,7 +131,7 @@ class PairMeanReversionPlugin(PairPluginBase):
                 },
                 "reason": row["exit_reason"],
             }
-            for row in report["trades"]
+            for row in decision_rows["trades"]
         )
         return self._intent_run(fill, validated, intents)
 

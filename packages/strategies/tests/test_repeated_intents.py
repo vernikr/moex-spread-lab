@@ -20,12 +20,27 @@ from conformance_fixtures import (
 from moex_spread_lab.accounting.position_sizing import size_proof
 from moex_spread_lab.core.contracts import StrategyPlugin
 from moex_spread_lab.core.settings import ResearchSettings
+from moex_spread_lab.strategies.base import PRICE_FILLS
 from moex_spread_lab.strategies.calendar.intents import calendar_intent_trades
 from moex_spread_lab.strategies.calendar_ruonia.plugin import PLUGIN as RUONIA_PLUGIN
 from moex_spread_lab.strategies.calendar_zscore.plugin import PLUGIN as ZSCORE_PLUGIN
+from moex_spread_lab.strategies.funding_carry.engine import (
+    build_carry_strategy,
+    run_carry_intent_scan,
+)
 from moex_spread_lab.strategies.funding_carry.intents import carry_settlement_intents
 from moex_spread_lab.strategies.funding_carry.plugin import PLUGIN as CARRY_PLUGIN
-from moex_spread_lab.strategies.pair_mean_reversion.plugin import PLUGIN as PAIR_PLUGIN
+from moex_spread_lab.strategies.pair_mean_reversion.engine import (
+    run_mean_reversion_baseline,
+    scan_mean_reversion_intents,
+)
+from moex_spread_lab.strategies.pair_mean_reversion.fast_scan import compute_rolling_z
+from moex_spread_lab.strategies.pair_mean_reversion.plugin import (
+    PLUGIN as PAIR_PLUGIN,
+)
+from moex_spread_lab.strategies.pair_mean_reversion.plugin import (
+    liquid_start_index,
+)
 
 
 def _has_shared_exit(intents) -> bool:
@@ -45,6 +60,40 @@ def test_pair_persistent_long_and_short_signals_match_c99_and_python() -> None:
     assert _has_shared_exit(native)
     assert {intent["side"] for intent in native} == {"long_spread", "short_spread"}
     assert len({intent["entry_date"] for intent in native}) == len(native)
+
+
+def test_pair_intent_scan_matches_metrics_only_report_path() -> None:
+    window, _ = pair_mean_reversion_fixture()
+    params = PAIR_PLUGIN.validate_parameters(PAIR_PARAMS)
+    delay, fill = PRICE_FILLS["next_open"]
+    rows = list(window.rows)
+    start = liquid_start_index(window)
+    precomputed_z = compute_rolling_z(
+        [float(row["spread_ticks"]) for row in rows], int(params["lookback"]), delay
+    )
+    series = {
+        "near": window.near,
+        "far": window.far,
+        "timeframe": window.timeframe,
+        "contracts": dict(window.contracts),
+        "rows": rows[start:],
+    }
+    options = {
+        "lookback": int(params["lookback"]),
+        "entry_z": float(params["entry_z"]),
+        "exit_z": float(params["exit_z"]),
+        "quantity": 1,
+        "decision_delay_bars": delay,
+        "analysis_role": "diagnostic_only",
+        "fill": fill,
+        "sizing_intents": True,
+        "metrics_only": True,
+        "precomputed_z": precomputed_z[start:],
+        "decision_start": 0 if start else None,
+    }
+    assert scan_mean_reversion_intents(series, **options) == run_mean_reversion_baseline(
+        series, **options
+    )
 
 
 def test_calendar_persistent_signals_match_c99_and_python() -> None:
@@ -79,6 +128,47 @@ def test_funding_carry_repeats_each_active_settlement_and_validator_allows_overl
     assert len(raw) == len(validated) > 2
     assert _has_shared_exit(raw)
     assert len({trade["entry_date"] for trade in validated}) == len(validated)
+
+
+def test_carry_intent_scan_matches_metrics_only_report_without_benchmark(
+    tmp_path: Path,
+) -> None:
+    window, _ = funding_carry_fixture(tmp_path)
+    assert window.carry_study is not None
+    contracts_path = window.extra["contracts_path"]
+    assert isinstance(contracts_path, Path)
+    assert isinstance(window.benchmark, Path)
+    options = {
+        "transaction_cost_scenario": "tariff",
+        "warmup_observations": int(FUNDING_PARAMS["lookback"]),
+        "strategy_variant": "funding_only",
+        "initial_capital": window.initial_capital_rub,
+        "quantity": 1,
+        "execution_delay_rows": 0,
+        "cash_in_lqdt": True,
+        "slippage_ticks": float(window.slippage_ticks),
+    }
+    report_path = build_carry_strategy(
+        dict(window.carry_study),
+        window.benchmark,
+        contracts_path,
+        metrics_only=True,
+        **options,
+    )
+    with patch(
+        "moex_spread_lab.strategies.funding_carry.engine.build_cost_profile"
+    ) as build_profile:
+        intent_path = run_carry_intent_scan(dict(window.carry_study), contracts_path, **options)
+    build_profile.assert_not_called()
+    assert intent_path == report_path
+
+    with_benchmark = CARRY_PLUGIN.evaluate_intents(
+        window, FUNDING_PARAMS, "same_day_settlement"
+    ).intents
+    without_benchmark = CARRY_PLUGIN.evaluate_intents(
+        replace(window, benchmark=None), FUNDING_PARAMS, "same_day_settlement"
+    ).intents
+    assert without_benchmark == with_benchmark
 
 
 def _calendar_sizing_unit(rows: list[dict], intents: list[dict]) -> tuple[dict, dict[str, float]]:

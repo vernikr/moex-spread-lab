@@ -27,7 +27,7 @@ from .report import (
 )
 from .study import CARRY_SCHEMA, CarryStrategyError, _round
 
-__all__ = ["build_carry_strategy", "transaction_cost_profile"]
+__all__ = ["build_carry_strategy", "run_carry_intent_scan", "transaction_cost_profile"]
 
 _BENCHMARK_CACHE: HashedJSONCache[tuple[str, int, int], tuple[dict[str, dict[str, Any]], str]] = (
     HashedJSONCache(CARRY_BENCHMARK_CACHE_CAP)
@@ -558,10 +558,20 @@ def _run_sim(
         _append_open_carry_intents(s, [_OpenCarryIntent(s.entry_idx, s.entry_dec, s.trade_gross)])
 
 
-def build_carry_strategy(
-    carry_result: dict[str, Any], benchmark_path: Path, contracts_path: Path, **options: Any
-) -> dict[str, Any]:
-    """Evaluate a frozen carry hypothesis on settlement proxies."""
+@dataclass(frozen=True, slots=True)
+class _CarrySimulation:
+    sim: _Sim
+    contract_context: tuple[str, str, str, str, dict[str, Any], str, Path]
+    benchmark_hash: str
+    benchmark_mark: Callable[[str], dict[str, Any]] | None
+
+
+def _simulate_carry(
+    carry_result: dict[str, Any],
+    benchmark_path: Path | None,
+    contracts_path: Path,
+    options: dict[str, Any],
+) -> _CarrySimulation:
     cfg = _parse_cfg(options)
     if carry_result.get("schema_version") != CARRY_SCHEMA:
         raise CarryStrategyError("unsupported carry decomposition schema")
@@ -581,45 +591,81 @@ def build_carry_strategy(
     cutoff, assign_start, assign_status = _expiry_windows(
         rows, far, far_exp, cfg.buf_days, cfg.assign_days
     )
-    cost_prof = build_cost_profile(
-        cfg.cost_scenario, cfg.slip_ticks, contracts[near], contracts[far], rows[-1]
-    )
     row_fees = [
-        row_side_costs(cfg.cost_scenario, cfg.slip_ticks, contracts[near], contracts[far], r)
-        for r in rows
+        row_side_costs(cfg.cost_scenario, cfg.slip_ticks, contracts[near], contracts[far], row)
+        for row in rows
     ]
     sim = _Sim(
         cfg=cfg,
         rows=rows,
-        entry_fees=[e * cfg.qty for e, _ in row_fees],
-        exit_fees=[x * cfg.qty for _, x in row_fees],
+        entry_fees=[entry * cfg.qty for entry, _ in row_fees],
+        exit_fees=[exit_ * cfg.qty for _, exit_ in row_fees],
         cutoff=cutoff,
         assign_start=assign_start,
-        funding=[float(r["daily_funding_received_short_near"]) for r in rows],
-        signal_funding=[_observed_row_funding(r) for r in rows],
-        known_on=[str(r.get("funding_known_on", "")) for r in rows],
-        exec_ok=[_row_exec_ok(r) for r in rows],
-        basis=[float(r["basis_far_minus_near"]) for r in rows]
+        funding=[float(row["daily_funding_received_short_near"]) for row in rows],
+        signal_funding=[_observed_row_funding(row) for row in rows],
+        known_on=[str(row.get("funding_known_on", "")) for row in rows],
+        exec_ok=[_row_exec_ok(row) for row in rows],
+        basis=[float(row["basis_far_minus_near"]) for row in rows]
         if cfg.variant == "basis_median"
         else None,
     )
     if cfg.metrics_only:
-        mark_fn, start_b, bench_hash = None, None, ""
+        mark_fn, start_b, benchmark_hash = None, None, ""
     else:
-        mark_fn, start_b, bench_hash = _benchmark_lookup(benchmark_path, str(rows[0]["date"]))
+        if benchmark_path is None:
+            raise CarryStrategyError("carry report assembly requires a benchmark path")
+        mark_fn, start_b, benchmark_hash = _benchmark_lookup(benchmark_path, str(rows[0]["date"]))
     if cfg.variant == "funding_only" and cfg.delay == 0:
         _run_repeated_carry_intents(sim, mark_fn, start_b)
     else:
         _run_sim(sim, mark_fn, start_b)
-    if cfg.metrics_only:
+    contract_context = (
+        near,
+        far,
+        str(far_exp),
+        assign_status,
+        contracts,
+        contracts_hash,
+        contracts_path,
+    )
+    return _CarrySimulation(sim, contract_context, benchmark_hash, mark_fn)
+
+
+def run_carry_intent_scan(
+    carry_result: dict[str, Any], contracts_path: Path, **options: Any
+) -> dict[str, Any]:
+    """Run deterministic carry decisions without loading a benchmark or formatting a report."""
+    simulation = _simulate_carry(
+        carry_result,
+        None,
+        contracts_path,
+        {**options, "metrics_only": True},
+    )
+    return {
+        "trades": simulation.sim.trades,
+        "signals": simulation.sim.signals,
+        "daily": simulation.sim.daily,
+    }
+
+
+def build_carry_strategy(
+    carry_result: dict[str, Any], benchmark_path: Path, contracts_path: Path, **options: Any
+) -> dict[str, Any]:
+    """Evaluate a frozen carry hypothesis on settlement proxies."""
+    simulation = _simulate_carry(carry_result, benchmark_path, contracts_path, options)
+    sim = simulation.sim
+    if sim.cfg.metrics_only:
         return {"trades": sim.trades, "signals": sim.signals, "daily": sim.daily}
+    mark = simulation.benchmark_mark
+    if mark is None:
+        raise CarryStrategyError("carry report context is incomplete")
+    near, far, _, _, contracts, _, _ = simulation.contract_context
+    cost_profile = build_cost_profile(
+        sim.cfg.cost_scenario, sim.cfg.slip_ticks, contracts[near], contracts[far], sim.rows[-1]
+    )
     return build_carry_report(
         sim,
-        (near, far, str(far_exp), assign_status, contracts, contracts_hash, contracts_path),
-        (
-            benchmark_path,
-            bench_hash,
-            cast(Callable[[str], dict[str, Any]], mark_fn),
-            cost_prof,
-        ),
+        simulation.contract_context,
+        (benchmark_path, simulation.benchmark_hash, mark, cost_profile),
     )

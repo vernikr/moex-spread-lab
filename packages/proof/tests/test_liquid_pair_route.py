@@ -159,3 +159,31 @@ def test_full_span_liquid_window_still_changes_run_identity(root: Path) -> None:
         spanning = _run(root)
     assert [row["date"] for row in spanning["series"]] == dates
     assert spanning["run_id"] != base["run_id"]
+
+
+def test_metrics_only_search_without_validation_stays_inside_the_liquid_window(
+    root: Path,
+) -> None:
+    # validation_percent=0 takes the scalar training path (StudyWindow.proof -> metrics_only),
+    # which is a different code route from the validated search above.
+    base = _run(root)
+    dates = [row["date"] for row in base["series"]]
+    save_settings(root, {"liquidity_period": "kadane_discrete", "validation_percent": 0})
+    lo, hi = dates[FIRST], dates[LAST]
+    with (
+        patch(
+            "moex_spread_lab.proof.liquid_window.liquid_sub_period",
+            side_effect=lambda bars, variant: _period_from(dates),
+        ),
+        patch("moex_spread_lab.proof.liquid_window.warmup_bars", return_value=0),
+    ):
+        report = research_run(ProofService(root), PAIR, optimize=True, include_plateau=False)
+        periods = report["evaluation"]["periods"]
+        assert periods["training"] == [lo, hi]
+        assert periods["validation"] is None
+        for member in report["group"]["members"]:
+            assert member["liquid_window"]["first_session"] == lo
+            assert member["liquid_window"]["last_session"] == hi
+        result = report["evaluation"]["result"]
+        span = date.fromisoformat(hi) - date.fromisoformat(lo)
+        assert result["calendar_days"] == span.days

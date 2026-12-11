@@ -61,6 +61,32 @@ REPOWISE_SKIP_EDITOR_SETUP=1 REPOWISE_NO_SAVE_KEY=1 \
 
 Register `repowise mcp ~/Downloads/projects/moex-spread-lab` (stdio MCP server; add `--tools core,+get_health` if desired) in user-scoped workstation agent configs (for example `claude mcp add --scope user moex-repowise -- repowise mcp ~/Downloads/projects/moex-spread-lab`, Codex `~/.codex/config.toml`, or user-level OpenCode config) so repository files stay clean. Refresh the index after refactors with `repowise update --index-only --no-agents`.
 
+## On-demand structural probes (`deslop-please`, Tach)
+
+Optional interface and import-seam probes for focused refactors (audit: #598). Neither tool is a CI gate: `scripts/architecture_gate.py`, `test_architecture_dag.py`, TD-1 budgets, and the magic-number gate remain authoritative. Never commit `tach.toml`, `.deslop-please.allow`, marker `__init__.py` files, or generated JSON/SARIF/IR/DOT snapshots; never run `tach show --web`, `tach upload`, blind `tach sync`, mass `--update-allow`, or mass `# tach-ignore`.
+
+- **`deslop-please`** (pinned audit revision `18337978d886e819c96e540740fe81cf1ec11c1f`; build with Rust `1.95.0` via `cargo install --locked --git https://github.com/deterministic-machines/deslop-please --rev 18337978d886e819c96e540740fe81cf1ec11c1f deslop-please`): release `v0.2.0` ships Linux-musl `x86_64`/`aarch64` and macOS `arm64` binaries but lacks `time-in-test`, `--ignore`, and `--write-ir`/`--from-ir`. On this split PEP 420 workspace a raw run keys member definitions as `src.moex_spread_lab...` and undercounts cross-package field uses. For canonical `moex_spread_lab.*` resolution, use a disposable detached worktree only:
+  ```sh
+  TMP_BASE="$(mktemp -d)"; WT="$TMP_BASE/wt"
+  git worktree add --detach "$WT" HEAD
+  trap 'git worktree remove --force "$WT"; rmdir "$TMP_BASE"' EXIT
+  python3 - "$WT" <<'PY'
+  import pathlib, sys
+  root = pathlib.Path(sys.argv[1])
+  manifest = root / "pyproject.toml"
+  text = manifest.read_text(encoding="utf-8")
+  updated = text.replace('members = ["packages/*"]', 'members = [".", "packages/*"]', 1)
+  assert updated != text, "workspace members declaration changed"
+  manifest.write_text(updated, encoding="utf-8")
+  for marker in root.glob("packages/*/src/moex_spread_lab"):
+      (marker / "__init__.py").touch()
+  PY
+  (cd "$WT" && deslop-please --lang python --json)   # exit 1 = diagnostics present
+  (cd "$WT" && deslop-please --lang ts --json)       # includes vendor/; filter vendor paths when reading
+  ```
+  Read `field-leak` as non-copy uses of a field when at least one sibling field is never touched outside its type, and treat `wide-directory` (`>15` entries) / `long-file` (`>2000` lines) against TD-1 and the no-mechanical-sharding rule rather than sharding flat package test suites. Test keys are `tests.<stem>` across all members and JS keys embed the checkout directory name, so key-based allowlists are not portable here.
+- **Tach `0.35.3`** (`uvx --from tach==0.35.3 ...` or an untracked install in `.venv`, run with a temporary `tach.toml` in a disposable worktree): `tach check` enforces boundaries only **within one distribution root** (`src/processors/dependency.rs` drops imports whose resolved `pyproject.toml` package root differs), so cross-`msl-*` `depends_on`, `visibility`, and `forbid_circular_dependencies` entries are false-green at domain granularity; use it only for intra-package submodule spikes with rules derived from the canonical AST graph, never a second hand-edited domain DAG. `tach check-external` attributes every `moex_spread_lab.*` import to top-level `moex_spread_lab` and cannot prove individual `msl-*` subpackage edges; run it from the synced CPython `>=3.15` environment so stdlib `compression.zstd` is recognized, and reconcile third-party results with `deptry . --known-first-party moex_spread_lab` per package and `deptry src --known-first-party moex_spread_lab` at root. `tach map` also treats string literals with `>=2` dots that resolve to a module as edges (catches `-m` / `import_module` seams, can misattribute `spec_from_file_location` names) and emits unordered JSON lists — sort lists before comparing. Set `source_roots = ["src"]` explicitly (default `["."]` yields `src.*` keys) and fail on `Global` / `Configuration / ModuleNotFound` warnings, which still exit `0`. A parent's `depends_on` does not cover separately declared child modules, `[[interfaces]]` targeting an undeclared module silently no-op, and coarse domain modules cannot see intra-domain file cycles. In `0.35.3`, `check --exact --output json` exits before unused-dependency detection, and `layers` short-circuit `depends_on` / `cannot_depend_on` / unused detection unless `layers_explicit_depends_on = true`; prefer `check --output json` without `--exact` for machine-readable checks. `tach show --mermaid` renders declared `depends_on` rules only.
+
 ## Diagnostics
 
 - `--durations=15` keeps slow tests visible in CI artifacts; the bit-for-bit equivalence suite remains isolated in its own job.

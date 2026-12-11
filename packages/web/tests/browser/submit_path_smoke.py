@@ -5,6 +5,7 @@ from _harness import (
     expect,
     expect_api_json,
     hold_response,
+    open_settings_modal,
     page_session,
     post,
     ready,
@@ -50,6 +51,28 @@ def submit_cancels_running_search(page):
     expect(page.locator("#validation-percent")).to_have_value("20")
 
 
+def apply_without_changes_keeps_result(page):
+    # Apply with nothing edited closes the dialog without saving, recomputing or touching the result.
+    original = page.evaluate("payload.run_id")
+    dialog = open_settings_modal(page)
+    sent = []
+
+    def record(request):
+        if "/api/" in request.url:
+            sent.append(request.url)
+
+    page.on("request", record)
+    try:
+        page.locator("#apply-settings").click()
+        expect(dialog).to_be_hidden()
+        page.wait_for_timeout(1500)
+    finally:
+        page.remove_listener("request", record)
+    assert not [url for url in sent if "/api/settings" in url or "/api/proof/" in url], sent
+    assert page.evaluate("payload.run_id") == original
+    ready(page)
+
+
 def submit_refreshes_catalog_and_reruns(page):
     # A committed dialog saves, refreshes the catalog and then runs the current request again.
     with expect_api_json(page, "/api/proof/catalog"):
@@ -66,6 +89,7 @@ def scenario(browser):
         page_session(browser, url) as page,
     ):
         submit_cancels_running_search(page)
+        apply_without_changes_keeps_result(page)
         submit_refreshes_catalog_and_reruns(page)
 
 

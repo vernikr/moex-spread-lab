@@ -285,6 +285,9 @@ def apply_settings(page: Any, *, rerun: bool = True, **values: Any) -> dict[str,
             "v => window.payload?.evaluation.initial_capital_rub === v", arg=capital
         )
         ready(page)
+        if not values:
+            # The header field saves and recomputes by itself. Apply with nothing else edited is a no-op now.
+            return {}
     open_settings_modal(page)
     for name, value in values.items():
         control = page.locator("#" + name.replace("_", "-"))

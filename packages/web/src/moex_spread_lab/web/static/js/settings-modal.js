@@ -82,12 +82,23 @@ function fallbackPair() {
   );
 }
 
-export function setPreferences(x) {
-  const changed = settingsKey() !== settingsKey(x) ||
+// Key order must not count as a change: the dialog and the server build the same objects in different orders.
+const canonicalJson = v => JSON.stringify(v, (_, value) =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
+    : value);
+
+/* True when x would change anything the chart or search depends on. */
+export function preferencesDiffer(x) {
+  return settingsKey() !== settingsKey(x) ||
     state.preferences.optuna_trials !== (x.optuna_trials ?? DEFAULT_OPTUNA_TRIALS) ||
-    JSON.stringify(state.preferences.search_start_parameters || {}) !== JSON.stringify(x.search_start_parameters || {}) ||
+    canonicalJson(state.preferences.search_start_parameters || {}) !== canonicalJson(x.search_start_parameters || {}) ||
     state.preferences.optuna_startup_trials !== (x.optuna_startup_trials ?? DEFAULT_OPTUNA_STARTUP_TRIALS) ||
-    JSON.stringify(state.preferences.search_parameter_bounds || {}) !== JSON.stringify(x.search_parameter_bounds || {});
+    canonicalJson(state.preferences.search_parameter_bounds || {}) !== canonicalJson(x.search_parameter_bounds || {});
+}
+
+export function setPreferences(x) {
+  const changed = preferencesDiffer(x);
   state.preferences = {
     validation_percent: x.validation_percent,
     slippage_ticks: x.slippage_ticks,
@@ -332,6 +343,34 @@ export function bindSettings(runShow) {
         return;
       }
     }
+    const payload = {
+      validation_percent: n.valueAsNumber,
+      slippage_ticks: slip.valueAsNumber,
+      entry_volume_cap_percent: vol.valueAsNumber,
+      initial_capital_rub: state.preferences.initial_capital_rub,
+      liquidity_period: $('global-liquidity-period').value,
+      liquidity_timeframe: $('global-liquidity-timeframe').value,
+      timeframe: state.selectedTimeframe,
+      price_fill: fill.value,
+      random_seed: seed.valueAsNumber,
+      optuna_trials: state.preferences.optuna_trials,
+      optuna_startup_trials: $('global-optuna-startup-trials').valueAsNumber,
+      search_parameter_bounds: [...$('search-start-parameters').querySelectorAll('input[data-role="low"],input[data-role="high"]')].reduce((all, input) => {
+        (((all[input.dataset.strategy] ||= {})[input.dataset.parameter]) ||= {})[input.dataset.role] = input.valueAsNumber;
+        return all;
+      }, {}),
+      search_start_parameters: [...$('search-start-parameters').querySelectorAll('input[data-role="start"]')].reduce((all, input) => {
+        (all[input.dataset.strategy] ||= {})[input.dataset.parameter] = input.valueAsNumber;
+        return all;
+      }, {}),
+      margin_method: $('global-margin-method').value,
+    };
+    if (!preferencesDiffer(payload)) {
+      // Nothing to save or recompute: keep the current result on screen.
+      $('settings-error').textContent = '';
+      dlg.close();
+      return;
+    }
     ++state.settingRevision;
     state.savingSettings = true;
     submit.disabled = $('cancel-settings').disabled = true;
@@ -340,28 +379,7 @@ export function bindSettings(runShow) {
     emit('moex:invalidate');
     let saved = false;
     try {
-      const x = await api('/api/settings', {
-        validation_percent: n.valueAsNumber,
-        slippage_ticks: slip.valueAsNumber,
-        entry_volume_cap_percent: vol.valueAsNumber,
-        initial_capital_rub: state.preferences.initial_capital_rub,
-        liquidity_period: $('global-liquidity-period').value,
-        liquidity_timeframe: $('global-liquidity-timeframe').value,
-        timeframe: state.selectedTimeframe,
-        price_fill: fill.value,
-        random_seed: seed.valueAsNumber,
-        optuna_trials: state.preferences.optuna_trials,
-        optuna_startup_trials: $('global-optuna-startup-trials').valueAsNumber,
-        search_parameter_bounds: [...$('search-start-parameters').querySelectorAll('input[data-role="low"],input[data-role="high"]')].reduce((all, input) => {
-          (((all[input.dataset.strategy] ||= {})[input.dataset.parameter]) ||= {})[input.dataset.role] = input.valueAsNumber;
-          return all;
-        }, {}),
-        search_start_parameters: [...$('search-start-parameters').querySelectorAll('input[data-role="start"]')].reduce((all, input) => {
-          (all[input.dataset.strategy] ||= {})[input.dataset.parameter] = input.valueAsNumber;
-          return all;
-        }, {}),
-        margin_method: $('global-margin-method').value,
-      });
+      const x = await api('/api/settings', payload);
       setPreferences(x);
       dlg.close();
       saved = true;

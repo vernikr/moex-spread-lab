@@ -67,7 +67,7 @@ class CoreContractsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ParameterSpec"):
             ParameterSpec("", "a", "int", 5, 0, 10, 1)  # blank name
         with self.assertRaisesRegex(ValueError, "ParameterSpec"):
-            ParameterSpec("a", "a", "angle", 5, 0, 10, 1)  # unknown kind
+            ParameterSpec("a", "a", cast(Any, "angle"), 5, 0, 10, 1)  # unknown kind
         with self.assertRaisesRegex(ValueError, "ParameterSpec"):
             ParameterSpec("a", "a", "int", 5, 0, 10, 1, lamp_steps=(-1, 0.5))  # type: ignore[arg-type]
 
@@ -224,6 +224,37 @@ class CoreContractsTests(unittest.TestCase):
         self.assertFalse(plugin_is_builtin(cast(StrategyPlugin, DropIn())))
         self.assertEqual(plugin_trust_tier(cast(StrategyPlugin, Lookalike())), "plugin")
         self.assertEqual(plugin_trust_tier(cast(StrategyPlugin, DropIn())), "plugin")
+
+    def test_liquidity_settings_contract_defaults_and_metadata(self) -> None:
+        from moex_spread_lab.core.search_settings import SEARCH_SETTING_KEYS
+        from moex_spread_lab.core.settings import (
+            VALID_LIQUIDITY_PERIODS,
+            VALID_LIQUIDITY_TIMEFRAMES,
+            ResearchSettings,
+        )
+        from moex_spread_lab.core.timeframes import TIMEFRAMES
+
+        defaults = ResearchSettings()
+        self.assertEqual(defaults.liquidity_period, "full")
+        self.assertEqual(defaults.liquidity_timeframe, "global")
+        self.assertEqual(VALID_LIQUIDITY_PERIODS, ("full", "kadane_log", "kadane_discrete"))
+        self.assertEqual(
+            VALID_LIQUIDITY_TIMEFRAMES,
+            ("global", *(spec.id for spec in TIMEFRAMES)),
+        )
+        # Financial fields enter run identity and cache keys via metadata().
+        metadata = defaults.metadata()
+        self.assertEqual(metadata["liquidity_period"], "full")
+        self.assertEqual(metadata["liquidity_timeframe"], "global")
+        self.assertNotIn("liquidity_period", SEARCH_SETTING_KEYS)
+        self.assertNotIn("liquidity_timeframe", SEARCH_SETTING_KEYS)
+        for period in VALID_LIQUIDITY_PERIODS:
+            self.assertEqual(ResearchSettings(liquidity_period=period).liquidity_period, period)
+        for timeframe in VALID_LIQUIDITY_TIMEFRAMES:
+            self.assertEqual(
+                ResearchSettings(liquidity_timeframe=timeframe).liquidity_timeframe,
+                timeframe,
+            )
 
 
 if __name__ == "__main__":

@@ -1,4 +1,14 @@
-"""Persistent research preferences and per-window evaluation periods."""
+"""Persistent research preferences and per-window evaluation periods.
+
+Liquid sub-period selection (issue #602, owner decisions 2026-12-11): the
+pair liquidity metric is ``r_t = min(V_A,t, V_B,t) / Q_t`` with the reference
+position ``Q_t = floor(initial_capital_rub / margin_t)`` recomputed per bar
+from the fixed initial capital and that bar's margin, the threshold
+``r_min = 100 / entry_volume_cap_percent`` (default 5.0 -> 20), and a
+1-contract zero-volume floor for the log variant. ``r_min`` and ``Q_t`` are
+derived only — never exposed as settings — and changing the entry-volume cap
+also changes which sub-period is selected.
+"""
 
 from __future__ import annotations
 
@@ -50,18 +60,22 @@ from .search_settings import (
     startup_trials,
     thawed,
 )
-from .timeframes import DEFAULT_TIMEFRAME, get_timeframe
+from .timeframes import DEFAULT_TIMEFRAME, TIMEFRAMES, get_timeframe
 from .w0 import W0Error, load_object
 
 DEFAULT_PRICE_FILL = "reference_same_bar"
 VALID_PRICE_FILLS = ("next_open", "next_close", "reference_same_bar")
+DEFAULT_LIQUIDITY_PERIOD = "full"
+VALID_LIQUIDITY_PERIODS = ("full", "kadane_log", "kadane_discrete")
+DEFAULT_LIQUIDITY_TIMEFRAME = "global"
+VALID_LIQUIDITY_TIMEFRAMES = ("global", *(spec.id for spec in TIMEFRAMES))
 # 0 means "draw a fresh seed for every run"; any other value makes every random
 # choice of the project reproducible.
 
 
 # Schema marker embedded in ResearchSettings.metadata() so stored run identities are
 # self-describing when fields are added; older readers ignore unknown top-level keys.
-RESEARCH_SETTINGS_SCHEMA = "research-settings.v3"
+RESEARCH_SETTINGS_SCHEMA = "research-settings.v4"
 
 
 def validation_percent(value: object) -> float:
@@ -137,6 +151,24 @@ def _validated_price_fill(value: object) -> str:
     return value
 
 
+def _validated_liquidity_period(value: object) -> str:
+    if not isinstance(value, str) or value not in VALID_LIQUIDITY_PERIODS:
+        raise W0Error(
+            "Период ликвидности должен быть одним из: " + ", ".join(VALID_LIQUIDITY_PERIODS) + "."
+        )
+    return value
+
+
+def _validated_liquidity_timeframe(value: object) -> str:
+    if not isinstance(value, str) or value not in VALID_LIQUIDITY_TIMEFRAMES:
+        raise W0Error(
+            "Таймфрейм ликвидности должен быть одним из: "
+            + ", ".join(VALID_LIQUIDITY_TIMEFRAMES)
+            + "."
+        )
+    return value
+
+
 def _validated_margin_method(value: object) -> str:
     if value != MARGIN_METHOD:
         raise W0Error("Поддерживается только метод ГО «Константа 10%».")
@@ -184,6 +216,8 @@ _VALIDATORS: dict[str, Callable[[object], object]] = {
     "validation_percent": validation_percent,
     "initial_capital_rub": _validated_initial_capital,
     "timeframe": _validated_timeframe,
+    "liquidity_period": _validated_liquidity_period,
+    "liquidity_timeframe": _validated_liquidity_timeframe,
     "price_fill": _validated_price_fill,
     "slippage_ticks": _validated_slippage,
     "entry_volume_cap_percent": entry_volume_cap_percent,
@@ -205,6 +239,8 @@ class ResearchSettings:
     entry_volume_cap_percent: float = DEFAULT_ENTRY_VOLUME_CAP_PERCENT
     initial_capital_rub: float = DEFAULT_INITIAL_CAPITAL_RUB
     timeframe: str = DEFAULT_TIMEFRAME
+    liquidity_period: str = DEFAULT_LIQUIDITY_PERIOD
+    liquidity_timeframe: str = DEFAULT_LIQUIDITY_TIMEFRAME
     price_fill: str = DEFAULT_PRICE_FILL
     random_seed: int = DEFAULT_RANDOM_SEED
     margin_method: str = MARGIN_METHOD
@@ -248,7 +284,8 @@ def _validated_patch(value: object, *, stored: bool = False) -> dict[str, object
         raise W0Error("Ставка ГО фиксирована: 10%.")
     schema = mapping.pop("schema", RESEARCH_SETTINGS_SCHEMA)
     if schema != RESEARCH_SETTINGS_SCHEMA and not (
-        stored and schema in ("research-settings.v1", "research-settings.v2")
+        stored
+        and schema in ("research-settings.v1", "research-settings.v2", "research-settings.v3")
     ):
         raise W0Error("Версия настроек расчёта не поддерживается.")
     if stored:

@@ -77,7 +77,11 @@ from proof_fixtures import fixture
 # Re-recorded for #508: entry_volume_cap_percent caps every entry quantity to 5% of the
 # fill bar's reference volume; persistent overlapping intents and volume-independent
 # priced signal/split/mark/funding history are part of this numeric golden.
-NUMERIC_DIGEST = "283353f684e9d30285bec0dd205cf30d9b9c5e35ac9b804a9c20834f9a52af23"
+# Re-recorded for #602 Slice 1: ResearchSettings gains liquidity_period (full) and
+# liquidity_timeframe (global) with schema research-settings.v4. Verified: stripping
+# those two keys and projecting v4 -> v3 reproduces the previous digest exactly, so
+# every trade, aggregate and selected parameter is unchanged; only run identity moved.
+NUMERIC_DIGEST = "763f462c78dbf75de4ae273d6165159ffafe0ba0e25bfed115b4818646462654"
 ROUND_DIGITS = 9
 
 

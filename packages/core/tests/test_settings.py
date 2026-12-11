@@ -118,6 +118,44 @@ class GlobalPeriodTests(unittest.TestCase):
                     save_settings(root, {"price_fill": value})
                 self.assertEqual(read_settings(root)["price_fill"], "next_open")
 
+    def test_liquidity_period_is_validated_and_survives_partial_updates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.assertEqual(read_settings(root)["liquidity_period"], "full")
+            saved = save_settings(root, {"liquidity_period": "kadane_log"})
+            self.assertEqual(saved["liquidity_period"], "kadane_log")
+            self.assertEqual(
+                save_settings(root, {"slippage_ticks": 2.5})["liquidity_period"],
+                "kadane_log",
+            )
+            for value in ("kadane", "FULL", 1, True, None, [], "1d"):
+                with self.subTest(value=value), self.assertRaises(W0Error):
+                    save_settings(root, {"liquidity_period": value})
+                self.assertEqual(read_settings(root)["liquidity_period"], "kadane_log")
+            self.assertEqual(
+                save_settings(root, {"liquidity_period": "kadane_discrete"})["liquidity_period"],
+                "kadane_discrete",
+            )
+
+    def test_liquidity_timeframe_is_validated_and_survives_partial_updates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.assertEqual(read_settings(root)["liquidity_timeframe"], "global")
+            saved = save_settings(root, {"liquidity_timeframe": "1h"})
+            self.assertEqual(saved["liquidity_timeframe"], "1h")
+            self.assertEqual(
+                save_settings(root, {"slippage_ticks": 2.5})["liquidity_timeframe"],
+                "1h",
+            )
+            for value in ("15m", "1w", "GLOBAL", 60, True, None, []):
+                with self.subTest(value=value), self.assertRaises(W0Error):
+                    save_settings(root, {"liquidity_timeframe": value})
+                self.assertEqual(read_settings(root)["liquidity_timeframe"], "1h")
+            self.assertEqual(
+                save_settings(root, {"liquidity_timeframe": "1d"})["liquidity_timeframe"],
+                "1d",
+            )
+
     def test_random_seed_is_validated_and_survives_partial_updates(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -142,6 +180,8 @@ class GlobalPeriodTests(unittest.TestCase):
                     "slippage_ticks": 1.0,
                     "initial_capital_rub": 30000.0,
                     "timeframe": "1d",
+                    "liquidity_period": "full",
+                    "liquidity_timeframe": "global",
                     "price_fill": "reference_same_bar",
                     "random_seed": 0,
                     "margin_method": "constant_10pct_larger_leg",
@@ -188,6 +228,12 @@ class ResearchSettingsBoundaryTests(unittest.TestCase):
             {"initial_capital_rub": -1},
             {"initial_capital_rub": 0},
             {"timeframe": "fortnight"},
+            {"liquidity_period": "kadane"},
+            {"liquidity_period": "FULL"},
+            {"liquidity_period": 1},
+            {"liquidity_timeframe": "15m"},
+            {"liquidity_timeframe": "1w"},
+            {"liquidity_timeframe": None},
             {"price_fill": "same_tick"},
             {"random_seed": -1},
             {"random_seed": 2_147_483_648},
@@ -210,7 +256,7 @@ class ResearchSettingsBoundaryTests(unittest.TestCase):
 
     def test_metadata_carries_schema_marker_and_survives_roundtrip(self):
         settings = ResearchSettings()
-        self.assertEqual(settings.metadata()["schema"], "research-settings.v3")
+        self.assertEqual(settings.metadata()["schema"], "research-settings.v4")
         for key in ResearchSettings.__dataclass_fields__:
             if key not in {
                 "optuna_trials",
@@ -256,7 +302,7 @@ def test_failed_atomic_replace_preserves_settings_and_removes_temp(tmp_path, mon
     assert sorted(path.parent.iterdir()) == sorted([path, path.with_name(path.name + ".lock")])
 
 
-@pytest.mark.parametrize("schema", [None, "research-settings.v1"])
+@pytest.mark.parametrize("schema", [None, "research-settings.v1", "research-settings.v3"])
 @pytest.mark.parametrize(
     "volume,capital", [(False, False), (False, True), (True, False), (True, True)]
 )
@@ -284,7 +330,7 @@ def test_retired_screen_preferences_migrate_without_losing_active_settings(
     snapshot = ResearchSettings.load(tmp_path)
     assert path.read_text() == raw
     metadata = snapshot.metadata()
-    assert metadata["schema"] == "research-settings.v3"
+    assert metadata["schema"] == "research-settings.v4"
     assert not {"allow_failed_volume", "allow_failed_capital"}.intersection(metadata)
     for key, value in legacy.items():
         if key not in {"schema", "allow_failed_volume", "allow_failed_capital"}:
@@ -386,3 +432,64 @@ def test_save_settings_validates_the_merged_snapshot_before_publishing(tmp_path)
     saved = save_settings(tmp_path, {"slippage_ticks": 3}, validate=seen.append)
     assert saved == read_settings(tmp_path)
     assert seen[-1] == ResearchSettings(validation_percent=20, slippage_ticks=3)
+
+
+def test_liquidity_settings_are_financial_and_enter_metadata(tmp_path):
+    from moex_spread_lab.core.search_settings import SEARCH_SETTING_KEYS
+
+    settings = ResearchSettings(liquidity_period="kadane_log", liquidity_timeframe="1h")
+    metadata = settings.metadata()
+    assert metadata["liquidity_period"] == "kadane_log"
+    assert metadata["liquidity_timeframe"] == "1h"
+    assert "liquidity_period" not in SEARCH_SETTING_KEYS
+    assert "liquidity_timeframe" not in SEARCH_SETTING_KEYS
+    # Defaults are the current behaviour: full history, global timeframe.
+    defaults = ResearchSettings().metadata()
+    assert defaults["liquidity_period"] == "full"
+    assert defaults["liquidity_timeframe"] == "global"
+    # Persisted roundtrip keeps the selected values.
+    saved = save_settings(
+        tmp_path, {"liquidity_period": "kadane_discrete", "liquidity_timeframe": "1d"}
+    )
+    assert saved["liquidity_period"] == "kadane_discrete"
+    assert saved["liquidity_timeframe"] == "1d"
+    assert read_settings(tmp_path)["liquidity_period"] == "kadane_discrete"
+
+
+def test_v3_files_without_liquidity_fields_migrate_to_defaults(tmp_path):
+    import json
+
+    legacy = {
+        "schema": "research-settings.v3",
+        "validation_percent": 10,
+        "slippage_ticks": 1.0,
+        "initial_capital_rub": 30000.0,
+        "timeframe": "1d",
+        "price_fill": "reference_same_bar",
+        "random_seed": 0,
+        "margin_method": "constant_10pct_larger_leg",
+        "optuna_trials": 80,
+        "optuna_startup_trials": 10,
+        "search_parameter_bounds": {},
+        "search_start_parameters": {},
+        "entry_volume_cap_percent": 5.0,
+    }
+    path = settings_path(tmp_path)
+    path.parent.mkdir(parents=True)
+    raw = json.dumps(legacy) + "\n"
+    path.write_text(raw)
+    snapshot = ResearchSettings.load(tmp_path)
+    assert path.read_text() == raw
+    assert snapshot.liquidity_period == "full"
+    assert snapshot.liquidity_timeframe == "global"
+    assert snapshot.metadata()["schema"] == "research-settings.v4"
+    # A v3 file that already carries the new fields keeps them.
+    legacy["liquidity_period"] = "kadane_log"
+    legacy["liquidity_timeframe"] = "1h"
+    path.write_text(json.dumps(legacy) + "\n")
+    snapshot = ResearchSettings.load(tmp_path)
+    assert snapshot.liquidity_period == "kadane_log"
+    assert snapshot.liquidity_timeframe == "1h"
+    # Writes reject the retired schema marker.
+    with pytest.raises(W0Error):
+        save_settings(tmp_path, {"schema": "research-settings.v3", "validation_percent": 25})

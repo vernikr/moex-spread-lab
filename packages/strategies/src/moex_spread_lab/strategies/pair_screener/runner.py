@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, cast
@@ -13,11 +12,13 @@ from moex_spread_lab.accounting.costs import tariff_profile
 from moex_spread_lab.core.constants import DEFAULT_INITIAL_CAPITAL_RUB
 from moex_spread_lab.core.settings import MAX_QUANTITY, EvaluationSplit, read_settings
 from moex_spread_lab.core.timeframes import TimeframeSpec, get_timeframe
+from moex_spread_lab.core.w0 import W0Error
 
 from ..funding_carry.engine import build_carry_strategy
 from ..funding_carry.proof_funding import FundingWindow
 from ..funding_carry.study import build_carry_study, fetch_history
 from ..pair_mean_reversion.engine import run_mean_reversion_baseline
+from ..registry import builtin_pair_strategies
 from .catalog import STRATEGIES, catalog
 from .inputs import ScreenerError, ScreenerInputs, _make_proof_funding, _pair, pair_price_inputs
 
@@ -52,29 +53,18 @@ def _mapping_payload(value: object) -> dict[str, Any] | None:
 
 
 def _parameters(selection: dict[str, Any], strategy: str) -> dict[str, float | int]:
-    defaults: dict[str, Any] = dict(STRATEGIES[strategy]["parameters"])
     provided = _mapping_payload(selection.get("parameters", {}))
-    if provided is None or set(provided) - set(defaults):
+    if provided is None:
         raise ScreenerError("неизвестный параметр стратегии")
-    values: dict[str, Any] = {**defaults, **provided}
-    lookback = values["lookback"]
-    if isinstance(lookback, bool) or not isinstance(lookback, int) or not 5 <= lookback <= 80:
-        raise ScreenerError("lookback должен быть целым числом от 5 до 80 наблюдений")
-    if strategy == "mean_reversion":
-        for field in ("entry_z", "exit_z"):
-            value = values[field]
-            if (
-                isinstance(value, bool)
-                or not isinstance(value, (int, float))
-                or not math.isfinite(value)
-            ):
-                raise ScreenerError(f"{field} должен быть конечным числом")
-        entry_z, exit_z = float(values["entry_z"]), float(values["exit_z"])
-        if not 0.5 <= entry_z <= 5 or not 0 <= exit_z < entry_z:
-            raise ScreenerError(
-                "entry должен быть в диапазоне 0.5–5, а exit — неотрицательным и ниже entry"
-            )
-    return values
+    plugin = builtin_pair_strategies().get(strategy)
+    if plugin is None:
+        raise ScreenerError("неизвестная стратегия")
+    try:
+        return cast(dict[str, float | int], plugin.validate_parameters(provided))
+    except W0Error as exc:
+        if str(exc) == "Переданы параметры другой стратегии":
+            raise ScreenerError("неизвестный параметр стратегии") from exc
+        raise ScreenerError(str(exc)) from exc
 
 
 def execution_settings(selection: dict[str, Any]) -> dict[str, float | int]:

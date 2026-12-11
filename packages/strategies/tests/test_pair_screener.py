@@ -154,14 +154,19 @@ def test_parameters_validation_and_runtime_guards() -> None:
         with pytest.raises(ScreenerError, match="lookback"):
             _parameters({"parameters": {"lookback": bad_lookback}}, "mean_reversion")
     for bad_num in (False, float("nan"), float("inf"), "2.0"):
-        with pytest.raises(ScreenerError, match="конечным числом"):
+        with pytest.raises(ScreenerError, match="entry_z"):
             _parameters({"parameters": {"entry_z": bad_num}}, "mean_reversion")
-    for entry_z, exit_z in ((0.4, 0.1), (5.1, 0.5), (2.0, -0.1), (1.5, 1.5)):
-        with pytest.raises(ScreenerError, match="entry должен быть"):
-            _parameters(
-                {"parameters": {"entry_z": entry_z, "exit_z": exit_z}},
-                "mean_reversion",
-            )
+    for params, field in (
+        ({"entry_z": 0.4}, "entry_z"),
+        ({"entry_z": 5.1}, "entry_z"),
+        ({"exit_z": -0.1}, "exit_z"),
+        ({"entry_z": 2.05}, "entry_z"),
+        ({"entry_z": 5.0, "exit_z": 4.5}, "exit_z"),
+    ):
+        with pytest.raises(ScreenerError, match=field):
+            _parameters({"parameters": params}, "mean_reversion")
+    with pytest.raises(ScreenerError, match="Порог выхода"):
+        _parameters({"parameters": {"entry_z": 1.5, "exit_z": 1.5}}, "mean_reversion")
 
 
 def test_execution_settings_validation() -> None:

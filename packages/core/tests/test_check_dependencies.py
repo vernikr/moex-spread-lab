@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from scripts import check_dependencies as cd
+from scripts import check_health
 from scripts.code_health_gate_common import tool
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -127,3 +128,29 @@ def test_real_workspace_members_are_clean_and_report_target_counts(tmp_path: Pat
     }
     results = [cd.run_target(t, DEPTRY, tmp_path) for t in members]
     assert all(r.ok for r in results), [r.findings for r in results if not r.ok]
+    assert cd.main(["--root", str(ROOT)]) == 0
+
+
+@pytest.mark.parametrize(
+    ("touched", "imports", "expected"),
+    [
+        (["docs/development/ci.md"], False, False),
+        (["packages/web/src/moex_spread_lab/web/server.py"], False, False),
+        (["packages/web/src/moex_spread_lab/web/server.py"], True, True),
+        (["pyproject.toml"], False, True),
+        (["uv.lock"], False, True),
+        (["packages/web/pyproject.toml"], False, True),
+        (["packages/web/manifest.json"], False, True),
+        (["scripts/check_dependencies.py"], True, True),
+    ],
+)
+def test_health_gate_runs_deptry_for_dependency_inputs_and_import_edits(
+    touched: list[str], imports: bool, expected: bool
+) -> None:
+    full = check_health.check_command("deptry", check_health.Scope(False, "HEAD"))
+    assert full is not None and full[-1] == "scripts/check_dependencies.py"
+    scope = check_health.Scope(
+        True, "HEAD", touched, imports=imports, deps=check_health.dependency_inputs(touched)
+    )
+    assert (check_health.check_command("deptry", scope) is not None) is expected
+    assert "deptry" in check_health.TASKS and "deptry" in check_health.CHANGED_ORDER

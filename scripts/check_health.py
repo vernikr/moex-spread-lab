@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tier-1 repository gate behind ``scripts/check_health.sh``.
 
-Full mode runs seven checks in waves of at most the usable CPU count, one line per
+Full mode runs eight checks in waves of at most the usable CPU count, one line per
 passing check (``--verbose`` prints every log) and a log tail per failure. ``--changed
 [--base REV]`` scopes ruff/basedpyright/ratchets to touched files and names skips.
 Each check runs in its own process group under ``--timeout`` (``MSL_HEALTH_TIMEOUT``,
@@ -13,6 +13,7 @@ import argparse
 import fnmatch
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -30,13 +31,29 @@ from scripts.code_health_gate_common import tool  # noqa: E402
 from scripts.verify import cpu_budget  # noqa: E402
 
 TASKS = ("ruff-check", "ruff-format", "basedpyright", "vulture", "custom-gate")
-TASKS += ("architecture", "js-modules")
+TASKS += ("architecture", "deptry", "js-modules")
 # Changed mode overlaps the import probe with basedpyright startup.
-CHANGED_ORDER = ("basedpyright", "architecture", "custom-gate", "ruff-check", "ruff-format")
+CHANGED_ORDER = (
+    "basedpyright",
+    "architecture",
+    "deptry",
+    "custom-gate",
+    "ruff-check",
+    "ruff-format",
+)
 CHANGED_ORDER += ("js-modules", "vulture")
 HEAVY = ("basedpyright", "custom-gate")
 LINT_ROOTS = ["packages", "src", "tests", "scripts"]
 GRACE_SECONDS = 5.0
+_DEP_INPUT_RE = re.compile(
+    r"^(?:pyproject\.toml|uv\.lock|scripts/check_dependencies\.py"
+    r"|packages/[^/]+/(?:pyproject\.toml|manifest\.json))$"
+)
+
+
+def dependency_inputs(paths: list[str]) -> bool:
+    """Manifest/lock/runner edits require deptry even when no ``import`` line changed."""
+    return any(_DEP_INPUT_RE.match(path) for path in paths)
 
 
 @dataclass
@@ -45,6 +62,7 @@ class Scope:
     base: str
     touched: list[str] = field(default_factory=list)
     imports: bool = False
+    deps: bool = False
 
     @property
     def py(self) -> list[str]:
@@ -62,6 +80,7 @@ def check_command(name: str, scope: Scope) -> list[str] | None:
         (name in ("ruff-check", "ruff-format", "basedpyright") and not py)
         or name == "vulture"
         or (name == "architecture" and not scope.imports)
+        or (name == "deptry" and not (scope.imports or scope.deps))
         or (name == "js-modules" and not scope.static_js)
     ):
         return None
@@ -76,6 +95,7 @@ def check_command(name: str, scope: Scope) -> list[str] | None:
             *(["--changed", "--base", scope.base] * changed),
         ],
         "architecture": [*tool("python"), "scripts/architecture_gate.py", *(["--fast"] * changed)],
+        "deptry": [*tool("python"), "scripts/check_dependencies.py"],
         "js-modules": [*tool("python"), "scripts/check_js_modules.py"],
     }[name]
 
@@ -187,7 +207,8 @@ def _scope(args: argparse.Namespace) -> Scope:
     if not args.changed:
         return Scope(False, args.base)
     touched = changed_paths(args.base)
-    return Scope(True, args.base, touched, bool(touched) and imports_changed(args.base))
+    imports = bool(touched) and imports_changed(args.base)
+    return Scope(True, args.base, touched, imports, dependency_inputs(touched))
 
 
 def _write_status(mode_: str, results_: list[tuple[str, str, int]]) -> None:

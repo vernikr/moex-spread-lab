@@ -4,6 +4,9 @@ version = "0.9.0"
 description = "MOEX Spread Lab execution-proof and cohort optimization"
 requires-python = ">=3.15"
 dependencies = ["msl-core", "msl-data", "msl-accounting", "msl-strategies", "rustuna>=0.3.1"]
+# pyarrow stays owned by msl-data (lake reader engine): proof/cache/execution.py records its
+# version in runtime_signature() without importing it; provider contract pinned in
+# packages/proof/tests/test_cache_execution.py (#600). Declaring it without an import trips DEP002.
 
 [build-system]
 requires = ["setuptools>=68"]

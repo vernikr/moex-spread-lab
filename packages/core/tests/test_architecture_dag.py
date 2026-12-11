@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import re
 import tempfile
+import tomllib
 import unittest
 from collections.abc import Callable, Iterator
 from functools import lru_cache
@@ -319,6 +320,62 @@ def _sibling_violations(edges: Edges, layers: dict[str, str]) -> list[str]:
     return [v for pkg in ("data", "accounting") for v in _edge_violations(edges, verdict_for(pkg))]
 
 
+_DIST_NAME_RE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
+
+
+def declared_workspace_domains(pyproject: Path) -> set[str]:
+    """Direct ``msl-<domain>`` edges declared by one distribution's ``pyproject.toml``."""
+    with pyproject.open("rb") as handle:
+        raw = tomllib.load(handle).get("project", {}).get("dependencies", [])
+    domains: set[str] = set()
+    for dep in raw:
+        match = _DIST_NAME_RE.match(dep)
+        if match is None:
+            continue
+        normalized = re.sub(r"[-_.]+", "-", match.group(1)).lower()
+        if normalized.startswith("msl-"):
+            domains.add(normalized[4:])
+    return domains
+
+
+def workspace_declared_domains(repo_root: Path = REPO_ROOT) -> dict[str, set[str]]:
+    declared = {"root": declared_workspace_domains(repo_root / "pyproject.toml")}
+    for pyproject in sorted((repo_root / "packages").glob("*/pyproject.toml")):
+        declared[pyproject.parent.name] = declared_workspace_domains(pyproject)
+    return declared
+
+
+def _distribution_owner(path: Path, repo_root: Path) -> str:
+    rel = path.relative_to(repo_root).parts
+    return rel[1] if len(rel) > 2 and rel[0] == "packages" else "root"
+
+
+def direct_declaration_violations(
+    modules: dict[str, Path],
+    edges: Edges,
+    declared: dict[str, set[str]],
+    *,
+    repo_root: Path = REPO_ROOT,
+) -> list[str]:
+    """Production direct imports must be direct ``msl-*`` deps, not transitive-only (#600).
+
+    Package tests run in the synced workspace venv and stay governed by
+    ``check_package_test_layers``; standalone runtime wheels need their own direct edges.
+    """
+
+    def verdict(src: str, dst: str) -> str | None:
+        target = dst.split(".", 1)[0]
+        if target not in DOMAIN_LAYERS:
+            return None
+        owner = _distribution_owner(modules[src], repo_root)
+        if target == owner or target in declared.get(owner, set()):
+            return None
+        manifest = "pyproject.toml" if owner == "root" else f"packages/{owner}/pyproject.toml"
+        return f"({owner}) -> moex_spread_lab.{target} not declared in {manifest}"
+
+    return _edge_violations(edges, verdict)
+
+
 def _adjacency(edges: Edges) -> dict[str, set[str]]:
     return {src: {dst for dst, _ in targets} for src, targets in edges.items()}
 
@@ -427,6 +484,39 @@ class ArchitectureDagTests(unittest.TestCase):
         _, edges = _workspace_analysis()
         self._assert_clean(
             _sibling_violations(edges, LAYER_ASSIGNMENTS), "Sibling Layer 1 isolation broken"
+        )
+
+    def test_production_direct_imports_are_declared_workspace_dependencies(self) -> None:
+        modules, edges = _workspace_analysis()
+        self._assert_clean(
+            direct_declaration_violations(modules, edges, workspace_declared_domains()),
+            "Direct production imports missing direct msl-* declarations",
+        )
+
+    def test_direct_declaration_gate_rejects_transitive_only_import(self) -> None:
+        modules, edges = _workspace_analysis()
+        declared = workspace_declared_domains()
+        self.assertIn("data", declared["proof"])
+        broken = {owner: set(domains) for owner, domains in declared.items()}
+        broken["proof"].discard("data")
+        violations = direct_declaration_violations(modules, edges, broken)
+        self.assertTrue(violations)
+        self.assertIn(
+            "(proof) -> moex_spread_lab.data not declared in packages/proof/pyproject.toml",
+            violations[0],
+        )
+        web_server = REPO_ROOT / "packages/web/src/moex_spread_lab/web/server.py"
+        synthetic = direct_declaration_violations(
+            {"web.server": web_server},
+            {"web.server": {("data.lake.io", 25), ("web.dispatch", 26), ("core.w0", 27)}},
+            {"web": {"core", "proof"}},
+        )
+        self.assertEqual(
+            synthetic,
+            [
+                "web.server:25 (web) -> moex_spread_lab.data not declared in "
+                "packages/web/pyproject.toml"
+            ],
         )
 
     def test_no_root_compatibility_modules(self) -> None:

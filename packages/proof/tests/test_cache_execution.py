@@ -1,5 +1,8 @@
 """Persistent cache policy never reuses an unverified calculation snapshot."""
 
+import importlib.metadata
+import re
+import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -163,3 +166,37 @@ def test_runtime_signature_records_compiled_fastcore_availability(
     monkeypatch.setattr(execution, "load_fastcore", lambda: object())
     assert execution.runtime_signature()["fastcore"] is True
     execution.runtime_signature.cache_clear()
+
+
+def _declared_distributions(pyproject: Path) -> tuple[set[str], set[str]]:
+    with pyproject.open("rb") as handle:
+        raw = tomllib.load(handle)["project"]["dependencies"]
+    direct: set[str] = set()
+    members: set[str] = set()
+    for dep in raw:
+        match = re.match(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)", dep)
+        assert match is not None, dep
+        name = re.sub(r"[-_.]+", "-", match.group(1)).lower()
+        (members if name.startswith("msl-") else direct).add(name)
+    return direct, members
+
+
+def test_runtime_signature_probed_versions_have_declared_providers() -> None:
+    """`pyarrow` is probed without import: msl-data must keep supplying the lake engine (#600)."""
+    repo = Path(__file__).resolve().parents[3]
+    direct, members = _declared_distributions(repo / "packages/proof/pyproject.toml")
+    member_deps = {
+        name
+        for member in sorted(members)
+        for name in _declared_distributions(
+            repo / "packages" / member.removeprefix("msl-") / "pyproject.toml"
+        )[0]
+    }
+    execution.runtime_signature.cache_clear()
+    probed = execution.runtime_signature()["dependencies"]
+    assert probed == {name: importlib.metadata.version(name) for name in ("pyarrow", "rustuna")}
+    assert "rustuna" in direct
+    assert "pyarrow" not in direct  # not imported by msl-proof; declaring it trips DEP002
+    assert set(probed) <= direct | member_deps
+    data_direct, _ = _declared_distributions(repo / "packages/data/pyproject.toml")
+    assert "pyarrow" in data_direct

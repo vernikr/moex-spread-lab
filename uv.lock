@@ -355,7 +355,6 @@ name = "moex-spread-lab"
 version = "0.9.0"
 source = { editable = "." }
 dependencies = [
-    { name = "certifi" },
     { name = "msl-accounting" },
     { name = "msl-core" },
     { name = "msl-data" },
@@ -363,9 +362,6 @@ dependencies = [
     { name = "msl-remote" },
     { name = "msl-strategies" },
     { name = "msl-web" },
-    { name = "openpyxl" },
-    { name = "pyarrow" },
-    { name = "rustuna" },
 ]
 
 [package.dev-dependencies]
@@ -389,7 +385,6 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "certifi", specifier = ">=2024" },
     { name = "msl-accounting", editable = "packages/accounting" },
     { name = "msl-core", editable = "packages/core" },
     { name = "msl-data", editable = "packages/data" },
@@ -397,9 +392,6 @@ requires-dist = [
     { name = "msl-remote", editable = "packages/remote" },
     { name = "msl-strategies", editable = "packages/strategies" },
     { name = "msl-web", editable = "packages/web" },
-    { name = "openpyxl", specifier = ">=3.1,<4" },
-    { name = "pyarrow", specifier = ">=26.0.1" },
-    { name = "rustuna", specifier = ">=0.3.1" },
 ]
 
 [package.metadata.requires-dev]
@@ -513,13 +505,17 @@ version = "0.9.0"
 source = { editable = "packages/web" }
 dependencies = [
     { name = "msl-core" },
+    { name = "msl-data" },
     { name = "msl-proof" },
+    { name = "msl-strategies" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "msl-core", editable = "packages/core" },
+    { name = "msl-data", editable = "packages/data" },
     { name = "msl-proof", editable = "packages/proof" },
+    { name = "msl-strategies", editable = "packages/strategies" },
 ]
 
 [[package]]

@@ -53,6 +53,7 @@ DEFAULT_FAR_POINT_VALUE_RUB = 1.0  # why: default far-leg point value (rub per p
 # Accounting — risk, margin stress, capital (versioned judgment, not safety)
 # ---------------------------------------------------------------------------
 DEFAULT_INITIAL_CAPITAL_RUB = 30_000.0  # why: starting paper capital for a single spread pilot; small enough to cap first-loss exposure while still producing a meaningful P&L signal.
+LIQUIDITY_VOLUME_FLOOR_CONTRACTS = 1  # why: issue #602 log score floors a zero pair volume at one contract so ln(r_t / r_min) stays finite; one contract is the smallest tradable quantity.
 DEFAULT_KEY_RATE = 0.14  # why: proxy risk-free / key rate used to discount collateral and size against funding cost; placeholder until broker terms are evidenced.
 
 # ---------------------------------------------------------------------------

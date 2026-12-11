@@ -1,48 +1,66 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from importlib import import_module
 from typing import Any
 
+from moex_spread_lab.core.contracts import (
+    CompatibilityVerdict,
+    InstrumentContext,
+    ParameterSpec,
+    WindowSnapshot,
+)
+from moex_spread_lab.core.settings import ResearchSettings
+
+from ..calendar_eval import (
+    CALENDAR_UNIVERSE,
+    ZSCORE_CALENDAR_OPTIONS,
+    CalendarScan,
+    CalendarStrategyPlugin,
+    calendar_compatibility,
+    calendar_entry_bands,
+    calendar_evaluate_intents,
+    calendar_parameters,
+)
 from .engine import compute_calendar_zscore_entry_bands, zscore_trades
 
-ce: Any = import_module("moex_spread_lab.strategies.calendar_eval")
 
-
-def _schema(self: Any, context: Any = None) -> Any:
-    del self
-    a = bool(context and context.monthly)
-    b = ce.ZSCORE_CALENDAR_OPTIONS["monthly" if a else "quarterly"]["window"]
-    c = "Окно · баров" if context and context.timeframe == "1h" else "Окно · дней"
+def _schema(_self: object, context: InstrumentContext | None = None) -> tuple[ParameterSpec, ...]:
+    monthly = bool(context and context.monthly)
+    window = ZSCORE_CALENDAR_OPTIONS["monthly" if monthly else "quarterly"]["window"]
+    label = "Окно · баров" if context and context.timeframe == "1h" else "Окно · дней"
     return (
-        ce.ParameterSpec("window", c, "int", b, 3, 60, 1),
-        ce.ParameterSpec("entry_z", "Вход · z", "float", 1.5, 0.5, 5.0, 0.1),
-        ce.ParameterSpec("exit_z", "Выход · z", "float", 0.5, 0.1, 4.0, 0.1),
+        ParameterSpec("window", label, "int", window, 3, 60, 1),
+        ParameterSpec("entry_z", "Вход · z", "float", 1.5, 0.5, 5.0, 0.1),
+        ParameterSpec("exit_z", "Выход · z", "float", 0.5, 0.1, 4.0, 0.1),
     )
 
 
-def _scan(scan: Any) -> list[dict[str, Any]]:
-    b = "monthly" if scan.monthly else "quarterly"
-    a = {**ce.ZSCORE_CALENDAR_OPTIONS[b], **scan.params}
+def _scan(scan: CalendarScan) -> list[dict[str, Any]]:
+    period = "monthly" if scan.monthly else "quarterly"
+    parameters = {**ZSCORE_CALENDAR_OPTIONS[period], **scan.params}
     return zscore_trades(
         scan.rows,
         delay=scan.delay,
         fill=scan.quote,
         z_cache=scan.window.extra.get("z_cache"),
         z_cache_key=scan.window.extra.get("z_cache_key"),
-        entry_z=float(a["entry_z"]),
-        exit_z=float(a["exit_z"]),
-        window=int(a["window"]),
-        max_hold_days=int(a["max_hold_days"]),
-        close_before=int(a["close_before"]),
+        entry_z=float(parameters["entry_z"]),
+        exit_z=float(parameters["exit_z"]),
+        window=int(parameters["window"]),
+        max_hold_days=int(parameters["max_hold_days"]),
+        close_before=int(parameters["close_before"]),
         skip_dividend_windows=False,
         close_at_end=True,
     )
 
 
-def _check(self: Any, window: Any, settings: Any = None) -> Any:
-    del self
-    return ce.calendar_compatibility(window)
+def _check(
+    _self: object,
+    window: WindowSnapshot,
+    settings: ResearchSettings | None = None,
+) -> CompatibilityVerdict:
+    del _self, settings
+    return calendar_compatibility(window)
 
 
 class CalendarZscorePlugin:
@@ -50,22 +68,22 @@ class CalendarZscorePlugin:
     family_id = "mean_reversion"
     label_ru = "Возврат к среднему · z-скор"
     short_label_ru = "возврат к среднему"
-    supported_universes = frozenset({ce.CALENDAR_UNIVERSE})
-    supported_fills = "next_open", "next_close", "reference_same_bar"
+    supported_universes = frozenset({CALENDAR_UNIVERSE})
+    supported_fills: tuple[str, ...] = ("next_open", "next_close", "reference_same_bar")
     requires_daily_bars = False
     family_parameter_aliases: Mapping[str, str] = {"lookback": "window"}
     ui_field_order: tuple[str, ...] = ("entry_z", "exit_z", "window")
     proof_adapter: str | None = "calendar_price_intents.v1"
     trust_tier = "builtin"
     monthly_defaults = True
-    band_keys = "window", "entry_z", "exit_z"
+    band_keys: tuple[str, ...] = ("window", "entry_z", "exit_z")
     parameter_schema = _schema
-    evaluate_intents = ce.calendar_evaluate_intents
-    validate_parameters = ce.calendar_parameters
-    compute_entry_bands = ce.calendar_entry_bands
+    evaluate_intents = calendar_evaluate_intents
+    validate_parameters = calendar_parameters
+    compute_entry_bands = calendar_entry_bands
     check_compatibility = _check
     scan_trades = staticmethod(_scan)
     band_engine = staticmethod(compute_calendar_zscore_entry_bands)
 
 
-PLUGIN = CalendarZscorePlugin()
+PLUGIN: CalendarStrategyPlugin = CalendarZscorePlugin()

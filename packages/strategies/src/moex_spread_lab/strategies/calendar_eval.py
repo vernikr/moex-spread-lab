@@ -5,7 +5,7 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 from moex_spread_lab.accounting.costs import side_cost
 from moex_spread_lab.core.constants import (
@@ -18,6 +18,7 @@ from moex_spread_lab.core.contracts import (
     InstrumentContext,
     ParameterSpec,
     StrategyIntentRun,
+    StrategyPlugin,
     WindowSnapshot,
 )
 from moex_spread_lab.core.margin import pair_margin
@@ -105,8 +106,37 @@ class CalendarScan:
     monthly: bool
 
 
+@runtime_checkable
+class CalendarStrategyPlugin(StrategyPlugin, Protocol):
+    """Calendar strategies extend the workspace plugin contract with a typed scan hook."""
+
+    band_keys: tuple[str, ...]
+
+    def scan_trades(self, scan: CalendarScan) -> Sequence[Mapping[str, Any]]:
+        raise NotImplementedError(scan)
+
+    def band_engine(
+        self,
+        series: list[dict[str, Any]],
+        params: Mapping[str, Any],
+        fill: str,
+        *,
+        far_point_value_rub: float = DEFAULT_FAR_POINT_VALUE_RUB,
+    ) -> list[EntryBandPoint]:
+        raise NotImplementedError(far_point_value_rub)
+
+
+@runtime_checkable
+class CalendarMonthlyDefaults(Protocol):
+    """Optional capability for calendar plugins with a monthly parameter preset."""
+
+    monthly_defaults: bool
+
+
 def calendar_parameters(
-    plugin: Any, raw: Mapping[str, Any], context: InstrumentContext | None = None
+    plugin: CalendarStrategyPlugin,
+    raw: Mapping[str, Any],
+    context: InstrumentContext | None = None,
 ) -> dict[str, Any]:
     return validate_parameter_map(raw, plugin.parameter_schema(context))
 
@@ -114,7 +144,7 @@ def calendar_parameters(
 def calendar_compatibility(
     window: WindowSnapshot,
     *,
-    precheck: Callable[[Any], CompatibilityVerdict | None] | None = None,
+    precheck: Callable[[WindowSnapshot], CompatibilityVerdict | None] | None = None,
     series_usable: Callable[[list[dict[str, Any]]], bool] | None = None,
     unavailable_reason: str = "",
 ) -> CompatibilityVerdict:
@@ -146,11 +176,18 @@ def _rows_for_fill(rows: Sequence[Mapping[str, Any]], fill: str) -> list[dict[st
 
 
 def calendar_evaluate_intents(
-    plugin: Any, window: WindowSnapshot, params: Mapping[str, Any], fill: str
+    plugin: CalendarStrategyPlugin,
+    window: WindowSnapshot,
+    params: Mapping[str, Any],
+    fill: str,
 ) -> StrategyIntentRun:
     if fill not in PRICE_FILLS:
         raise W0Error(_BAD_FILL)
-    monthly = bool(plugin.monthly_defaults and window.extra.get("monthly", False))
+    monthly = bool(
+        isinstance(plugin, CalendarMonthlyDefaults)
+        and plugin.monthly_defaults
+        and window.extra.get("monthly", False)
+    )
     c = InstrumentContext(
         universe=window.universe,
         pair=window.pair,
@@ -184,7 +221,7 @@ def calendar_evaluate_intents(
 
 
 def calendar_entry_bands(
-    plugin: Any,
+    plugin: CalendarStrategyPlugin,
     series: list[dict[str, Any]],
     params: Mapping[str, Any],
     fill: str,
@@ -490,7 +527,9 @@ __all__ = [
     "FILLS",
     "REFERENCE_ROUND_TRIP_COST",
     "ZSCORE_CALENDAR_OPTIONS",
+    "CalendarMonthlyDefaults",
     "CalendarScan",
+    "CalendarStrategyPlugin",
     "CompatibilityVerdict",
     "ParameterSpec",
     "account_trades",

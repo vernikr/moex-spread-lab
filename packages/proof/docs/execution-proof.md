@@ -179,3 +179,22 @@ calculation dates (2022-12-05–2022-12-15). Earlier prices remain inspectable;
 unsupported pre-December funding remains unsupported. The user CSV from the
 exchange has 64 rows, starts 2022-09-16 and ends 2022-12-15 and is not evidence that funding
 for the perpetual leg is available before the support boundary.
+
+## Liquid sub-period for pair history (2026-12-11, #602)
+
+Two persistent settings select the liquid sub-period `[L,R]` over which pair parameter search and the final replay run: `liquidity_period` (`full` default, `kadane_log`, `kadane_discrete`) and `liquidity_timeframe` (`global` default, `1d`, `1h`). `full` reproduces the previous behaviour byte-for-byte. Goldens change only in identity keys: `liquidity_*` in settings metadata, and a `liquid_window` provenance block only when a liquid window is selected.
+
+- **Per-bar score.** `r_t = min(V_A,t, V_B,t) / Q_t`, where `Q_t = floor(initial_capital_rub / margin_t)` and `margin_t` is the pair margin of one contract (`contracts_margin`, constant 10% of the larger leg). Zero or invalid volume counts as zero volume. `Q_t = 0` scores the bar as a fail.
+- **Threshold.** `r_min = 100 / entry_volume_cap_percent`; the default cap 5.0 gives 20. **Cap coupling:** changing `entry_volume_cap_percent` also changes the selected `[L,R]`. The threshold is not a separate setting, and neither `r_min` nor `Q_t` is a UI setting.
+- **`kadane_log`.** `s_t = ln(r_t / r_min)`. Zero pair volume is floored at 1 contract, so `s_t = ln(1 / (Q_t · r_min))`.
+- **`kadane_discrete`.** `s_t = +1` when `r_t > r_min`, `0` when `r_t == r_min` (exact comparison), `−1` when `r_t < r_min` or the bar fails.
+- **Selection.** `[L,R]` is the maximum-sum contiguous segment (Kadane, one O(T) pass, deterministic tie-break toward the earliest segment). If the maximum sum is ≤ 0, the result is `unavailable`. There is no fallback to `full` and no one-bar simulation.
+- **Order.** Full series → `r_t` on the liquidity timeframe → Kadane → truncate to `[L,R]` → `EvaluationSplit` inside `[L,R]` → search on the training part → final replay on `[L,R]`.
+- **Timeframe mapping.** `[L,R]` maps to the simulation series by session date, inclusive at both ends. Missing liquidity-timeframe data is `unavailable`. In this version a liquidity timeframe other than `global` or the strategy's own timeframe fails closed.
+- **Warmup.** The `W` bars before `L` (`W` = largest indicator lookback/window on the search axes plus the decision delay; 80 for the default pair mean-reversion axes) feed signals only. They never enter trades, the account, metrics, LQDT marks or funding. Fewer than `W` bars before `L` is a hard error. A `[L,R]` shorter than the cohort axes' minimum observations is a hard error. Nothing is widened to make a window fit.
+- **Account and metrics.** The account starts at `L` with `initial_capital_rub`. `annual-excess.v2`, TWR, traffic lights and LQDT marks use `[L,R]` only and are annualized over `[L,R]`'s own dated span.
+- **Cohort.** Each member row carries its own `liquid_window` (`first_session`, `last_session`, indices, warmup, score). The mean of annualized excesses over different periods is a ranking score only.
+- **Scope (v1).** Pair universe only. Calendar windows ignore the setting and always use full history, and the settings dialog says so. A carry (funding-only) strategy with a liquid plan raises an explicit error. Fake-volume protection is out of scope.
+- **Identity.** A liquid window is part of `run_id` even when it spans the whole history, so a `[L,R]` result never shares an identity with a full-history result.
+- **Gate parity.** The classic engine, the Python repeated-intents scan and the C kernel all decide only on bars with both fill quotes. The C kernel declines any window with an unquoted bar, and `decision_start` gives the same flat start at `L` as the Python path.
+

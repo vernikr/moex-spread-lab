@@ -124,13 +124,27 @@ function toggleCard(tr, ev) {
   tr.after(card);
 }
 
+const LIQUIDITY_PERIOD_RU = { kadane_log: 'Kadane · логарифм', kadane_discrete: 'Kadane · знаки' };
+
+/* The liquid sub-period [L,R] is a different account, so every window label must name it. */
+function liquidWindow() {
+  return state.payload?.provenance?.liquid_window || null;
+}
+
+function windowLabel(fallbackFrom, fallbackTo) {
+  const liquid = liquidWindow();
+  if (!liquid) return `Вся история: ${displayTime(fallbackFrom)} → ${displayTime(fallbackTo)}`;
+  const variant = LIQUIDITY_PERIOD_RU[liquid.period] || liquid.period;
+  return `Ликвидный подпериод [L,R] (${variant}): ${displayTime(liquid.first_session)} → ${displayTime(liquid.last_session)}`;
+}
+
 export function renderEvidence() {
   const p = state.payload;
   const s = p.selection;
   const pairLabel = s.pair || p.instrument?.spread_instrument || '';
   $('evidence').classList.add('show');
   $('ev-runid').textContent = p.run_id;
-  $('ev-period').textContent = `Вся история: ${displayTime(p.window.from)} → ${displayTime(p.window.to)}`;
+  $('ev-period').textContent = windowLabel(p.window.from, p.window.to);
   $('ev-selection').textContent = `${state.universe === 'pair_screen' ? 'пара' : 'календарь'} ${pairLabel} · ${timeframeLabel(s.timeframe || '1d')} · ${strategyLabel(s.strategy)} · ${FILL_RU[s.fill] || s.fill || ''} · размер: по свободному капиталу (${p.summary.min_quantity}–${p.summary.max_quantity} контр.) · проскальзывание ${s.slippage_ticks} т.`;
   $('ev-role').textContent = p.price_role || '';
   const prov = p.provenance || {};
@@ -383,7 +397,8 @@ export function renderPeriodResult() {
     el('div', 'result-meta', period('Обучение', e.periods.training, e.observations.training) + ' · ' + (check ? period(`Проверка ${pct(e.validation_percent)}`, e.periods.validation, e.observations.validation) : 'Проверка отключена (0%)')),
     ...(diagnostics ? [el('div', 'result-meta warn', diagnostics)] : []),
   );
-  $('chart-scope').textContent = check ? 'Вся история · пунктир — начало проверки' : 'Вся история · обучение';
+  const scope = liquidWindow() ? 'Ликвидный подпериод [L,R]' : 'Вся история';
+  $('chart-scope').textContent = check ? `${scope} · пунктир — начало проверки` : `${scope} · обучение`;
 }
 
 function tile(label, value, klass = '', sub = null) {
@@ -401,7 +416,7 @@ export function renderSummary() {
   const flag = (text, ok) => f.append(el('span', 'flag ' + (ok ? 'ok' : 'bad'), text));
   const cal = state.universe === 'calendar_native';
   const obs = w.observations ?? state.payload.series.length;
-  flag(`Вся история: ${displayTime(w.from)} → ${displayTime(w.to)} · ${obs} ${isIntraday(w.timeframe) ? 'баров' : 'дней'}`, true);
+  flag(`${windowLabel(w.from, w.to)} · ${obs} ${isIntraday(w.timeframe) ? 'баров' : 'дней'}`, true);
   if (cal) flag(`Источник цены: ${w.price_source_label || 'календарный spread'}`, true);
   flag(`Комиссия ${state.payload.contract.taker_rate_percent ?? '—'}% от стоимости контракта за ногу и сторону (${GROUP_RU[state.payload.contract.tariff_group] || state.payload.contract.tariff_group}); брокерская 0`, true);
   if (s.skipped_entries) flag(`Пропущено входов по ограничениям счёта: ${s.skipped_entries}`, false);

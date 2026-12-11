@@ -290,7 +290,7 @@ def apply_settings(page: Any, *, rerun: bool = True, **values: Any) -> dict[str,
         control = page.locator("#" + name.replace("_", "-"))
         if isinstance(value, bool):
             control.set_checked(value)
-        elif name == "global_fill":
+        elif name in {"global_fill", "global_liquidity_period", "global_liquidity_timeframe"}:
             control.select_option(value)
         else:
             control.fill(str(value))

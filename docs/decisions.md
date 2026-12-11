@@ -295,3 +295,20 @@ near-equal (0.01 tolerance); the full scope proceeds gradually in waves
   contiguity the O(1) bookkeeping needs.
 - **Parity tiers for later waves.** New-vs-new comparisons use: z abs 1e-9;
   `annualized_excess_pp` abs 0.005 pp; money abs 0.005 ₽; discrete values exact.
+
+## Liquid sub-period for pair history (2026-12-11, #602)
+
+**Owner decisions (issue comments, 2026-12-11).**
+- Liquidity per bar is `r_t = min(V_A, V_B) / Q_t`, with `Q_t = floor(initial_capital_rub / margin_t)` and the default capital of 30,000 RUB. The margin comes from the existing constant-10% method at one contract.
+- `r_min = 100 / entry_volume_cap_percent`. Changing the cap changes the selected sub-period; this coupling is documented in the dialog and in `execution-proof.md`.
+- Zero or invalid bar volume counts as zero. The log variant floors pair volume at one contract. `Q_t = 0` fails the bar.
+- Kadane with no positive sum is `unavailable`. It never falls back to full history and never simulates one bar.
+- Warmup is a hard cut: `W` bars before `L` feed signals only. They do not enter trades, the account, metrics, LQDT or funding. Missing warmup or a too-short `[L,R]` is a hard error. This supersedes the earlier "hard cut for v1" reading in favour of the signal-only warmup.
+
+**Consequences and boundaries.**
+- Pilot boundaries A-02 and A-04 are not touched. The default `full` keeps every existing result.
+- Scope is the pair universe. Calendar windows ignore the setting and are labelled as full history.
+- The liquidity timeframe fails closed unless it is `global` or the strategy's own timeframe. Cross-timeframe liquidity is open and needs a separate decision.
+- Carry (funding-only) strategies with a liquid plan raise an explicit error rather than running on full history.
+- `r_min` and `Q_t` are not UI settings. Fake-volume protection is out of scope for v1.
+

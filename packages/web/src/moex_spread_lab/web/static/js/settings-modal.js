@@ -93,6 +93,8 @@ export function setPreferences(x) {
     slippage_ticks: x.slippage_ticks,
     entry_volume_cap_percent: x.entry_volume_cap_percent,
     initial_capital_rub: x.initial_capital_rub,
+    liquidity_period: x.liquidity_period || 'full',
+    liquidity_timeframe: x.liquidity_timeframe || 'global',
     timeframe: x.timeframe || '1d',
     price_fill: x.price_fill || 'reference_same_bar',
     random_seed: Number(x.random_seed) || 0,
@@ -248,6 +250,8 @@ export function bindSettings(runShow) {
     n.value = p.validation_percent;
     slip.value = p.slippage_ticks;
     vol.value = p.entry_volume_cap_percent;
+    $('global-liquidity-period').value = p.liquidity_period;
+    $('global-liquidity-timeframe').value = p.liquidity_timeframe;
     seed.value = p.random_seed;
     $('global-optuna-startup-trials').value = p.optuna_startup_trials;
     const starts = $('search-start-parameters');
@@ -310,7 +314,7 @@ export function bindSettings(runShow) {
   n.addEventListener('input', previewSplit);
   $('settings-form').addEventListener('submit', async e => {
     e.preventDefault();
-    if (state.savingSettings || ![n, slip, vol, fill, seed, $('global-optuna-startup-trials'), ...$('search-start-parameters').querySelectorAll('input')].every(x => x.reportValidity())) return;
+    if (state.savingSettings || ![n, slip, vol, fill, seed, $('global-liquidity-period'), $('global-liquidity-timeframe'), $('global-optuna-startup-trials'), ...$('search-start-parameters').querySelectorAll('input')].every(x => x.reportValidity())) return;
     for (const group of $('search-start-parameters').children) {
       const entry = group.querySelector('input[data-parameter="entry_z"][data-role="start"]');
       const exit = group.querySelector('input[data-parameter="exit_z"][data-role="start"]');
@@ -341,6 +345,8 @@ export function bindSettings(runShow) {
         slippage_ticks: slip.valueAsNumber,
         entry_volume_cap_percent: vol.valueAsNumber,
         initial_capital_rub: state.preferences.initial_capital_rub,
+        liquidity_period: $('global-liquidity-period').value,
+        liquidity_timeframe: $('global-liquidity-timeframe').value,
         timeframe: state.selectedTimeframe,
         price_fill: fill.value,
         random_seed: seed.valueAsNumber,

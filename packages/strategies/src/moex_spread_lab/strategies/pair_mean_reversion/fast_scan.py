@@ -157,6 +157,17 @@ class BaselineParams:
     sizing_intents: bool = False
     metrics_only: bool = False
     precomputed_z: list[float | None] | None = None
+    # First row index allowed to decide. None keeps the warmup rule lookback + delay;
+    # a liquid sub-period passes 0 because its precomputed z already encodes warmup.
+    decision_start: int | None = None
+
+
+def _optional_start(val: Any) -> int | None:
+    if val is None:
+        return None
+    if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+        raise AnalyticsError("invalid baseline parameters")
+    return val
 
 
 def _strict_float(val: Any) -> float:
@@ -208,6 +219,7 @@ def parse_baseline_params(options: dict[str, Any]) -> BaselineParams:
         sizing_intents=_strict_bool(options.get("sizing_intents", False)),
         metrics_only=_strict_bool(options.get("metrics_only", False)),
         precomputed_z=options.get("precomputed_z"),
+        decision_start=_optional_start(options.get("decision_start")),
     )
     if (
         params.initial_capital <= 0
@@ -320,12 +332,18 @@ def _apply_repeated_pair_signal(
     return 3 if position > 0 else 4
 
 
+def _decision_start(params: BaselineParams) -> int:
+    if params.decision_start is not None:
+        return params.decision_start
+    return params.lookback + params.decision_delay_bars
+
+
 def _repeated_intent_tuples(
     rows: list[dict[str, Any]], params: BaselineParams
 ) -> tuple[list[_TradeTuple], list[tuple[int, int]]]:
     assert params.precomputed_z is not None
     state = _RepeatedIntentState()
-    start = params.lookback + params.decision_delay_bars
+    start = _decision_start(params)
     use_open = params.fill == "open"
     for index, (row, signal_z) in enumerate(zip(rows, params.precomputed_z, strict=True)):
         action = 1 if state.open_intents else 0
@@ -369,6 +387,10 @@ def try_fast_intents_scan(
     lot_size: float,
 ) -> dict[str, Any] | None:
     if not (params.metrics_only and params.sizing_intents and params.precomputed_z is not None):
+        return None
+    # The C kernel always starts deciding at lookback + delay; an explicit start
+    # (liquid sub-period) must take the Python path instead.
+    if params.decision_start is not None:
         return None
     use_open = params.fill == "open"
     if not all(row_quote_ok(r, use_open) for r in rows):

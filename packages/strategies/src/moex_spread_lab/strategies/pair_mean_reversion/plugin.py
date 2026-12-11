@@ -22,6 +22,20 @@ from ..base import PRICE_FILLS, PairPluginBase
 from .engine import compute_pair_entry_bands, run_mean_reversion_baseline
 from .fast_scan import compute_rolling_z, row_quote_ok
 
+LIQUID_START_KEY = "liquid_start_index"
+
+
+def liquid_start_index(window: WindowSnapshot) -> int:
+    """Index in ``window.rows`` where the liquid sub-period ``[L, ...]`` begins.
+
+    Absent means the whole window is trading history (index 0), so existing callers
+    are unaffected. Anything else must point at an existing row.
+    """
+    value = window.extra.get(LIQUID_START_KEY, 0)
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value < len(window.rows):
+        raise W0Error("Некорректное начало ликвидного периода для стратегии.")
+    return value
+
 
 class PairMeanReversionPlugin(PairPluginBase):
     strategy_id: str = "mean_reversion"
@@ -65,13 +79,16 @@ class PairMeanReversionPlugin(PairPluginBase):
             else tariff_profile(float(window.slippage_ticks))
         )
         lookback = int(validated["lookback"])
+        # Rows before the liquid start are warmup: they feed the z-score only. The
+        # engine runs from the liquid start, so the account, ledger and benchmark begin there.
+        start = liquid_start_index(window)
         pre_z = compute_rolling_z([float(r["spread_ticks"]) for r in full_rows], lookback, delay)
         series = {
             "near": window.near,
             "far": window.far,
             "timeframe": window.timeframe,
             "contracts": dict(window.contracts),
-            "rows": full_rows,
+            "rows": full_rows[start:],
             "provenance": dict(window.extra.get("provenance", {})),
         }
         report = run_mean_reversion_baseline(
@@ -89,7 +106,9 @@ class PairMeanReversionPlugin(PairPluginBase):
             funding_swaprates=dict(window.funding_swaprates) if window.funding_swaprates else None,
             sizing_intents=True,
             metrics_only=True,
-            precomputed_z=pre_z,
+            precomputed_z=pre_z[start:],
+            # Warmup is already inside pre_z; decisions run from the liquid start.
+            decision_start=0 if start else None,
         )
         signal_days_by_entry: dict[str, str] = {}
         for index, row in enumerate(full_rows):

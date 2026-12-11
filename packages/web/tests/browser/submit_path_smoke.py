@@ -1,0 +1,73 @@
+"""Settings submit cancels a running search, drops its late result and refreshes the catalog (#602 gap)."""
+
+from _harness import (
+    apply_settings,
+    expect,
+    expect_api_json,
+    hold_response,
+    page_session,
+    post,
+    ready,
+    release_response,
+    serve_fixture,
+    standalone,
+    temporary_root,
+    ui_only_trials,
+)
+
+from proof_fixtures import fixture as pair_fixture
+
+
+def search_state(page):
+    return page.evaluate(
+        """async () => {
+          const {state} = await import('/static/js/state.js');
+          return {tuning: state.tuning, controller: state.searchController !== null};
+        }"""
+    )
+
+
+def submit_cancels_running_search(page):
+    hold_response(page, "/optimize")
+    with post(page, "optimize"):
+        page.locator("#auto-tune").click()
+    page.wait_for_function("() => typeof window.releaseSmokeResponse === 'function'")
+    assert search_state(page) == {"tuning": True, "controller": True}, search_state(page)
+    expect(page.locator("#tune-label")).to_contain_text("Подбор")
+
+    # Submitting the dialog while the search is still held must cancel it at once.
+    apply_settings(page, rerun=False, validation_percent=20)
+    assert search_state(page) == {"tuning": False, "controller": False}, search_state(page)
+    expect(page.locator("#tune-label")).not_to_contain_text("Подбор ·")
+    expect(page.locator("#tune-label")).not_to_contain_text("Идёт подбор")
+
+    # The held response arrives late. Its result must not repaint the page.
+    release_response(page)
+    ready(page)
+    assert search_state(page) == {"tuning": False, "controller": False}, search_state(page)
+    expect(page.locator("#batch-result")).to_be_hidden()
+    expect(page.locator("#tune-label")).not_to_contain_text("Идёт подбор")
+    expect(page.locator("#validation-percent")).to_have_value("20")
+
+
+def submit_refreshes_catalog_and_reruns(page):
+    # A committed dialog saves, refreshes the catalog and then runs the current request again.
+    with expect_api_json(page, "/api/proof/catalog"):
+        apply_settings(page, validation_percent=25)
+    expect(page.locator("#validation-percent")).to_have_value("25")
+    assert page.evaluate("payload.evaluation.effective_validation_percent") is not None
+
+
+def scenario(browser):
+    with (
+        ui_only_trials(),
+        temporary_root() as root,
+        serve_fixture(root, pair_fixture) as url,
+        page_session(browser, url) as page,
+    ):
+        submit_cancels_running_search(page)
+        submit_refreshes_catalog_and_reruns(page)
+
+
+if __name__ == "__main__":
+    standalone(scenario)

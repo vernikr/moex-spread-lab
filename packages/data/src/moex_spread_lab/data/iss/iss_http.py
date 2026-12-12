@@ -515,6 +515,31 @@ def _paginate_history_pages(
     return all_rows, hashes, page, page_cache
 
 
+def _deduplicate_history_dates(
+    rows: list[dict[str, Any]], *, secid: str, error: type[W0Error]
+) -> list[dict[str, Any]]:
+    """Collapse exact page-boundary repeats; conflicting date rows are ambiguous.
+
+    The endpoint is market-wide for the requested SECID (its URL does not pin a
+    BOARDID), while downstream history consumers require one authoritative row
+    per TRADEDATE. Keep the first identical row; never pick a winning board/value.
+    """
+    by_date: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        raw_date = row.get("TRADEDATE")
+        if not raw_date:
+            continue
+        trade_date = str(raw_date)
+        previous = by_date.get(trade_date)
+        if previous is None:
+            by_date[trade_date] = row
+        elif previous != row:
+            raise _structural(error)(
+                f"conflicting duplicate EOD history date for {secid}: {trade_date}"
+            )
+    return [by_date[trade_date] for trade_date in sorted(by_date)]
+
+
 def fetch_history(  # noqa: PLR0913 - explicit keyword arguments preserve the public API
     secid: str,
     from_date: str,
@@ -545,8 +570,7 @@ def fetch_history(  # noqa: PLR0913 - explicit keyword arguments preserve the pu
         error,
     )
     all_rows, hashes, page, page_cache = _paginate_history_pages(cfg)
-    deduped = {str(row["TRADEDATE"]): row for row in all_rows if row.get("TRADEDATE")}
-    rows = [deduped[key] for key in sorted(deduped)]
+    rows = _deduplicate_history_dates(all_rows, secid=secid, error=error)
     if not rows and (not allow_empty or all_rows):
         raise error(f"empty EOD history for {secid}")
     return {

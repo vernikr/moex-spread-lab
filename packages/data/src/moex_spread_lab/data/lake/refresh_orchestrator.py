@@ -73,15 +73,55 @@ class RefreshOptions:
     sleep_fn: Callable[[float], None] = time.sleep
 
 
-SegmentFetcher = Callable[[dict[str, Any]], SegmentFetchResult]
 ProgressCallback = Callable[[dict[str, Any]], None]
+
+
+class SegmentFetcher(Protocol):
+    """Callable required-data provider shared by live refresh and test providers."""
+
+    def __call__(self, seg: dict[str, Any]) -> SegmentFetchResult: ...
 
 
 @runtime_checkable
 class SupportsRetryExhaustion(Protocol):
-    """Optional hook for providers that deduplicate failures after retries."""
+    """Optional hook for providers that deduplicate failures after orchestrator retries."""
 
     def retry_exhausted(self, result: SegmentFetchResult) -> None: ...
+
+
+@runtime_checkable
+class SupportsContractPreparation(Protocol):
+    """Optional typed capability for contract terms needed by publication."""
+
+    def prepare_contracts(
+        self, staging: Path, segments: list[dict[str, Any]]
+    ) -> tuple[dict[str, bytes], list[dict[str, Any]]]: ...
+
+
+@runtime_checkable
+class SupportsHistoryPreparation(Protocol):
+    """Optional typed capability for required, receipt-backed history."""
+
+    def prepare_history(
+        self,
+        staging: Path,
+        segments: list[dict[str, Any]],
+        progress: ProgressCallback | None = None,
+    ) -> tuple[dict[str, bytes], list[dict[str, Any]]]: ...
+
+
+@dataclass(frozen=True)
+class ProviderCapabilities:
+    """Explicit optional provider surface; call sites no longer probe with ``getattr``."""
+
+    contracts: SupportsContractPreparation | None
+    history: SupportsHistoryPreparation | None
+
+
+def _provider_capabilities(provider: SegmentFetcher) -> ProviderCapabilities:
+    contracts = provider if isinstance(provider, SupportsContractPreparation) else None
+    history = provider if isinstance(provider, SupportsHistoryPreparation) else None
+    return ProviderCapabilities(contracts=contracts, history=history)
 
 
 def is_offline_only() -> bool:
@@ -242,7 +282,7 @@ def _save_report(root: Path, report: dict[str, Any]) -> dict[str, Any]:
 
 
 def _collect_auxiliary(
-    fetcher: SegmentFetcher,
+    capabilities: ProviderCapabilities,
     plan: dict[str, Any],
     staging: Path,
     candle_failed: bool,
@@ -253,8 +293,8 @@ def _collect_auxiliary(
     reports: list[dict[str, Any]] = []
     if candle_failed:
         return files, reports
-    prepare_contracts = getattr(fetcher, "prepare_contracts", None)
-    if prepare_contracts is not None:
+    contracts = capabilities.contracts
+    if contracts is not None:
         if progress:
             progress(
                 {
@@ -264,28 +304,27 @@ def _collect_auxiliary(
                 }
             )
         try:
-            contract_files, reports = cast(
-                tuple[dict[str, bytes], list[dict[str, Any]]],
-                prepare_contracts(staging, plan["required"]),
-            )
+            contract_files, reports = contracts.prepare_contracts(staging, plan["required"])
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+            raise
         except (OSError, ValueError, KeyError, TypeError):
             contract_files = {}
             reports = [{"id": "contract:all", "obtained": False, "reason_code": "invalid_data"}]
         files.update(contract_files)
-    prepare_history = getattr(fetcher, "prepare_history", None)
-    if prepare_history is not None:
-        history_files, history_reports = cast(
-            tuple[dict[str, bytes], list[dict[str, Any]]],
-            prepare_history(staging, plan["required"], progress),
+    history = capabilities.history
+    if history is not None:
+        history_files, history_reports = history.prepare_history(
+            staging, plan["required"], progress
         )
         files.update(history_files)
         reports.extend(history_reports)
     return files, reports
 
 
-def _collect(
+def _collect(  # noqa: PLR0913 - explicit capabilities make the pipeline boundary auditable
     root: Path,
     fetcher: SegmentFetcher,
+    capabilities: ProviderCapabilities,
     options: RefreshOptions,
     plan: dict[str, Any],
     progress: ProgressCallback | None,
@@ -316,7 +355,7 @@ def _collect(
     if cancelled:
         cancelled()
     auxiliary_files, auxiliary_reports = _collect_auxiliary(
-        fetcher, plan, staging, any(not item["obtained"] for item in reports), progress
+        capabilities, plan, staging, any(not item["obtained"] for item in reports), progress
     )
     staged: dict[str, bytes] = {}
     if all(item["obtained"] for item in [*reports, *auxiliary_reports]):
@@ -387,9 +426,11 @@ def _run(
     # One digest memo per refresh: the staging scope, reuse check and mart build hash
     # each unchanged file once instead of walking the tree three or four times (#466).
     digests = FileDigests()
-    staged, reports = _collect(root, fetcher, options, plan, progress, cancelled, digests)
+    capabilities = _provider_capabilities(fetcher)
+    staged, reports = _collect(
+        root, fetcher, capabilities, options, plan, progress, cancelled, digests
+    )
     total = len(plan["required"])
-    prepare_contracts = getattr(fetcher, "prepare_contracts", None)
     failed = [s for s in reports if not s["obtained"]]
     report: dict[str, Any] = {
         "segments": reports,
@@ -399,7 +440,7 @@ def _run(
         "excluded_history_support": plan["excluded_history_support"],
         "total_required": total,
         "total_required_history": len(required_history(plan["required"]))
-        if getattr(fetcher, "prepare_history", None) is not None
+        if capabilities.history is not None
         else 0,
     }
     if failed:
@@ -427,10 +468,10 @@ def _run(
         "timeframes": options.timeframes,
         "as_of": options.as_of,
         "trading_days": options.trading_days,
-        "require_contracts": prepare_contracts is not None,
+        "require_contracts": capabilities.contracts is not None,
         "contract_segments": plan["required"],
         "history_queries": required_history(plan["required"])
-        if getattr(fetcher, "prepare_history", None) is not None
+        if capabilities.history is not None
         else None,
     }
     try:

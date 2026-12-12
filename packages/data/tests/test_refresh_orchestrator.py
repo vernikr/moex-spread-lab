@@ -400,3 +400,46 @@ def test_exhausted_transient_leg_failure_is_cached_with_detail(monkeypatch) -> N
     assert (first.reason_code, second.reason_code) == ("retryable", "retryable")
     assert first.detail == second.detail == "HTTP 503: temporary outage"
     assert attempts == [("CNYRUBF", "1d"), ("CNYRUBF", "1d")]
+
+
+def test_optional_provider_capabilities_are_explicit_and_partial_providers_still_work(
+    tmp_path: Path,
+) -> None:
+    from moex_spread_lab.data.lake.refresh_orchestrator import _provider_capabilities
+
+    def plain_provider(_segment: dict[str, Any]) -> SegmentFetchResult:
+        return SegmentFetchResult(False, "source_refused")
+
+    class ContractsOnly:
+        def __call__(self, _segment: dict[str, Any]) -> SegmentFetchResult:
+            return SegmentFetchResult(False, "source_refused")
+
+        def prepare_contracts(self, _staging, _segments):
+            return {}, []
+
+    class HistoryOnly:
+        def __call__(self, _segment: dict[str, Any]) -> SegmentFetchResult:
+            return SegmentFetchResult(False, "source_refused")
+
+        def prepare_history(self, _staging, _segments, _progress=None):
+            return {}, []
+
+    plain = _provider_capabilities(plain_provider)
+    contracts = _provider_capabilities(ContractsOnly())
+    history = _provider_capabilities(HistoryOnly())
+    assert plain.contracts is None and plain.history is None
+    assert contracts.contracts is not None and contracts.history is None
+    assert history.contracts is None and history.history is not None
+
+    class CancellingContracts:
+        def prepare_contracts(self, _staging, _segments):
+            raise ConnectionAbortedError("client cancelled")
+
+    with pytest.raises(ConnectionAbortedError, match="client cancelled"):
+        refresh_orchestrator._collect_auxiliary(
+            refresh_orchestrator.ProviderCapabilities(CancellingContracts(), None),
+            {"required": []},
+            tmp_path,
+            False,
+            None,
+        )

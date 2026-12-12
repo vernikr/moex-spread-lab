@@ -152,7 +152,12 @@ Monitoring is read-only; nothing deletes without an explicit, verified command.
 ### Explicit global refresh publication
 
 The global refresh provider is mandatory and is connected to the existing ISS candle
-pagination at the web route. Network access is user-triggered only; offline mode
+pagination at the web route. Its required callable surface returns a typed
+`SegmentFetchResult`; optional `SupportsContractPreparation` and
+`SupportsHistoryPreparation` protocols advertise auxiliary provider capabilities.
+A provider that implements only the callable remains valid for partial/test refreshes;
+when a capability is present, its terms/history reports remain required and block
+publication on failure. Network access is user-triggered only; offline mode
 short-circuits before retrieval. Historical windows are intersected with the known
 instrument lifetime, not excluded merely because the contract has expired today.
 An empty response is uncertain/missing required history, not `not_applicable`.

@@ -186,18 +186,29 @@ class ScreenerStore:
         self._save(self.inputs.root / "data/analytics/proof-searches.jsonl", result)
 
 
+def _authorize(
+    handler: Any, path: str, *, denial_message: str, close_on_denial: bool = False
+) -> bool:
+    allowed = not (
+        (path.startswith("/api/dev/") and not handler.local_dev_request())
+        or not handler.local_request()
+        or not handler.local_origin()
+    )
+    if allowed:
+        return True
+    if close_on_denial:
+        handler.close_connection = True
+    handler.send_json(403, {"error": denial_message})
+    return False
+
+
 def make_handler(store: ScreenerStore) -> type[BaseHTTPRequestHandler]:
     """Bind one request handler class to the loopback store."""
 
     class Handler(LoopbackHandler):
         def do_GET(self) -> None:
             path = split_path(self.path)
-            if (
-                (path.startswith("/api/dev/") and not self.local_dev_request())
-                or not self.local_request()
-                or not self.local_origin()
-            ):
-                self.send_json(403, {"error": "local host only"})
+            if not _authorize(self, path, denial_message="local host only"):
                 return
             if _is_lockless_get(path):
                 dispatch_get(self, store, path)
@@ -207,13 +218,12 @@ def make_handler(store: ScreenerStore) -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:
             path = split_path(self.path)
-            if (
-                (path.startswith("/api/dev/") and not self.local_dev_request())
-                or not self.local_request()
-                or not self.local_origin()
+            if not _authorize(
+                self,
+                path,
+                denial_message="local origin only",
+                close_on_denial=True,
             ):
-                self.close_connection = True
-                self.send_json(403, {"error": "local origin only"})
                 return
             if path == "/api/data/refresh":
                 dispatch_post(self, store, path)

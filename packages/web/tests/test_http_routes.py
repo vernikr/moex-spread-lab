@@ -61,6 +61,9 @@ class WebPackageArchitectureTests(unittest.TestCase):
         self.assertEqual(retired_refs, [])
         self.assertIs(dispatch.ScreenerError, pair_screener.ScreenerError)
         self.assertIs(strategy_registry.ScreenerError, pair_screener.ScreenerError)
+        self.assertIs(dispatch._UNEXPECTED_API_ERRORS, strategy_registry._UNEXPECTED_API_ERRORS)
+        self.assertIs(dispatch.respond, strategy_registry.respond)
+        self.assertIs(dispatch.respond_error, strategy_registry.respond_error)
         self.assertIs(web_server._pair_screener, pair_screener)
         self.assertEqual(
             dispatch.ALL_POST_ROUTES & {"/api/run", "/api/screen", "/api/optimize"}, set()
@@ -520,12 +523,14 @@ class WebHttpRoutesTests(unittest.TestCase):
             self.assertEqual(
                 self._request("GET", path, headers={"Origin": "http://evil.example"})[0], 403, path
             )
-        self.assertEqual(
-            self._request(
-                "POST", "/api/proof/run", body={}, headers={"Origin": "https://untrusted.example"}
-            )[0],
-            403,
+        get_status, _, get_raw = self._request("GET", "/", headers={"Host": "evil.example:8899"})
+        self.assertEqual(get_status, 403)
+        self.assertEqual(json.loads(get_raw), {"error": "local host only"})
+        post_status, _, post_raw = self._request(
+            "POST", "/api/proof/run", body={}, headers={"Origin": "https://untrusted.example"}
         )
+        self.assertEqual(post_status, 403)
+        self.assertEqual(json.loads(post_raw), {"error": "local origin only"})
         self.assertEqual(self._host_status(f"127.0.0.1:{self.port}"), 200)
         self.assertEqual(
             self._host_status(f"LOCALHOST:{self.port}", f"HTTP://LOCALHOST:{self.port}"), 200

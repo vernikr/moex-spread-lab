@@ -1,7 +1,7 @@
 """GET/POST dispatch for the loopback server and the settings/timeframe routes.
 
 `dispatch_get` answers API reads and static assets; `dispatch_post` validates the body
-and hands the selection to the settings or proof handlers. The global-settings and
+and hands requests to settings, diagnostics or proof handlers. The global-settings and
 timeframe routes live here; the proof routes stay in `routes_proof` and the loopback
 diagnostics in `routes_dev`.
 """
@@ -19,6 +19,7 @@ from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.proof.search_configuration import validate_search_settings
 from moex_spread_lab.strategies.pair_screener import ScreenerError
 
+from .api_responses import _UNEXPECTED_API_ERRORS, respond, respond_error
 from .routes_dev import health, probe
 from .routes_proof import (
     LARGE_PROOF_POST_ROUTES,
@@ -28,12 +29,6 @@ from .routes_proof import (
 )
 
 ALL_POST_ROUTES = frozenset({"/api/settings", "/api/dev/probe"}) | PROOF_POST_ROUTES
-_UNEXPECTED_API_ERRORS = (RuntimeError, TypeError, AttributeError, LookupError, ArithmeticError)
-
-
-def _unexpected_error(exc: Exception) -> str:
-    message = f"{type(exc).__name__}: {exc}"
-    return message[:500]
 
 
 def handle_get_settings(path: str, store: Any) -> tuple[bool, Any]:
@@ -72,10 +67,10 @@ def dispatch_get(handler: Any, store: Any, path: str) -> None:
                 handler.send_json(200, payload)
                 return
     except (W0Error, ValueError, OSError) as exc:
-        handler.send_json(400, {"error": str(exc)})
+        respond_error(handler, exc)
         return
     except _UNEXPECTED_API_ERRORS as exc:
-        handler.send_json(500, {"error": _unexpected_error(exc)})
+        respond_error(handler, exc)
         return
     handler.send_json(404, {"error": "not found"})
 
@@ -108,17 +103,6 @@ class _UnsupportedMediaType(Exception):
     """Raised when the POST body is not declared as JSON."""
 
 
-def _post_result(handler: Any, store: Any, path: str, selection: Any):
-    """Run the matching route module; returns `(already_sent, result)`."""
-    if path == "/api/dev/probe":
-        return False, probe(store, selection, handler.check_connected)
-    handled, result = handle_post_settings(path, selection, store)
-    if handled:
-        return False, result
-    handled, already_sent, result = handle_post_proof(path, selection, store, handler)
-    return already_sent, result
-
-
 def dispatch_post(handler: Any, store: Any, path: str) -> None:
     """Answer one POST with validated framing, then the first route that handles it."""
     if path not in ALL_POST_ROUTES:
@@ -127,21 +111,22 @@ def dispatch_post(handler: Any, store: Any, path: str) -> None:
         return
     try:
         selection = _read_selection(handler, path)
-        already_sent, result = _post_result(handler, store, path, selection)
+        if path == "/api/dev/probe":
+            respond(handler, lambda _progress: probe(store, selection, handler.check_connected))
+            return
+        if path == "/api/settings":
+            respond(handler, lambda _progress: handle_post_settings(path, selection, store)[1])
+            return
+        if not handle_post_proof(path, selection, store, handler):
+            handler.send_json(404, {"error": "not found"})
     except _UnsupportedMediaType:
         handler.send_json(415, {"error": "JSON body required"})
-        return
-    except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
-        handler.close_connection = True
-        return
+    except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError) as exc:
+        respond_error(handler, exc)
     except (ValueError, OSError) as exc:
-        handler.send_json(400, {"error": str(exc)})
-        return
+        respond_error(handler, exc)
     except _UNEXPECTED_API_ERRORS as exc:
-        handler.send_json(500, {"error": _unexpected_error(exc)})
-        return
-    if not already_sent:
-        handler.send_json(200, result)
+        respond_error(handler, exc)
 
 
 def split_path(raw_path: str) -> str:

@@ -26,7 +26,6 @@ from moex_spread_lab.data.lake.refresh_orchestrator import (
     run_refresh,
 )
 from moex_spread_lab.proof.cache.execution import execute_cached_encoded
-from moex_spread_lab.proof.cache.proof_result_cache import CachedJSON
 from moex_spread_lab.proof.proof_batch import checked_plateau
 from moex_spread_lab.proof.proof_search import research_run, single_plateau
 from moex_spread_lab.proof.proof_windows import window_summaries
@@ -37,6 +36,8 @@ from moex_spread_lab.proof.strategy_catalog import (
 from moex_spread_lab.proof.window_context import window_context
 from moex_spread_lab.strategies.mart_sources import active_mart, require_mart
 from moex_spread_lab.strategies.pair_screener import ScreenerError
+
+from .api_responses import _UNEXPECTED_API_ERRORS, respond, respond_error
 
 _REFRESH_LOCK = threading.Lock()
 
@@ -57,35 +58,6 @@ LARGE_PROOF_POST_ROUTES = frozenset(
         "/api/proof/windows",
     }
 )
-
-
-_UNEXPECTED_API_ERRORS = (RuntimeError, TypeError, AttributeError, LookupError, ArithmeticError)
-
-
-def _unexpected_error(exc: Exception) -> str:
-    message = f"{type(exc).__name__}: {exc}"
-    return message[:500]
-
-
-def _run_and_send(
-    handler: Any, stream: bool, fn: Callable[[Callable[[dict[str, Any]], None] | None], Any]
-) -> tuple[bool, Any]:
-    if not stream:
-        return False, fn(None)
-    handler.start_ndjson()
-    try:
-        data = fn(lambda ev: handler.emit_ndjson({"type": "progress", **ev}))
-        if isinstance(data, CachedJSON):
-            handler.emit_ndjson_cached(data)
-        else:
-            handler.emit_ndjson({"type": "result", "data": data})
-    except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
-        raise
-    except (ValueError, OSError) as exc:
-        handler.emit_ndjson({"type": "error", "error": str(exc)})
-    except _UNEXPECTED_API_ERRORS as exc:
-        handler.emit_ndjson({"type": "error", "error": _unexpected_error(exc)})
-    return True, None
 
 
 _REGISTRY_PAYLOADS: dict[str, tuple[object, dict[str, Any]]] = {}
@@ -305,51 +277,47 @@ def _profile_reader(path: str, selection: dict[str, Any]) -> tuple[bool, Callabl
     return False, checked_plateau, path
 
 
-def handle_post_proof(
-    path: str, selection: Any, store: Any, handler: Any
-) -> tuple[bool, bool, Any]:
-    """Dispatch POST ``/api/proof/*`` routes over the loopback request ``handler``.
-
-    Returns ``(handled, response_already_sent, result_payload)``.
-    """
+def handle_post_proof(path: str, selection: Any, store: Any, handler: Any) -> bool:
+    """Dispatch a proof/refresh POST; response serialization stays in `respond`."""
     if path not in PROOF_POST_ROUTES:
-        return False, False, None
-    if not _check_epoch(path, selection, store, handler):
-        return True, True, None
+        return False
+    try:
+        epoch_valid = _check_epoch(path, selection, store, handler)
+    except (ValueError, OSError, *_UNEXPECTED_API_ERRORS) as exc:
+        respond_error(handler, exc)
+        return True
+    if not epoch_valid:
+        return True
     diagnostics = selection.pop("include_plateau", False) is True
     stream = handler.headers.get("X-Progress-Stream") == "1"
     check_connected = handler.check_connected
-    stream_started = False
 
-    def run_and_send(fn: Callable[[Callable[[dict[str, Any]], None] | None], Any]) -> Any:
-        nonlocal stream_started
-        started, result = _run_and_send(handler, stream, fn)
-        stream_started = stream_started or started
-        return result
+    def respond_run(action: Callable[[Callable[[dict[str, Any]], None] | None], Any]) -> None:
+        respond(handler, action, stream=stream)
 
     if path == "/api/proof/context":
-        result = window_context(store.proof, selection)
+        respond(handler, lambda _progress: window_context(store.proof, selection))
     elif path in {"/api/proof/windows", "/api/proof/plateau"}:
         windows, reader, endpoint = _profile_reader(path, selection)
-        result = _guarded_run(
+        _guarded_run(
             store,
             store.proof_windows_lock if windows else store.proof_profile_lock,
             reader,
             endpoint,
             selection,
             check_connected,
-            run_and_send,
+            respond_run,
         )
     elif path == "/api/data/refresh":
         if not _REFRESH_LOCK.acquire(blocking=False):
             handler.send_json(409, {"error": "Обновление данных уже выполняется."})
-            return True, True, None
+            return True
         try:
-            result = run_and_send(
-                lambda cb: run_refresh(
+            respond_run(
+                lambda on_progress: run_refresh(
                     store.inputs.root,
                     make_iss_fetcher(store.inputs.root, check_cancelled=check_connected),
-                    on_progress=cb,
+                    on_progress=on_progress,
                     check_cancelled=check_connected,
                 )
             )
@@ -361,14 +329,16 @@ def handle_post_proof(
                 409,
                 {"error": "Предыдущий подбор ещё выполняется. Повторите через несколько секунд."},
             )
-            return True, True, None
+            return True
         try:
-            result = run_and_send(lambda cb: _search_run(store, selection, check_connected, cb))
+            respond_run(
+                lambda on_progress: _search_run(store, selection, check_connected, on_progress)
+            )
         finally:
             store.proof_search_lock.release()
     else:
-        result = run_and_send(
-            lambda cb: execute_cached_encoded(
+        respond_run(
+            lambda on_progress: execute_cached_encoded(
                 store.inputs.root,
                 path,
                 selection,
@@ -379,10 +349,10 @@ def handle_post_proof(
                     settings_override=settings,
                     include_plateau=diagnostics,
                     check_cancelled=check_connected,
-                    on_progress=cb,
+                    on_progress=on_progress,
                 ),
                 check_connected,
                 cache_enabled=not diagnostics,
             )
         )
-    return True, stream_started, result
+    return True

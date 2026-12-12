@@ -10,6 +10,7 @@ from typing import Any
 from unittest.mock import patch
 
 from moex_spread_lab.accounting.position_sizing import maximum_quantity, size_proof
+from moex_spread_lab.accounting.rounding import round2
 from moex_spread_lab.core import _fastcore_loader as loader
 from moex_spread_lab.core.settings import (
     ResearchSettings,
@@ -201,6 +202,41 @@ class FundedSizingTests(unittest.TestCase):
         for metrics_only in (True, False):
             size_proof(unit, marks, ResearchSettings(), contracts, metrics_only=metrics_only)
         self.assertEqual(unit, before)
+
+    def test_native_metrics_only_trades_drop_the_internal_static_scale_flag(self):
+        unit, marks = native_proof()
+        modes = [("Python", None)]
+        if (fastcore := loader.load_fastcore()) is not None:
+            modes.insert(0, ("C99", fastcore))
+
+        for label, backend in modes:
+            with (
+                self.subTest(replay=label),
+                patch(
+                    "moex_spread_lab.accounting.position_sizing.load_fastcore",
+                    return_value=backend,
+                ),
+            ):
+                metrics = size_proof(
+                    deepcopy(unit), marks, ResearchSettings(), {}, metrics_only=True
+                )
+                full = size_proof(deepcopy(unit), marks, ResearchSettings(), {}, metrics_only=False)
+                metrics_trade, full_trade = metrics["trades"][0], full["trades"][0]
+                self.assertFalse(any(key.startswith("_") for key in metrics_trade))
+                self.assertFalse(any(key.startswith("_") for key in full_trade))
+                self.assertEqual(metrics_trade["gross_rub_static"], full_trade["gross_rub_static"])
+                self.assertEqual(
+                    full_trade["excess_rub"],
+                    round2(full_trade["net_rub"] - full_trade["lqdt_on_margin_rub"]),
+                )
+                self.assertEqual(
+                    full_trade["result"],
+                    "win"
+                    if full_trade["net_rub"] > 0
+                    else "loss"
+                    if full_trade["net_rub"] < 0
+                    else "flat",
+                )
 
     def test_metrics_only_still_sizes_a_reused_unit_after_an_unaffordable_run(self):
         unit, marks, contracts = unit_proof()

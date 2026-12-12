@@ -133,14 +133,15 @@ def hydrate_trade(
     trade["net_rub"] = round2(trade["gross_rub"] - trade["costs_rub"])
     hurdle = trade_margin_hurdle(trade, marks) if lqdt_hurdle is None else lqdt_hurdle
     trade["lqdt_on_margin_rub"] = round2(hurdle)
+    static_scaled = trade.pop("_gross_static_scaled", False)
+    if "gross_rub_static" in trade and not static_scaled:
+        trade["gross_rub_static"] = round2(trade["gross_rub_static"] * trade["quantity"])
     if funding is None:
         return
     if trade.get("funding_rub") is not None or not native:
         trade["funding_rub"] = funding
     trade["excess_rub"] = round2(trade["net_rub"] - trade["lqdt_on_margin_rub"])
     trade["result"] = "win" if trade["net_rub"] > 0 else "loss" if trade["net_rub"] < 0 else "flat"
-    if "gross_rub_static" in trade and not trade.pop("_gross_static_scaled", False):
-        trade["gross_rub_static"] = round2(trade["gross_rub_static"] * trade["quantity"])
 
 
 class Terms:

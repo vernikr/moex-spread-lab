@@ -11,7 +11,6 @@ from moex_spread_lab.core.constants import DEFAULT_FAR_POINT_VALUE_RUB
 from moex_spread_lab.core.contracts import EntryBandPoint
 from moex_spread_lab.core.margin import contracts_margin, margin_metadata
 
-from ..base import population_rolling_stats
 from .fast_scan import (
     BaselineParams,
     compute_rolling_z,
@@ -40,6 +39,7 @@ from .series_builder import (
     get_cost_scenario,
     load_contracts,
 )
+from .statistics import population_rolling_stats
 
 _rolling_stats = population_rolling_stats
 

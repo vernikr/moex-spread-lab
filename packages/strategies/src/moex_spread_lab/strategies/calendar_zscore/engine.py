@@ -12,13 +12,13 @@ from moex_spread_lab.core.constants import DEFAULT_FAR_POINT_VALUE_RUB
 from moex_spread_lab.core.contracts import EntryBandPoint
 from moex_spread_lab.core.derived_cache import record_cache_lookup
 
-from ..base import (
+from ..calendar_support import (
     CALENDAR_EXIT_REASONS,
     calendar_row_buffers,
     elapsed_calendar_days,
     make_calendar_trade,
-    reject_unknown_options,
 )
+from ..parameter_validation import reject_unknown_options
 
 _ZSCORE_EXTRA_OPTS = frozenset(
     {

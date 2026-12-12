@@ -12,8 +12,8 @@ from moex_spread_lab.core.settings import DEFAULT_INITIAL_CAPITAL_RUB
 from moex_spread_lab.core.universe import CALENDAR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error
 
-from ..base import StrategyRegistry
 from ..calendar_eval import FILLS, account_trades
+from ..registry import StrategyRegistry
 from .catalog_builder import build_1d_catalog, build_h1_catalog, enrich_proof_window_and_notes
 from .contracts import ASSETS, STRATEGIES, zscore_options
 from .intents import calendar_intent_trades

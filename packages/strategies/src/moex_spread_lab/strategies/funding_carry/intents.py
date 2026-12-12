@@ -14,8 +14,9 @@ from moex_spread_lab.core.contracts import StrategyPlugin, WindowSnapshot
 from moex_spread_lab.core.universe import PAIR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error, load_contracts
 
-from ..base import build_date_index, evaluate_plugin_intents, require_finite_number
+from ..intent_validation import build_date_index, evaluate_plugin_intents
 from ..pair_data import mart_file_available, mart_pair_contracts
+from ..parameter_validation import require_finite_number
 
 _NO_STUDY_ROWS = "Нет пригодного ряда расчётных цен carry."
 _BAD_STUDY = "Некорректные расчётные цены или порядок дат carry."

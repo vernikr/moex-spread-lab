@@ -296,13 +296,34 @@ def _edge_violations(edges: Edges, verdict: Callable[[str, str], str | None]) ->
 
 def _strategy_isolation_violations(edges: Edges, plugins: frozenset[str]) -> list[str]:
     shared = {"strategies", "strategies.base", "strategies.calendar_eval", "strategies.pair_data"}
+    shared_by_strategy = {
+        "calendar_ruonia": {"strategies.calendar_support", "strategies.parameter_validation"},
+        "calendar_zscore": {"strategies.calendar_support", "strategies.parameter_validation"},
+        "funding_carry": {
+            "strategies.intent_validation",
+            "strategies.parameter_validation",
+            "strategies.pair_plugin_base",
+        },
+        "pair_mean_reversion": {
+            "strategies.fills",
+            "strategies.pair_plugin_base",
+            "strategies.parameter_validation",
+        },
+        "pair_screener": {
+            "strategies.fills",
+            "strategies.intent_validation",
+            "strategies.parameter_validation",
+        },
+    }
 
     def verdict(src: str, dst: str) -> str | None:
         parts = src.split(".")
         if parts[0] != "strategies" or len(parts) < 2 or parts[1] not in plugins:
             return None
         own = f"strategies.{parts[1]}"
-        allowed = dst.startswith(("core", "data", "accounting", f"{own}.")) or dst in shared
+        allowed = dst.startswith(("core", "data", "accounting", f"{own}.")) or dst in (
+            shared | shared_by_strategy.get(parts[1], set())
+        )
         return None if allowed or dst == own else f"-> {dst}"
 
     return _edge_violations(edges, verdict)

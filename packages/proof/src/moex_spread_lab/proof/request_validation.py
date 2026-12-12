@@ -118,7 +118,7 @@ def validate(request: object, *, registry: StrategyRegistry | None = None) -> No
 
 def validate_search_starts(raw: Mapping[str, Any]) -> None:
     """Validate settings against the live plugin schemas, without a core dependency."""
-    from moex_spread_lab.strategies.base import validate_parameter_map
+    from moex_spread_lab.strategies.parameter_validation import validate_parameter_map
 
     registry = get_strategy_registry()
     for strategy, params in raw.items():

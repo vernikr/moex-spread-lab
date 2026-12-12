@@ -19,7 +19,7 @@ from moex_spread_lab.core.timeframes import get_timeframe
 from moex_spread_lab.core.universe import PAIR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error
 
-from ..base import PairPluginBase
+from ..pair_plugin_base import PairPluginBase
 from .engine import run_carry_intent_scan
 
 

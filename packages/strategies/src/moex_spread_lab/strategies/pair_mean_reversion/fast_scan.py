@@ -14,10 +14,10 @@ from moex_spread_lab.core.constants import (
     ROLLING_Z_RECOMPUTE_PERIOD,
 )
 
-from ..base import population_rolling_stats as _rolling_stats
-from ..base import reject_unknown_options
+from ..parameter_validation import reject_unknown_options
 from .series_builder import AnalyticsError
 from .series_builder import round_value as _round
+from .statistics import population_rolling_stats as _rolling_stats
 
 _fastcore_loader = import_module("moex_spread_lab.core._fastcore_loader")
 load_fastcore = cast(Callable[[], Any], _fastcore_loader.load_fastcore)

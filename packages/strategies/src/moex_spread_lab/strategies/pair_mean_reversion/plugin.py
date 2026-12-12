@@ -17,7 +17,8 @@ from moex_spread_lab.core.settings import ResearchSettings
 from moex_spread_lab.core.universe import PAIR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error
 
-from ..base import PRICE_FILLS, PairPluginBase
+from ..fills import PRICE_FILLS
+from ..pair_plugin_base import PairPluginBase
 from .engine import compute_pair_entry_bands, scan_mean_reversion_intents
 from .fast_scan import compute_rolling_z, row_quote_ok
 

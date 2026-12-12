@@ -7,7 +7,7 @@ from typing import Any
 
 from moex_spread_lab.core.settings import ResearchSettings
 from moex_spread_lab.core.w0 import W0Error
-from moex_spread_lab.strategies.base import validate_parameter_map
+from moex_spread_lab.strategies.parameter_validation import validate_parameter_map
 
 from .landscape import Axis
 from .strategy_catalog import get_strategy_registry

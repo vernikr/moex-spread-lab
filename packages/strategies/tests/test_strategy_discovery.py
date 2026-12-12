@@ -87,6 +87,19 @@ def test_repeated_reference_to_same_plugin_is_safe():
     assert registry.get("zscore_mean_reversion") is PLUGIN
 
 
+def test_base_facade_preserves_moved_strategy_imports():
+    from moex_spread_lab.strategies.calendar_support import CALENDAR_FILLS
+    from moex_spread_lab.strategies.intent_validation import IntentSpanTracker
+    from moex_spread_lab.strategies.pair_plugin_base import PairPluginBase
+    from moex_spread_lab.strategies.parameter_validation import validate_parameter_map
+
+    assert base.CALENDAR_FILLS is CALENDAR_FILLS
+    assert base.IntentSpanTracker is IntentSpanTracker
+    assert base.PairPluginBase is PairPluginBase
+    assert base.validate_parameter_map is validate_parameter_map
+    assert base.population_rolling_stats([1.0, 1.0]) == (1.0, 0.0)
+
+
 def test_empty_strategy_id_is_rejected():
     rival = CalendarZscorePlugin()
     rival.strategy_id = " "

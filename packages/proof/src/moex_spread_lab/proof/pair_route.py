@@ -219,7 +219,7 @@ def _plugin_parameters(plugin: Any, request: Any, pair: Any, settings: Any) -> d
     from copy import deepcopy
 
     from moex_spread_lab.core.contracts import InstrumentContext
-    from moex_spread_lab.strategies.base import validate_parameter_map
+    from moex_spread_lab.strategies.parameter_validation import validate_parameter_map
 
     context = InstrumentContext(
         universe=PAIR_UNIVERSE, pair=pair["pair_id"], timeframe=settings.timeframe

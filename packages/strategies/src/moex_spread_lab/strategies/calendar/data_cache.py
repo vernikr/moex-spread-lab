@@ -14,8 +14,8 @@ from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.data.iss.history_eligibility import history_page_is_eligible
 from moex_spread_lab.data.iss.iss_http import HISTORY_PAGE_SIZE
 
-from ..base import calendar_proof_plugin_ids, discover_strategies
 from ..mart_sources import active_mart_index, mart_cached_till_date, mart_calendar_terms
+from ..registry import calendar_proof_plugin_ids, discover_strategies
 from .contracts import (
     ASSETS,
     FILL_LABELS,

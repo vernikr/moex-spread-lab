@@ -22,8 +22,8 @@ from moex_spread_lab.data.iss.catalog import (
 )
 from moex_spread_lab.data.iss.catalog import fetch_history as _iss_fetch_history
 
-from ..base import reject_unknown_options
 from ..pair_data import mart_fetch_history, mart_pair_contracts
+from ..parameter_validation import reject_unknown_options
 
 CARRY_SCHEMA = "carry-study.v1"
 STRATEGY_SCHEMA = "carry-strategy.v2"

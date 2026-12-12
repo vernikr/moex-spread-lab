@@ -17,7 +17,7 @@ from moex_spread_lab.strategies import (
     clear_discovery_cache,
     discover_strategies,
 )
-from moex_spread_lab.strategies.base import (
+from moex_spread_lab.strategies.registry import (
     calendar_proof_plugin_ids,
     carry_proof_plugin_ids,
     daily_pair_proof_plugin_ids,

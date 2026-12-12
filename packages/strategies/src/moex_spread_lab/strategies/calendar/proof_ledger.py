@@ -5,8 +5,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..base import elapsed_calendar_days
 from ..calendar_ruonia.engine import QUARTER_DAYS
+from ..calendar_support import elapsed_calendar_days
 
 _COMPACT_KEYS = "date session_date benchmark_mark_date near far near_open far_open spread spread_open volume_eligible entry_eligible exit_eligible spread_volume near_volume far_volume point_value_rub"
 _EVENT_KEYS = "date spread_fill spread_fill_rel near_price far_price spread_volume near_volume far_volume costs"

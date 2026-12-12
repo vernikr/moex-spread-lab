@@ -13,7 +13,6 @@ from moex_spread_lab.core.settings import ResearchSettings
 
 from ..calendar_eval import (
     CALENDAR_UNIVERSE,
-    ZSCORE_CALENDAR_OPTIONS,
     CalendarScan,
     CalendarStrategyPlugin,
     calendar_compatibility,
@@ -21,6 +20,7 @@ from ..calendar_eval import (
     calendar_evaluate_intents,
     calendar_parameters,
 )
+from ..calendar_support import ZSCORE_CALENDAR_OPTIONS
 from .engine import compute_calendar_zscore_entry_bands, zscore_trades
 
 

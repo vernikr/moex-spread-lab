@@ -15,12 +15,8 @@ from moex_spread_lab.core.constants import (
 )
 from moex_spread_lab.core.contracts import EntryBandPoint
 
-from ..base import (
-    CALENDAR_EXIT_REASONS,
-    calendar_row_buffers,
-    make_calendar_trade,
-    reject_unknown_options,
-)
+from ..calendar_support import CALENDAR_EXIT_REASONS, calendar_row_buffers, make_calendar_trade
+from ..parameter_validation import reject_unknown_options
 
 SBER_EX_DATES: tuple[tuple[date, float], ...] = (
     (date(2023, 5, 9), 25.0),

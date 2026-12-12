@@ -11,12 +11,13 @@ from dataclasses import dataclass, field
 from importlib.metadata import version
 from typing import Any, cast
 
+from moex_spread_lab.core.contracts import StrategyPlugin
 from moex_spread_lab.core.settings import ResearchSettings
 from moex_spread_lab.core.timeframes import TimeframeSpec, get_timeframe
 from moex_spread_lab.core.universe import CALENDAR_UNIVERSE as CALENDAR_UNIVERSE
 from moex_spread_lab.core.w0 import run_id
-from moex_spread_lab.strategies.base import StrategyPlugin, StrategyRegistry
 from moex_spread_lab.strategies.calendar.calendar_spreads import CalendarData
+from moex_spread_lab.strategies.registry import StrategyRegistry
 
 from .cohort_models import Cohort, RemoteCohort
 from .cohort_prepare import RemoteCase

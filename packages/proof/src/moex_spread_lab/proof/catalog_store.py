@@ -88,11 +88,11 @@ def _discovery_env_sig() -> tuple[Any, ...]:
 
 def discover_proof_plugins(timeframe: str) -> list[dict[str, Any]]:
     """Discover adapted drop-in strategy plugins and project timeframe support."""
-    from moex_spread_lab.strategies.base import (
+    from moex_spread_lab.strategies.registry import (
+        builtin_pair_strategies,
         carry_proof_plugin_ids,
         daily_pair_proof_plugin_ids,
     )
-    from moex_spread_lab.strategies.registry import builtin_pair_strategies
 
     from . import strategy_catalog as _strategy_catalog
 

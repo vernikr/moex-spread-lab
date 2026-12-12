@@ -40,8 +40,8 @@ from moex_spread_lab.data.universe.assets import (
     contract_chain as contract_chain,
 )
 
-from ..base import ZSCORE_CALENDAR_OPTIONS
 from ..calendar_eval import FILLS
+from ..calendar_support import ZSCORE_CALENDAR_OPTIONS
 
 HISTORY_FIELDS = (
     "TRADEDATE",

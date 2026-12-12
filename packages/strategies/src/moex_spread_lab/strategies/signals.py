@@ -6,12 +6,22 @@ from typing import Any
 
 from moex_spread_lab.core.w0 import W0Error
 
-from .base import (
-    ENTRY_BAND_NOTE_RU,
-    NON_PRICE_SIGNAL_NOTE_RU,
-    PRICE_FILLS,
-    REFERENCE_WARNING,
-    discover_strategies,
+from .fills import PRICE_FILLS
+from .registry import discover_strategies
+
+REFERENCE_WARNING = (
+    "Справочный режим: сигнал и цена закрытия одного бара. После расчёта сигнала "
+    "эта цена уже известна; результат не является проверкой исполнимой доходности."
+)
+ENTRY_BAND_NOTE_RU = (
+    "Пороги входа по закрытию сигнального бара: покупка спреда при цене не выше "
+    "нижней линии, продажа — не ниже верхней. Только при отсутствии позиции и "
+    "пройденных ограничениях; выходы используют собственные правила стратегии. "
+    "Это не цены фактического исполнения."
+)
+NON_PRICE_SIGNAL_NOTE_RU = (
+    "У стратегии фондирования нет двух ценовых порогов: вход определяется историей ставок, "
+    "а не пересечением цены спреда."
 )
 
 _SETTLEMENT_FILLS = ("same_day_settlement",)

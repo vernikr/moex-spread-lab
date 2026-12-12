@@ -118,7 +118,7 @@ def prepare_replay(
     selection = cast(dict[str, Any], selection)
     universe = selection.get("universe", CALENDAR_UNIVERSE)
     if universe == PAIR_UNIVERSE:
-        from moex_spread_lab.strategies.base import carry_proof_plugin_ids
+        from moex_spread_lab.strategies.registry import carry_proof_plugin_ids
 
         from .strategy_catalog import get_strategy_registry
 
@@ -188,7 +188,7 @@ def prepare_automatic(
         scalar_summary: tuple[str, str] | None = None,
         template: bool = False,
     ) -> dict[str, Any]:
-        from moex_spread_lab.strategies.base import carry_proof_plugin_ids
+        from moex_spread_lab.strategies.registry import carry_proof_plugin_ids
 
         if strategy in carry_proof_plugin_ids(registry) and (
             not isinstance(request, dict)
@@ -293,7 +293,7 @@ class ProofService:
         if not isinstance(selection, dict):
             raise W0Error("выбор должен быть объектом")
         selection = cast(dict[str, Any], selection)
-        from moex_spread_lab.strategies.base import daily_pair_proof_plugin_ids
+        from moex_spread_lab.strategies.registry import daily_pair_proof_plugin_ids
 
         from .strategy_catalog import get_strategy_registry
 

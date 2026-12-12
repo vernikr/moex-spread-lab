@@ -10,14 +10,9 @@ from moex_spread_lab.core.contracts import (
     WindowSnapshot,
 )
 
-from .base import (
-    PRICE_FILLS,
-    REFERENCE_WARNING,
-    StrategyRegistry,
-    discover_strategies,
-)
-from .registry import clear_discovery_cache
-from .signals import attach_entry_levels, pair_fill
+from .fills import PRICE_FILLS
+from .registry import StrategyRegistry, clear_discovery_cache, discover_strategies
+from .signals import REFERENCE_WARNING, attach_entry_levels, pair_fill
 
 __all__ = [
     "PRICE_FILLS",

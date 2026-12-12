@@ -1,4 +1,4 @@
-# Local data lifecycle and verified candidate archival
+# Local data lifecycle and verified cache archival
 
 `packages/data` owns the local, git-ignored market-data footprint: the on-disk
 layout, the read contract consumed by offline modules, whole-generation input
@@ -17,7 +17,7 @@ committed and is never redistributed. Paths below are relative to a run `--root`
 | `data/analytics/` | runtime settings, screen/run histories and user state (not market data) | `derived_runtime` |
 | `data-lake/` | verified Parquet mirror of the JSON series with its authoritative `manifest.json` (`market-data-lake.v1`) | derived mirror |
 | `data-lake/raw/` | retained raw ISS response bodies as exact `.json.zst` files | TTL retention |
-| caller-selected root outside `data/` and `data-lake/` (e.g. `../archives`) | verified `.tar.zst` archives, receipts, plans, apply journals, catalogs | `archives_and_evidence` |
+| caller-selected root outside `data/` and `data-lake/` (e.g. `../archives`) | verified `.tar.zst` cache archives | `archives_and_evidence` |
 
 ## Storage authority and compatibility
 
@@ -115,8 +115,9 @@ ISS page-cache rules used by the refresh:
 - an unknown or invalid vintage causes a refetch;
 - intake results list whether each page came from `cache` or `network`;
 - history pagination needs a consistent ISS cursor total and exactly that many
-  returned rows. Candles use ISS's short-page termination. Both must complete
-  before use;
+  returned rows. Candle pagination continues after every short non-empty page
+  and terminates only on an explicit empty page; a non-empty page at the
+  configured page limit is incomplete. Both feeds must complete before use;
 - offline history readers reject missing or unverified pages without
   downloading;
 - reconciliation with ISS is explicit and never runs automatically;
@@ -135,32 +136,18 @@ Lake maintenance:
 
 Monitoring is read-only; nothing deletes without an explicit, verified command.
 
-- `storage-budget --root . [--archives-root …] [--max-allocated-bytes N]`
-  reports logical/allocated bytes per disjoint scope (`data`, `data-lake`,
-  external archives) across retention classes — active inputs, rebuildable
-  caches, archive candidates, derived runtime and analysis results, raw and
-  retained lake — plus TTL dry-runs. Exit code 2 signals an exceeded explicit
-  budget; a budget alert triggers review, never deletion.
+- `storage-budget --root . [--archives-root …] [--max-allocated-bytes N] [--output …]`
+  reports logical and allocated bytes across disjoint `data`, `data-lake`, and
+  optional external-archive scopes, grouped by retention class, plus TTL
+  dry-runs. `--max-allocated-bytes` applies to the included scopes; exit code 2
+  means that explicit limit was exceeded. The alert triggers review, never
+  deletion. `--output` is optional and must stay outside `data/w1`.
 - `data-inventory [--fast | --hashes --output …]` builds the pinned SHA-256
-  inventory manifest consumed by archival commands.
+  inventory manifest consumed by the supported cache-archive command. Report
+  output must stay outside `data/w1`.
 - `data-archive --manifest … --archive … [--apply]` archives only
   `rebuildable_cache` files into a verified, manifest-embedded tar outside
   `data/`; sources are removed only after full member verification.
-- `data-archive-candidates` plans, archives and — in a separate maintenance
-  window with writers stopped — applies reviewed archival of the selected
-  non-runtime groups. Every step is plan-bound and revalidated against current
-  file hashes, excludes source paths registered in the default `data-lake`
-  manifest, publishes no-clobber archives and receipts, records a durable
-  apply journal, and requires an advisory lock. This retired CLI's internal
-  API does not discover separately configured lakes; inspect their manifests
-  and protect their sources separately before use. Restore into a new empty
-  staging directory and compare restored sizes and SHA-256 against the
-  embedded manifest before copying anything back.
-- `archive-catalog --archive … --review-date … --output …` verifies each
-  archive against its receipt and all member hashes and publishes a dated
-  recovery catalog. Keep archives, receipts, plans, journals and catalogs
-  together; a review date is not an expiry, and recovery archives for removed
-  sources stay protected.
 
 ### Explicit global refresh publication
 

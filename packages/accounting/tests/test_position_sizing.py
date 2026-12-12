@@ -77,7 +77,7 @@ class MaximumQuantityTests(unittest.TestCase):
 
 
 class SizingOptionsContractTests(unittest.TestCase):
-    def test_keyword_only_options_match_the_existing_metrics_call_shape(self):
+    def test_public_options_are_keyword_only_and_control_metrics_replay(self):
         unit, marks, contracts = unit_proof()
         self.assertTrue(
             all(
@@ -85,15 +85,31 @@ class SizingOptionsContractTests(unittest.TestCase):
                 for parameter in inspect.signature(SizingOptions).parameters.values()
             )
         )
-        legacy = size_proof(deepcopy(unit), marks, ResearchSettings(), contracts, metrics_only=True)
-        configured = size_proof(
+        sizing_signature = inspect.signature(size_proof)
+        self.assertEqual(
+            tuple(sizing_signature.parameters),
+            ("unit", "marks", "settings", "contracts", "options"),
+        )
+        self.assertIs(
+            sizing_signature.parameters["options"].kind,
+            inspect.Parameter.KEYWORD_ONLY,
+        )
+        metrics = size_proof(
             deepcopy(unit),
             marks,
             ResearchSettings(),
             contracts,
             options=SizingOptions(metrics_only=True),
         )
-        self.assertEqual(configured, legacy)
+        rich = size_proof(deepcopy(unit), marks, ResearchSettings(), contracts)
+        self.assertEqual(
+            [trade["quantity"] for trade in metrics["trades"]],
+            [trade["quantity"] for trade in rich["trades"]],
+        )
+        self.assertEqual(
+            [row["account_value_rub"] for row in metrics["ledger"]],
+            [row["account_value_rub"] for row in rich["ledger"]],
+        )
 
 
 class FundedSizingTests(unittest.TestCase):
@@ -153,6 +169,52 @@ class FundedSizingTests(unittest.TestCase):
         self.assertEqual(list(five[8]), [5, 5])
         self.assertEqual(list(ten[8]), [10, 10])
 
+    def test_c_metrics_reconstruction_uses_precomputed_volume_caps(self):
+        from array import array
+
+        from moex_spread_lab.accounting import sizing_fast
+        from moex_spread_lab.accounting.sizing_fast import Terms, _get_or_build_scan_columns
+
+        fastcore = loader.load_fastcore()
+        if fastcore is None:
+            self.skipTest("_fastcore extension must load for cap-column reconstruction")
+        unit, marks, contracts = unit_proof()
+        settings = ResearchSettings()
+        cache: dict[Any, tuple[Any, ...]] = {}
+        scan_key = "cap-reuse"
+        columns = _get_or_build_scan_columns(
+            unit["series"], Terms(unit, contracts, settings), marks, cache, scan_key
+        )
+        columns.volume_caps[:] = array("i", [23] * len(unit["series"]))
+        with (
+            patch(
+                "moex_spread_lab.accounting.position_sizing.load_fastcore", return_value=fastcore
+            ),
+            patch.object(
+                sizing_fast,
+                "simulate_exit_schedules",
+                wraps=sizing_fast.simulate_exit_schedules,
+            ) as reconstruct,
+        ):
+            sized = size_proof(
+                unit,
+                marks,
+                settings,
+                contracts,
+                options=SizingOptions(metrics_only=True, scan_cache=cache, scan_key=scan_key),
+            )
+        self.assertTrue(sized["trades"])
+        reconstruct.assert_called_once()
+        self.assertIs(reconstruct.call_args.kwargs["volume_caps"], columns.volume_caps)
+        self.assertTrue(all(trade["exit_fills"] for trade in sized["trades"]))
+        self.assertTrue(
+            all(
+                fill["volume_cap"] == 23
+                for trade in sized["trades"]
+                for fill in trade["exit_fills"]
+            )
+        )
+
     def test_terms_validates_tariff_inputs_once_for_repeated_fill_pricing(self):
         from moex_spread_lab.accounting import costs
         from moex_spread_lab.accounting.sizing_fast import Terms
@@ -208,7 +270,7 @@ class FundedSizingTests(unittest.TestCase):
                         marks,
                         ResearchSettings(),
                         contracts,
-                        metrics_only=metrics_only,
+                        options=SizingOptions(metrics_only=metrics_only),
                     )
 
     def test_a_missing_entry_mark_fails_closed(self):
@@ -221,7 +283,13 @@ class FundedSizingTests(unittest.TestCase):
         unit, marks, contracts = unit_proof()
         before = deepcopy(unit)
         for metrics_only in (True, False):
-            size_proof(unit, marks, ResearchSettings(), contracts, metrics_only=metrics_only)
+            size_proof(
+                unit,
+                marks,
+                ResearchSettings(),
+                contracts,
+                options=SizingOptions(metrics_only=metrics_only),
+            )
         self.assertEqual(unit, before)
 
     def test_native_metrics_only_trades_drop_the_internal_static_scale_flag(self):
@@ -239,9 +307,19 @@ class FundedSizingTests(unittest.TestCase):
                 ),
             ):
                 metrics = size_proof(
-                    deepcopy(unit), marks, ResearchSettings(), {}, metrics_only=True
+                    deepcopy(unit),
+                    marks,
+                    ResearchSettings(),
+                    {},
+                    options=SizingOptions(metrics_only=True),
                 )
-                full = size_proof(deepcopy(unit), marks, ResearchSettings(), {}, metrics_only=False)
+                full = size_proof(
+                    deepcopy(unit),
+                    marks,
+                    ResearchSettings(),
+                    {},
+                    options=SizingOptions(metrics_only=False),
+                )
                 metrics_trade, full_trade = metrics["trades"][0], full["trades"][0]
                 self.assertFalse(any(key.startswith("_") for key in metrics_trade))
                 self.assertFalse(any(key.startswith("_") for key in full_trade))
@@ -263,10 +341,16 @@ class FundedSizingTests(unittest.TestCase):
         unit, marks, contracts = unit_proof()
         # A first, deliberately under-funded sizing pass must not leak into the next one.
         poor = size_proof(
-            unit, marks, ResearchSettings(initial_capital_rub=100), contracts, metrics_only=True
+            unit,
+            marks,
+            ResearchSettings(initial_capital_rub=100),
+            contracts,
+            options=SizingOptions(metrics_only=True),
         )
         self.assertEqual(poor["trades"], [])
-        rich = size_proof(unit, marks, ResearchSettings(), contracts, metrics_only=True)
+        rich = size_proof(
+            unit, marks, ResearchSettings(), contracts, options=SizingOptions(metrics_only=True)
+        )
         self.assertEqual(len(rich["trades"]), 2)
 
     def test_a_planned_exit_on_an_ineligible_day_fails_closed(self):
@@ -275,7 +359,13 @@ class FundedSizingTests(unittest.TestCase):
         unit["series"][1]["exit_eligible"] = False
         for metrics_only in (False, True):
             with self.assertRaises(W0Error):
-                size_proof(unit, marks, ResearchSettings(), contracts, metrics_only=metrics_only)
+                size_proof(
+                    unit,
+                    marks,
+                    ResearchSettings(),
+                    contracts,
+                    options=SizingOptions(metrics_only=metrics_only),
+                )
 
     def test_an_exit_date_outside_the_window_fails_closed(self):
         unit, marks, contracts = unit_proof(entries=((0, 1),))
@@ -344,7 +434,9 @@ class FundedSizingTests(unittest.TestCase):
         for unit, bm, terms in ((pair, marks, contracts), (native, native_marks, {})):
             settings = ResearchSettings()
             full = size_proof(deepcopy(unit), bm, settings, terms)
-            compact = size_proof(deepcopy(unit), bm, settings, terms, metrics_only=True)
+            compact = size_proof(
+                deepcopy(unit), bm, settings, terms, options=SizingOptions(metrics_only=True)
+            )
             self.assertEqual(
                 [t["quantity"] for t in full["trades"]], [t["quantity"] for t in compact["trades"]]
             )
@@ -558,7 +650,13 @@ class SameBarRoundTripTests(unittest.TestCase):
         result = replay(unit, marks, contracts)  # Python fallback books it
         fallback_gross = result["trades"][0]["gross_rub"]
         kernel_proof = deepcopy(unit)
-        kernel = size_proof(kernel_proof, marks, ResearchSettings(), contracts, metrics_only=True)
+        kernel = size_proof(
+            kernel_proof,
+            marks,
+            ResearchSettings(),
+            contracts,
+            options=SizingOptions(metrics_only=True),
+        )
         kernel_gross = kernel["trades"][0]["gross_rub"]
         self.assertEqual(fallback_gross, kernel_gross)
         qty = result["trades"][0]["quantity"]

@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import pytest
 
-from moex_spread_lab.accounting.position_sizing import AUTO_SIZING, size_proof
+from moex_spread_lab.accounting.position_sizing import AUTO_SIZING, SizingOptions, size_proof
 from moex_spread_lab.core.settings import EvaluationSplit, ResearchSettings
 from moex_spread_lab.proof import evaluation
 from moex_spread_lab.proof.proof_kernel import METHOD, measure_scalar_train
@@ -288,7 +288,11 @@ def test_c99_scalar_window_matches_python_and_vectorized_on_underwater_books(
         py_proof = size_proof(deepcopy(base), marks, settings, contracts)
     vec_proof = size_proof(deepcopy(base), marks, settings, contracts)
     scalar_proof = size_proof(
-        deepcopy(base), marks, settings, contracts, metrics_only=True, scalar_summary=train_bounds
+        deepcopy(base),
+        marks,
+        settings,
+        contracts,
+        options=SizingOptions(metrics_only=True, scalar_summary=train_bounds),
     )
 
     assert py_proof["summary"]["cash_shortfall_rows"] > 0

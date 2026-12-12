@@ -6,9 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
-from moex_spread_lab.accounting.position_sizing import (
-    size_proof,
-)
+from moex_spread_lab.accounting.position_sizing import SizingOptions, size_proof
 from moex_spread_lab.core.settings import DEFAULT_RESEARCH_SETTINGS, ResearchSettings
 from moex_spread_lab.core.timeframes import get_timeframe
 from moex_spread_lab.core.universe import (
@@ -216,11 +214,13 @@ def prepare_automatic(
             marks,
             settings,
             contracts,
-            metrics_only=metrics_only,
-            copy_unit=False,
-            _scan_cache=scan_cols_cache if metrics_only else None,
-            _scan_key=through,
-            scalar_summary=scalar_summary if metrics_only else None,
+            options=SizingOptions(
+                metrics_only=metrics_only,
+                copy_unit=False,
+                scan_cache=scan_cols_cache if metrics_only else None,
+                scan_key=through,
+                scalar_summary=scalar_summary if metrics_only else None,
+            ),
         )
         finalize = getattr(replay, "finalize", None)
         # Only the published pair report is rendered; templates stay market-only and

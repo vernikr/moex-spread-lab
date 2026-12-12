@@ -443,26 +443,6 @@ class _Replay:
         proof.update(trades=self.accepted, ledger=self.ledger)
 
 
-def _resolve_sizing_options(
-    options: SizingOptions | None, legacy_options: dict[str, Any]
-) -> SizingOptions:
-    if options is not None:
-        if legacy_options:
-            raise TypeError("pass replay settings through options or legacy keywords, not both")
-        return options
-    supported = {"metrics_only", "copy_unit", "_scan_cache", "_scan_key", "scalar_summary"}
-    unexpected = legacy_options.keys() - supported
-    if unexpected:
-        raise TypeError(f"unexpected sizing option: {sorted(unexpected)[0]}")
-    return SizingOptions(
-        metrics_only=legacy_options.get("metrics_only", False),
-        copy_unit=legacy_options.get("copy_unit", True),
-        scan_cache=legacy_options.get("_scan_cache"),
-        scan_key=legacy_options.get("_scan_key"),
-        scalar_summary=legacy_options.get("scalar_summary"),
-    )
-
-
 def size_proof(
     unit: dict[str, Any],
     marks: dict[str, float],
@@ -470,10 +450,10 @@ def size_proof(
     contracts: dict[str, Any],
     *,
     options: SizingOptions | None = None,
-    **legacy_options: Any,
 ) -> dict[str, Any]:
     """Replay independent signal intents; all account observations are prefix-causal."""
-    options = _resolve_sizing_options(options, legacy_options)
+    if options is None:
+        options = SizingOptions()
     initial = positive(settings.initial_capital_rub, "начальный капитал")
     proof = working_copy(unit, metrics_only=options.metrics_only, copy_unit=options.copy_unit)
     require_executable_exits(proof)

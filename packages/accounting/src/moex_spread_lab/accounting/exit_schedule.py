@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, Protocol, cast
@@ -13,7 +14,7 @@ from .exit_execution import (
     append_exit_fill,
     scaled_costs,
 )
-from .volume_cap import reference_volume_and_source, volume_cap_quantity
+from .volume_cap import reference_volume_and_source
 
 type ScalarAcceptedTrade = tuple[int, int, float]
 
@@ -63,14 +64,15 @@ class _ExitScheduleReplay:
         rows: list[dict[str, Any]],
         terms: _Terms,
         *,
+        volume_caps: Sequence[int],
         payload: bool,
         funding_only: bool,
     ) -> None:
         self.rows = rows
         self.terms = terms
+        self.volume_caps = volume_caps
         self.payload = payload
         self.funding_only = funding_only
-        self.cap_percent = float(terms.settings.entry_volume_cap_percent)
         self.last_idx = len(rows) - 1
         date_to_idx = {str(row["date"]): i for i, row in enumerate(rows)}
         self.by_entry: dict[int, list[ExitPlan]] = {}
@@ -104,7 +106,7 @@ class _ExitScheduleReplay:
 
     def _fill_metadata(self, i: int) -> tuple[float | None, str | None, int]:
         reference_volume, source = reference_volume_and_source(self.rows[i])
-        return reference_volume, source, volume_cap_quantity(self.rows[i], self.cap_percent)
+        return reference_volume, source, self.volume_caps[i]
 
     def _record_plan_fill(
         self,
@@ -217,8 +219,8 @@ class _ExitScheduleReplay:
                 self.open_states.remove(state)
 
     def run(self) -> dict[int, dict[str, Any]]:
-        for i, row in enumerate(self.rows):
-            capacity = volume_cap_quantity(row, self.cap_percent)
+        for i in range(len(self.rows)):
+            capacity = self.volume_caps[i]
             capacity = self._regular_exits(i, capacity)
             self._entries(i, capacity)
             self._terminals(i)
@@ -235,6 +237,7 @@ def simulate_exit_schedules(
     rows: list[dict[str, Any]],
     terms: _Terms,
     *,
+    volume_caps: Sequence[int],
     payload: bool,
     funding_only: bool,
 ) -> dict[int, dict[str, Any]]:
@@ -244,6 +247,7 @@ def simulate_exit_schedules(
         accepted,
         rows,
         terms,
+        volume_caps=volume_caps,
         payload=payload,
         funding_only=funding_only,
     ).run()

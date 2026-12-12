@@ -576,6 +576,7 @@ def size_proof_fast_c(
         basic_accepted,
         rows,
         terms,
+        volume_caps=columns.volume_caps,
         payload=not use_scalar,
         funding_only=funding_only,
     )

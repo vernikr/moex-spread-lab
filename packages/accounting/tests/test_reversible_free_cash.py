@@ -10,7 +10,12 @@ from unittest.mock import patch
 import pytest
 
 from moex_spread_lab.accounting.costs import lqdt_overlay_values
-from moex_spread_lab.accounting.position_sizing import SIZING_POLICY, maximum_quantity, size_proof
+from moex_spread_lab.accounting.position_sizing import (
+    SIZING_POLICY,
+    SizingOptions,
+    maximum_quantity,
+    size_proof,
+)
 from moex_spread_lab.accounting.sizing_fast import Terms, size_proof_fast_c
 from moex_spread_lab.core import _fastcore_loader as loader
 from moex_spread_lab.core.constants import MAX_OPEN_TRADES
@@ -28,10 +33,16 @@ def _assert_three_way_parity(
     unit: dict, marks: dict[str, float], contracts: dict, settings: ResearchSettings | None = None
 ) -> dict:
     settings = settings or ResearchSettings()
-    full = size_proof(deepcopy(unit), marks, settings, contracts, metrics_only=False)
-    c_metrics = size_proof(deepcopy(unit), marks, settings, contracts, metrics_only=True)
+    full = size_proof(
+        deepcopy(unit), marks, settings, contracts, options=SizingOptions(metrics_only=False)
+    )
+    c_metrics = size_proof(
+        deepcopy(unit), marks, settings, contracts, options=SizingOptions(metrics_only=True)
+    )
     with patch("moex_spread_lab.accounting.position_sizing.load_fastcore", return_value=None):
-        py_metrics = size_proof(deepcopy(unit), marks, settings, contracts, metrics_only=True)
+        py_metrics = size_proof(
+            deepcopy(unit), marks, settings, contracts, options=SizingOptions(metrics_only=True)
+        )
 
     assert full["sizing"]["policy"] == SIZING_POLICY == "max-affordable-volume-capped.v1"
     assert full["summary"]["ledger_reconciliation_rub"] == 0.0
@@ -204,7 +215,9 @@ def test_concurrent_entry_dates_are_sized_against_one_shared_budget() -> None:
     _set_volumes(unit, 20.0)
     settings = ResearchSettings()
     # The two same-day entries must both be accepted (not fail-closed).
-    full = size_proof(deepcopy(unit), marks, settings, contracts, metrics_only=False)
+    full = size_proof(
+        deepcopy(unit), marks, settings, contracts, options=SizingOptions(metrics_only=False)
+    )
     assert len(full["trades"]) == 2
     # The second same-day trade sizes against the wealth left after the first.
     assert (
@@ -212,9 +225,13 @@ def test_concurrent_entry_dates_are_sized_against_one_shared_budget() -> None:
         <= (full["trades"][0]["sizing"]["available_capital_rub"])
     )
     # Metrics-only and the Python fallback agree with the full replay.
-    c_metrics = size_proof(deepcopy(unit), marks, settings, contracts, metrics_only=True)
+    c_metrics = size_proof(
+        deepcopy(unit), marks, settings, contracts, options=SizingOptions(metrics_only=True)
+    )
     with patch("moex_spread_lab.accounting.position_sizing.load_fastcore", return_value=None):
-        py_metrics = size_proof(deepcopy(unit), marks, settings, contracts, metrics_only=True)
+        py_metrics = size_proof(
+            deepcopy(unit), marks, settings, contracts, options=SizingOptions(metrics_only=True)
+        )
     assert len(c_metrics["trades"]) == len(py_metrics["trades"]) == 2
 
 
@@ -445,7 +462,11 @@ def close_metrics_trades(
     return [
         {"quantity": t["quantity"]}
         for t in size_proof(
-            deepcopy(unit), marks, _ZERO_COST_SETTINGS, contracts, metrics_only=True
+            deepcopy(unit),
+            marks,
+            _ZERO_COST_SETTINGS,
+            contracts,
+            options=SizingOptions(metrics_only=True),
         )["trades"]
     ]
 

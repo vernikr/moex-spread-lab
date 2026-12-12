@@ -98,6 +98,9 @@ def _snapshot(spec: ReplaySpec) -> tuple[WindowSnapshot, dict[str, float]]:
                     spec.liquid.first_key if spec.liquid.exact else spec.liquid.period.first_session
                 ),
                 "liquid_start_exact": spec.liquid.exact,
+                "liquid_end_session": (
+                    spec.liquid.last_key if spec.liquid.exact else spec.liquid.period.last_session
+                ),
             }
         ),
     )

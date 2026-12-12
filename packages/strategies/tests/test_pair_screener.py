@@ -454,18 +454,24 @@ def test_mean_reversion_screener_keeps_zero_volume_signal_history_and_requires_o
     assert res["metrics"]["closed_trades"] == 1
 
 
-def test_daily_volumes_voids_non_numeric_and_overflow_rows() -> None:
-    from moex_spread_lab.strategies.pair_data import daily_volumes
+def test_candle_volumes_void_only_the_bad_candle() -> None:
+    from moex_spread_lab.strategies.pair_data import candle_volumes
 
-    vols = daily_volumes(
+    vols = candle_volumes(
         [
-            {"begin": "2026-06-01 10:00:00", "volume": 100},
-            {"begin": "2026-06-01 11:00:00", "volume": "N/A"},
-            {"begin": "2026-06-02 10:00:00", "volume": 10**400},
-            {"begin": "2026-06-03 10:00:00", "volume": 50},
-        ]
+            "2026-06-01 10:00:00",
+            "2026-06-01 11:00:00",
+            "2026-06-02 10:00:00",
+            "2026-06-03 10:00:00",
+        ],
+        [100, "N/A", 10**400, 50],
     )
-    assert vols == {"2026-06-01": None, "2026-06-02": None, "2026-06-03": 50.0}
+    assert vols == {
+        "2026-06-01T10:00:00": 100.0,
+        "2026-06-01T11:00:00": None,
+        "2026-06-02T10:00:00": None,
+        "2026-06-03T10:00:00": 50.0,
+    }
 
 
 def test_catalog_missing_h1_reports_diagnostics_without_filenames(tmp_path: Path) -> None:

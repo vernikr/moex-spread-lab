@@ -5,9 +5,6 @@ from __future__ import annotations
 import random
 from typing import Any
 
-import pytest
-
-from moex_spread_lab.strategies.pair_data import daily_volumes, daily_volumes_from_columns
 from moex_spread_lab.strategies.pair_screener.inputs import (
     BarSeries,
     CandleSummary,
@@ -58,10 +55,11 @@ def _series(rows: list[dict], key: tuple) -> BarSeries:
     )
 
 
-def test_daily_volumes_column_twin_matches_row_rule() -> None:
-    for seed in range(5):
-        begins, _closes, volumes, rows = _random_rows(seed)
-        assert daily_volumes_from_columns(begins, volumes) == daily_volumes(rows)
+def test_candle_volume_is_kept_per_bar_not_summed_per_day() -> None:
+    summary = candle_summary_from_columns(
+        ["2026-01-01 10:00:00", "2026-01-01 11:00:00"], [1.0, 1.0], [2, 3]
+    )
+    assert summary["volumes"] == {"2026-01-01T10:00:00": 2.0, "2026-01-01T11:00:00": 3.0}
 
 
 def test_column_summary_matches_row_summary() -> None:
@@ -80,7 +78,7 @@ def test_summary_shapes_are_stable() -> None:
     summary: CandleSummary = candle_summary_from_columns(["2026-01-01 10:00:00"], [1.0], [2])
     assert summary["timestamps"] == frozenset({"2026-01-01 10:00:00"})
     assert summary["closes"] == {"2026-01-01T10:00:00": 1.0}
-    assert summary["volumes"] == {"2026-01-01": 2.0}
+    assert summary["volumes"] == {"2026-01-01T10:00:00": 2.0}
 
 
 def _reference_parse(
@@ -126,29 +124,3 @@ def test_parse_candle_values_matches_reference() -> None:
         expected = _reference_parse(values, non_negative_vol=non_negative)
         got = _parse_candle_values(iter(values), non_negative_vol=non_negative)
         assert got == expected
-
-
-@pytest.mark.parametrize(
-    ("begins", "volumes"),
-    [
-        (["2026-01-05 10:00:00", "2026-01-05 11:00:00"], [10, 5]),
-        (["2026-01-05 10:00:00", "2026-01-05 11:00:00"], [float("nan"), 5]),
-        (["2026-01-05 10:00:00"], [float("inf")]),
-        (["2026-01-05 10:00:00"], [float("-inf")]),
-        (["2026-01-05 10:00:00"], [True]),
-        (["2026-01-05 10:00:00"], [None]),
-        (["2026-01-05 10:00:00"], [-1]),
-        (["2026-01-05 10:00:00"], ["12"]),
-        (["2026-01-05 10:00:00"], [object()]),
-        ([None, "2026-01-05 10:00:00"], [1, 2]),
-        (["2026-01"], [3]),
-        ([12345, "2026-01-05 10:00:00"], [1, 2]),
-        (["2026-01-05 09:00:00", "2026-01-05 10:00:00"], [0, 0]),
-    ],
-)
-def test_daily_volumes_column_twin_voids_days_like_the_row_rule(begins, volumes) -> None:
-    rows = [
-        {"begin": begin, "volume": volume, "close": 1.0}
-        for begin, volume in zip(begins, volumes, strict=True)
-    ]
-    assert daily_volumes_from_columns(begins, volumes) == daily_volumes(rows)

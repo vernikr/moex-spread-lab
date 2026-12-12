@@ -7,7 +7,7 @@ volume summation rule and the history-cache location live here once.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -32,37 +32,30 @@ def _offline_only(*_args: Any, **_kwargs: Any) -> Any:
     raise OSError("local screener does not download data; run the documented intake first")
 
 
-def daily_volumes(rows: Iterable[Mapping[str, Any]]) -> VolumeMap:
-    """Sum candle volume per session day; a non-numeric or negative row voids its day."""
-    materialized = list(rows)
-    return daily_volumes_from_columns(
-        [row.get("begin") for row in materialized], [row.get("volume") for row in materialized]
-    )
+def candle_timestamp_key(begin: str) -> str:
+    """Canonical key of a candle: its timestamp, or the date for a daily candle."""
+    return begin[:19].replace(" ", "T") if len(begin) >= 19 else begin[:10]
 
 
-def daily_volumes_from_columns(begins: Iterable[Any], volumes: Iterable[Any]) -> VolumeMap:
-    """Sum volume per session day from columns; a non-numeric or negative value voids its day."""
-    totals: VolumeMap = {}
-    invalid_days: set[str] = set()
+def candle_volume(value: Any) -> float | None:
+    """A candle's own volume as a finite non-negative number, or None (the bar is void)."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) and number >= 0 else None
+
+
+def candle_volumes(begins: Iterable[Any], volumes: Iterable[Any]) -> VolumeMap:
+    """Each candle's volume as it is, keyed by its own timestamp; no summing over a day."""
+    out: VolumeMap = {}
     for begin, value in zip(begins, volumes, strict=True):
         if not isinstance(begin, str) or len(begin) < 10:
             continue
-        day = begin[:10]
-        if value is None or isinstance(value, bool):
-            invalid_days.add(day)
-            continue
-        try:
-            number = float(value)
-        except (TypeError, ValueError, OverflowError):
-            invalid_days.add(day)
-            continue
-        if not math.isfinite(number) or number < 0:
-            invalid_days.add(day)
-            continue
-        totals[day] = float(totals.get(day) or 0.0) + number
-    for day in invalid_days:
-        totals[day] = None
-    return totals
+        out[candle_timestamp_key(begin)] = candle_volume(value)
+    return out
 
 
 def history_cache_dir(root: Path, pair_id: str) -> Path:
@@ -99,7 +92,7 @@ __all__ = [
     "HISTORY_WINDOWS",
     "PAIRS",
     "VolumeMap",
-    "daily_volumes",
+    "candle_volumes",
     "history_cache_dir",
     "history_source",
     "mart_benchmark_rows_for",

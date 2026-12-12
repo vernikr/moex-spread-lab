@@ -188,8 +188,8 @@ def _has_volume_observations(window: PairMarketWindow) -> bool:
     near_volumes, far_volumes = sessions.get(near, {}), sessions.get(far, {})
 
     def leg_volumes(row: dict[str, Any]) -> tuple[Any, Any]:
-        session_date = row.get("session_date", row["date"][:10])
-        return near_volumes.get(session_date), far_volumes.get(session_date)
+        key = row.get("timestamp", row["date"])
+        return near_volumes.get(key), far_volumes.get(key)
 
     return has_positive_leg_observations(leg_volumes(row) for row in window.series["rows"])
 

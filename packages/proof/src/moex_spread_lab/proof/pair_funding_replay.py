@@ -211,7 +211,11 @@ def _resolved_marks(evidence: FundingEvidence) -> tuple[dict[str, float], list[s
 
 
 def _resolve_daily_funding(
-    dates: Sequence[str], window: FundingWindow, through: str | None
+    dates: Sequence[str],
+    window: FundingWindow,
+    through: str | None,
+    start: str | None = None,
+    end: str | None = None,
 ) -> tuple[FundingEvidence, dict[str, float], list[str]]:
     from moex_spread_lab.strategies.funding_carry.proof_funding import FundingWindow
 
@@ -221,8 +225,11 @@ def _resolve_daily_funding(
     expected = [day for day in window.days if through is None or day <= through]
     if list(dates) != expected or len(set(dates)) != len(dates):
         raise W0Error("Даты баров не совпадают с разрешённым окном фондирования.")
-    evidence = window.resolve(through)
-    if set(evidence.marks) != set(dates):
+    evidence = window.resolve(through, start, end)
+    required = {
+        day for day in dates if (start is None or day >= start) and (end is None or day <= end)
+    }
+    if set(evidence.marks) != required:
         raise W0Error("Неполное покрытие ставок фондирования.")
     rates, no_clearing = _resolved_marks(evidence)
     return evidence, rates, no_clearing
@@ -236,8 +243,12 @@ def _build_daily_funding_replay(
     rows: list[_DailyFundingRow] = [
         {
             **row,
-            "rate_kind": evidence.marks[row["date"]].kind,
-            "rate": evidence.marks[row["date"]].value,
+            "rate_kind": (
+                evidence.marks[row["date"]].kind
+                if row["date"] in evidence.marks
+                else "outside_window"
+            ),
+            "rate": evidence.marks[row["date"]].value if row["date"] in evidence.marks else None,
         }
         for row in base_rows
     ]
@@ -252,6 +263,7 @@ def replay_daily_pair_funding(
     near_lot_size: float,
     quantity: int,
     through: str | None = None,
+    bounds: tuple[str | None, str | None] = (None, None),
 ) -> _DailyFundingReplay:
     """Resolve existing funding evidence for daily bars, then replay its payments.
 
@@ -259,7 +271,7 @@ def replay_daily_pair_funding(
     The existing resolver enforces availability and the train/prefix cutoff; this
     function never invents intraday clearing times or fills unresolved gaps.
     """
-    evidence, rates, no_clearing = _resolve_daily_funding(dates, window, through)
+    evidence, rates, no_clearing = _resolve_daily_funding(dates, window, through, *bounds)
     base_rows = replay_pair_funding(
         dates,
         trades,
@@ -289,6 +301,7 @@ def _daily_unit_funding(
     *,
     through: str | None,
     near_lot_size: float,
+    bounds: tuple[str | None, str | None] = (None, None),
 ) -> _DailyFundingReplay:
     """Resolve one long-spread contract's clearing cash flow on every session.
 
@@ -296,9 +309,22 @@ def _daily_unit_funding(
     applies the sign and accepted quantity of each trade that is actually live at
     clearing, so overlapping or rejected candidates cannot distort the unit rate.
     """
-    evidence, rates, no_clearing = _resolve_daily_funding(dates, window, through)
+    evidence, rates, no_clearing = _resolve_daily_funding(dates, window, through, *bounds)
     no_clearing_set = set(no_clearing)
-    base_rows = [_funding_row(day, 1, rates, no_clearing_set, near_lot_size, 1) for day in dates]
+    # Outside a liquid window no trade is live (entries start at L), so the unit schedule
+    # holds nothing there and needs no rate; inside it the unit is held every session.
+    start, end = bounds
+    base_rows = [
+        _funding_row(
+            day,
+            int((start is None or day >= start) and (end is None or day <= end)),
+            rates,
+            no_clearing_set,
+            near_lot_size,
+            1,
+        )
+        for day in dates
+    ]
     return _build_daily_funding_replay(base_rows, evidence)
 
 
@@ -309,6 +335,8 @@ def attach_daily_unit_funding(
     *,
     through: str | None = None,
     near_lot_size: float,
+    start: str | None = None,
+    end: str | None = None,
 ) -> _AttachedFunding:
     """Prepare isolated unit funding fields for the existing funded sizing replay.
 
@@ -324,7 +352,9 @@ def attach_daily_unit_funding(
     ):
         raise W0Error("Некорректные строки анализа для фондирования.")
     dates = [cast(str, row.get("date")) for row in series]
-    replay = _daily_unit_funding(dates, window, through=through, near_lot_size=near_lot_size)
+    replay = _daily_unit_funding(
+        dates, window, through=through, near_lot_size=near_lot_size, bounds=(start, end)
+    )
     rows: list[dict[str, object]] = []
     for row, funding in zip(series, replay["daily"], strict=True):
         if funding["funding_rub"] is None:

@@ -299,6 +299,7 @@ class FundingWindow:
         self.book = book
         self.days = tuple(sorted(days))
         self.omitted = tuple(sorted(omitted))
+        self.validation_percent = validation_percent
         self.training_end = (
             EvaluationSplit.from_dates(self.days, validation_percent).training[-1]
             if validation_percent
@@ -306,10 +307,30 @@ class FundingWindow:
         )
         self.resolve = cache(self._resolve)
 
-    def _resolve(self, through: str | None = None) -> FundingEvidence:
+    def _resolve(
+        self, through: str | None = None, start: str | None = None, end: str | None = None
+    ) -> FundingEvidence:
+        """Evidence for the sessions in `[start, end]` (a liquid window), or the whole history.
+
+        A liquid window needs rates only from its first session on: earlier sessions are
+        warmup for signals and hold no position. Its training end is split inside the window.
+        """
         if through is not None:
             require_supported_days(self.book.secid, [through])
-        marks = self.book.require(self.days, through=through, training_end=self.training_end)
+        bounded = start is not None or end is not None
+        days = [
+            day
+            for day in self.days
+            if (start is None or day >= start) and (end is None or day <= end)
+        ]
+        if not days:
+            raise W0Error("Нет дат фондирования в выбранном периоде.")
+        training_end = (
+            EvaluationSplit.from_dates(days, self.validation_percent).training[-1]
+            if bounded and self.validation_percent
+            else self.training_end
+        )
+        marks = self.book.require(days, through=through, training_end=training_end)
         if not marks:
             raise W0Error("Нет расчётных дат в выбранном периоде.")
         if self.settlement_days is not None:

@@ -20,7 +20,7 @@ from ..mart_sources import active_mart
 from ..pair_data import (
     HISTORY_WINDOWS,
     PAIRS,
-    daily_volumes_from_columns,
+    candle_volumes,
     history_cache_dir,
     history_source,
 )
@@ -202,7 +202,7 @@ def candle_summary_from_columns(
             closes_by_stamp[stamp.replace(" ", "T")] = close
     return CandleSummary(
         timestamps=frozenset(stamps),
-        volumes=daily_volumes_from_columns(kept_begins, kept_volumes),
+        volumes=candle_volumes(kept_begins, kept_volumes),
         closes=closes_by_stamp,
     )
 

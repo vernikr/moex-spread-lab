@@ -175,7 +175,13 @@ def _daily_funding_journal(
         raise W0Error("История фондирования не соответствует ближней ноге пары.")
     prepared: dict[str, Any] = dict(
         attach_daily_unit_funding(
-            rows, trades, funding_window_input, through=through, near_lot_size=lot
+            rows,
+            trades,
+            funding_window_input,
+            through=through,
+            near_lot_size=lot,
+            start=cast(str | None, window.extra.get("liquid_start_session")),
+            end=cast(str | None, window.extra.get("liquid_end_session")),
         )
     )
     return prepared, cast(list[dict[str, Any]], prepared["series"])

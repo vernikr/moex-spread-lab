@@ -20,7 +20,9 @@ from moex_spread_lab.web.dispatch import handle_post_settings
     ],
 )
 def test_invalid_start_constants_do_not_persist_other_settings(tmp_path, params):
-    store = SimpleNamespace(inputs=SimpleNamespace(root=tmp_path), lock=threading.Lock())
+    store = SimpleNamespace(
+        inputs=SimpleNamespace(root=tmp_path), settings_and_search_history_lock=threading.Lock()
+    )
     before = read_settings(tmp_path)
     with pytest.raises(W0Error):
         handle_post_settings(

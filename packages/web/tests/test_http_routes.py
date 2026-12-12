@@ -26,6 +26,7 @@ for _extra in (_REPO_ROOT / "packages/proof/tests", _REPO_ROOT / "tests"):
         sys.path.insert(0, str(_extra))
 
 import moex_spread_lab.web.http_handler as http_handler  # noqa: E402
+import moex_spread_lab.web.routes_dev as routes_dev  # noqa: E402
 import moex_spread_lab.web.routes_proof as strategy_registry  # noqa: E402
 import moex_spread_lab.web.server as web_server  # noqa: E402
 from moex_spread_lab.core.contracts import (  # noqa: E402
@@ -47,6 +48,31 @@ from proof_fixtures import two_calendar_windows  # noqa: E402
 PREVIEW = "8765-x.e2b.app"
 
 
+class _HeldLock:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._lock.acquire()
+        self.acquire_called = threading.Event()
+        self._initial_released = False
+
+    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        self.acquire_called.set()
+        if timeout == -1:
+            return self._lock.acquire(blocking=blocking)
+        return self._lock.acquire(blocking=blocking, timeout=timeout)
+
+    def release(self) -> None:
+        self._lock.release()
+
+    def release_initial(self) -> None:
+        if not self._initial_released:
+            self._initial_released = True
+            self._lock.release()
+
+    def locked(self) -> bool:
+        return self._lock.locked()
+
+
 class WebPackageArchitectureTests(unittest.TestCase):
     def test_web_modules_import_canonical_symbols_and_retire_s2_surface(self) -> None:
         for name in ("fetch_history", "catalog", "build_result", "ScreenerInputs", "ScreenerError"):
@@ -64,6 +90,7 @@ class WebPackageArchitectureTests(unittest.TestCase):
         self.assertIs(dispatch._UNEXPECTED_API_ERRORS, strategy_registry._UNEXPECTED_API_ERRORS)
         self.assertIs(dispatch.respond, strategy_registry.respond)
         self.assertIs(dispatch.respond_error, strategy_registry.respond_error)
+        self.assertIs(routes_dev.acquire_request_lock, strategy_registry.acquire_request_lock)
         self.assertIs(web_server._pair_screener, pair_screener)
         self.assertEqual(
             dispatch.ALL_POST_ROUTES & {"/api/run", "/api/screen", "/api/optimize"}, set()
@@ -561,6 +588,74 @@ class WebHttpRoutesTests(unittest.TestCase):
         with mock.patch.dict("os.environ", {"MSL_ALLOWED_HOSTS": "*"}):
             self.assertEqual(self._host_status(PREVIEW, f"https://{PREVIEW}"), 200)
 
+    def test_store_lock_names_and_refresh_singleflight_are_visible(self) -> None:
+        self.assertFalse(hasattr(self.store, "lock"))
+        self.assertTrue(hasattr(self.store, "settings_and_search_history_lock"))
+        self.assertFalse(self.store.refresh_lock.locked())
+
+        status, _, raw = self._request("GET", "/api/dev/health")
+        self.assertEqual(status, 200)
+        health = json.loads(raw)
+        self.assertEqual(
+            health["locks"], {"search": False, "profile": False, "windows": False, "refresh": False}
+        )
+
+        with self.store.refresh_lock:
+            status, _, raw = self._request("GET", "/api/dev/health")
+            self.assertEqual(status, 200)
+            self.assertTrue(json.loads(raw)["locks"]["refresh"])
+            status, _, raw = self._request("GET", "/api/data/refresh/status")
+            self.assertEqual(status, 200)
+            self.assertTrue(json.loads(raw)["running"])
+            status, _, raw = self._request("POST", "/api/data/refresh", body={})
+            self.assertEqual(status, 409)
+            self.assertEqual(json.loads(raw), {"error": "Обновление данных уже выполняется."})
+
+        status, _, raw = self._request("GET", "/api/data/refresh/status")
+        self.assertEqual(status, 200)
+        self.assertFalse(json.loads(raw)["running"])
+
+    def test_plateau_and_windows_wait_for_shared_lock(self) -> None:
+        for path, lock_name in (
+            ("/api/proof/plateau", "proof_profile_lock"),
+            ("/api/proof/windows", "proof_windows_lock"),
+        ):
+            with self.subTest(path=path):
+                held_lock = _HeldLock()
+                original_lock = getattr(self.store, lock_name)
+                setattr(self.store, lock_name, held_lock)
+                done = threading.Event()
+                response: list[tuple[int, dict[str, str], bytes]] = []
+
+                def send_request(
+                    request_path: str = path,
+                    request_response: list[tuple[int, dict[str, str], bytes]] = response,
+                    request_done: threading.Event = done,
+                ) -> None:
+                    try:
+                        request_response.append(self._request("POST", request_path, body={}))
+                    finally:
+                        request_done.set()
+
+                worker = threading.Thread(target=send_request)
+                with mock.patch.object(
+                    strategy_registry, "execute_cached_encoded", return_value={"ready": True}
+                ):
+                    worker.start()
+                    try:
+                        self.assertTrue(held_lock.acquire_called.wait(timeout=5))
+                        self.assertFalse(done.wait(timeout=0.05))
+                        held_lock.release_initial()
+                        self.assertTrue(done.wait(timeout=5))
+                    finally:
+                        held_lock.release_initial()
+                        worker.join(timeout=5)
+                        setattr(self.store, lock_name, original_lock)
+                self.assertFalse(worker.is_alive())
+                self.assertEqual(len(response), 1)
+                self.assertEqual(response[0][0], 200)
+                self.assertEqual(json.loads(response[0][2]), {"ready": True})
+
     def test_api_strategies_returns_canonical_registry_and_respects_timeframe(self) -> None:
         status, headers, raw = self._request("GET", "/api/strategies")
         self.assertEqual(status, 200)
@@ -709,8 +804,11 @@ class WebHttpRoutesTests(unittest.TestCase):
             ],
         }
         with self.store.proof_search_lock:
+            status, _, raw = self._request("POST", "/api/proof/optimize", body=large_confirm)
+            self.assertEqual(status, 409)
             self.assertEqual(
-                self._request("POST", "/api/proof/optimize", body=large_confirm)[0], 409
+                json.loads(raw),
+                {"error": "Предыдущий подбор ещё выполняется. Повторите через несколько секунд."},
             )
         status, _, raw = self._request("POST", "/api/proof/optimize", body=large_confirm)
         self.assertEqual(status, 200)

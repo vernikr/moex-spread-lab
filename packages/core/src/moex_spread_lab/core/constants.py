@@ -189,6 +189,7 @@ READINESS_TIMEOUT_S = 60.0  # why: how long to wait for the remote workstation t
 READINESS_INTERVAL_S = 0.25  # why: poll interval while waiting for workstation readiness; responsive without busy-spinning.
 HEALTH_GIT_TTL_S = 2.0  # why: /api/dev/health is polled; HEAD and the dirty flag change only on human git actions, so a two-second view spares a git fork per poll.
 DEV_PROBE_RSS_JOIN_S = 3  # why: bound on joining the /api/dev/probe RSS sampler before reporting it unstopped; a `ps` poll normally finishes in milliseconds, while a stuck fork must not hang loopback diagnostics.
+REQUEST_LOCK_POLL_INTERVAL_S = 0.15  # why: time between cancellation checks while a proof request waits for its shared lock; responsive to a disconnected client without continuously waking a request thread.
 
 # ---------------------------------------------------------------------------
 # Strategies — perpetual-futures execution payments (documented MOEX terms)

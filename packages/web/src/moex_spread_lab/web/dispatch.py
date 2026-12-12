@@ -43,7 +43,7 @@ def handle_get_settings(path: str, store: Any) -> tuple[bool, Any]:
 def handle_post_settings(path: str, selection: Any, store: Any) -> tuple[bool, Any]:
     """Dispatch POST ``/api/settings``. Returns ``(handled, payload)``."""
     if path == "/api/settings":
-        with store.lock:
+        with store.settings_and_search_history_lock:
             return True, save_settings(
                 store.inputs.root, selection, validate=validate_search_settings
             )

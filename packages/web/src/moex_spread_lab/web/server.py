@@ -89,7 +89,8 @@ class ScreenerStore:
         for timeframe in ("1d", "1h"):
             discover_proof_plugins(timeframe)
         self.inputs = inputs
-        self.lock = threading.Lock()
+        self.settings_and_search_history_lock = threading.Lock()
+        self.refresh_lock = threading.Lock()
         self.proof_search_lock = threading.Lock()
         self.proof_profile_lock = threading.Lock()
         self.proof_windows_lock = threading.Lock()
@@ -164,7 +165,7 @@ class ScreenerStore:
         return cached[1]
 
     def _save(self, path: Path, result: dict[str, Any]) -> None:
-        with self.lock:
+        with self.settings_and_search_history_lock:
             path.parent.mkdir(parents=True, exist_ok=True)
             known = self._known_run_ids(path)
             if result["run_id"] in known:

@@ -34,6 +34,8 @@ from moex_spread_lab.proof.proof_windows import window_summaries
 from moex_spread_lab.proof.worker_metrics import collect_phase_metrics, collect_worker_metrics
 from moex_spread_lab.strategies.mart_sources import require_mart
 
+from .request_locks import acquire_request_lock
+
 _STARTED = time.monotonic()
 _STARTED_AT = datetime.now(UTC).isoformat()
 
@@ -258,8 +260,10 @@ def health(store: Any, port: int) -> dict[str, Any]:
         "git_dirty": None if dirty is None else bool(dirty),
         "python_version": sys.version.split()[0],
         "locks": {
-            name: getattr(store, f"proof_{name}_lock").locked()
-            for name in ("search", "profile", "windows")
+            "search": store.proof_search_lock.locked(),
+            "profile": store.proof_profile_lock.locked(),
+            "windows": store.proof_windows_lock.locked(),
+            "refresh": store.refresh_lock.locked(),
         },
         "data": {
             "intake": (root / "data/w1/current-intake.json").exists(),
@@ -316,13 +320,12 @@ def _execute(
     if action == "run":
         kwargs["include_plateau"] = selection.pop("include_plateau", None) is True
     lock = getattr(store, f"proof_{lock_name}_lock") if lock_name else None
-    if lock is not None and not lock.acquire(blocking=False):
-        raise W0Error(f"{action} is busy")
-    try:
+    if lock is None:
         return func(store.proof, selection, **kwargs)
-    finally:
-        if lock is not None:
-            lock.release()
+    with acquire_request_lock(lock) as acquired:
+        if not acquired:
+            raise W0Error(f"{action} is busy")
+        return func(store.proof, selection, **kwargs)
 
 
 def _summary_fields(key: str, value: dict[str, Any]) -> dict[str, Any]:

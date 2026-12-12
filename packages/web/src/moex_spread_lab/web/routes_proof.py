@@ -38,8 +38,7 @@ from moex_spread_lab.strategies.mart_sources import active_mart, require_mart
 from moex_spread_lab.strategies.pair_screener import ScreenerError
 
 from .api_responses import _UNEXPECTED_API_ERRORS, respond, respond_error
-
-_REFRESH_LOCK = threading.Lock()
+from .request_locks import acquire_request_lock
 
 PROOF_POST_ROUTES = frozenset(
     {
@@ -190,7 +189,7 @@ def handle_get_proof(path: str, store: Any) -> tuple[bool, Any]:
         return True, {
             "offline_only": is_offline_only(),
             "last_report": read_last_refresh_report(store.inputs.root),
-            "running": _REFRESH_LOCK.locked(),
+            "running": store.refresh_lock.locked(),
             "coverage": coverage_health(store.inputs.root),
         }
     if path == "/api/strategies":
@@ -209,10 +208,7 @@ def _guarded_run(
     send: Callable[[Callable[[Callable[[dict[str, Any]], None] | None], Any]], Any],
 ) -> Any:
     """Run one expensive read behind its store lock, aborting on client cancellation."""
-    while not lock.acquire(timeout=0.15):
-        check_connected()
-    try:
-        check_connected()
+    with acquire_request_lock(lock, check_cancelled=check_connected):
         return send(
             lambda cb: execute_cached_encoded(
                 store.inputs.root,
@@ -228,8 +224,6 @@ def _guarded_run(
                 check_connected,
             )
         )
-    finally:
-        lock.release()
 
 
 def _search_run(
@@ -309,10 +303,10 @@ def handle_post_proof(path: str, selection: Any, store: Any, handler: Any) -> bo
             respond_run,
         )
     elif path == "/api/data/refresh":
-        if not _REFRESH_LOCK.acquire(blocking=False):
-            handler.send_json(409, {"error": "Обновление данных уже выполняется."})
-            return True
-        try:
+        with acquire_request_lock(store.refresh_lock) as acquired:
+            if not acquired:
+                handler.send_json(409, {"error": "Обновление данных уже выполняется."})
+                return True
             respond_run(
                 lambda on_progress: run_refresh(
                     store.inputs.root,
@@ -321,21 +315,19 @@ def handle_post_proof(path: str, selection: Any, store: Any, handler: Any) -> bo
                     check_cancelled=check_connected,
                 )
             )
-        finally:
-            _REFRESH_LOCK.release()
     elif path == "/api/proof/optimize":
-        if not store.proof_search_lock.acquire(blocking=False):
-            handler.send_json(
-                409,
-                {"error": "Предыдущий подбор ещё выполняется. Повторите через несколько секунд."},
-            )
-            return True
-        try:
+        with acquire_request_lock(store.proof_search_lock) as acquired:
+            if not acquired:
+                handler.send_json(
+                    409,
+                    {
+                        "error": "Предыдущий подбор ещё выполняется. Повторите через несколько секунд."
+                    },
+                )
+                return True
             respond_run(
                 lambda on_progress: _search_run(store, selection, check_connected, on_progress)
             )
-        finally:
-            store.proof_search_lock.release()
     else:
         respond_run(
             lambda on_progress: execute_cached_encoded(

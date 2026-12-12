@@ -109,6 +109,7 @@ def test_health_payload_reports_cached_git_fields(
         proof_search_lock=lock,
         proof_profile_lock=lock,
         proof_windows_lock=lock,
+        refresh_lock=lock,
         _proof=None,
     )
     payload = routes_dev.health(store, 8765)

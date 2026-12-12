@@ -12,8 +12,10 @@ import pytest
 
 from mart_http_fixtures import publish_fixture_mart
 from moex_spread_lab.core.settings import save_settings
+from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.strategies.pair_screener import ScreenerInputs
 from moex_spread_lab.web import routes_dev
+from moex_spread_lab.web.request_locks import acquire_request_lock
 from moex_spread_lab.web.server import ScreenerStore, make_handler
 from proof_fixtures import two_calendar_windows
 
@@ -252,6 +254,46 @@ def test_health_reports_read_only_cache_count_and_private_binary_path(server):
     if path:
         assert path.startswith(("$ROOT/", "$EXTERNAL/"))
         assert str(root) not in path
+
+
+def test_probe_uses_shared_fail_fast_lock_and_preserves_busy_error():
+    lock = threading.Lock()
+    lock.acquire()
+    store = SimpleNamespace(proof_search_lock=lock, proof=object())
+    try:
+        with pytest.raises(W0Error, match="optimize is busy"):
+            routes_dev._execute(store, "optimize", {}, None, lambda: None)
+        assert lock.locked()
+    finally:
+        lock.release()
+
+
+def test_request_lock_cancellation_polls_and_releases_after_acquisition():
+    held = threading.Lock()
+    held.acquire()
+    checks = 0
+
+    def disconnected():
+        nonlocal checks
+        checks += 1
+        raise ConnectionAbortedError("client disconnected")
+
+    with (
+        pytest.raises(ConnectionAbortedError, match="client disconnected"),
+        acquire_request_lock(held, check_cancelled=disconnected),
+    ):
+        pytest.fail("a disconnected client must not acquire the lock")
+    assert checks == 1
+    assert held.locked()
+    held.release()
+
+    free = threading.Lock()
+    with (
+        pytest.raises(ConnectionAbortedError, match="client disconnected"),
+        acquire_request_lock(free, check_cancelled=disconnected),
+    ):
+        pytest.fail("cancellation after acquisition must abort the request")
+    assert not free.locked()
 
 
 def test_profile_has_twenty_rows_without_global_truncation(server):

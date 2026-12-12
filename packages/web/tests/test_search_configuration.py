@@ -24,7 +24,9 @@ from moex_spread_lab.web.dispatch import handle_post_settings
     ],
 )
 def test_invalid_search_bounds_are_atomic(tmp_path, bounds):
-    store = SimpleNamespace(inputs=SimpleNamespace(root=tmp_path), lock=threading.Lock())
+    store = SimpleNamespace(
+        inputs=SimpleNamespace(root=tmp_path), settings_and_search_history_lock=threading.Lock()
+    )
     before = read_settings(tmp_path)
     with pytest.raises(W0Error):
         handle_post_settings(
@@ -45,7 +47,9 @@ def test_invalid_warmup(startup):
 
 
 def test_warmup_and_bounds_persist_without_financial_metadata(tmp_path):
-    store = SimpleNamespace(inputs=SimpleNamespace(root=tmp_path), lock=threading.Lock())
+    store = SimpleNamespace(
+        inputs=SimpleNamespace(root=tmp_path), settings_and_search_history_lock=threading.Lock()
+    )
     data = {
         "optuna_startup_trials": 0,
         "search_parameter_bounds": {
@@ -143,7 +147,9 @@ def test_actual_search_paths_forward_warmup_and_bounds(tmp_path, choose_strategy
 
 
 def test_conflicting_partial_posts_cannot_publish_an_unvalidated_combination(tmp_path):
-    store = SimpleNamespace(inputs=SimpleNamespace(root=tmp_path), lock=threading.Lock())
+    store = SimpleNamespace(
+        inputs=SimpleNamespace(root=tmp_path), settings_and_search_history_lock=threading.Lock()
+    )
     bounds = {"search_parameter_bounds": {"mean_reversion": {"lookback": {"low": 10, "high": 25}}}}
     start = {"search_start_parameters": {"mean_reversion": {"lookback": 30}}}
     barrier = threading.Barrier(2)
@@ -169,7 +175,9 @@ def test_conflicting_partial_posts_cannot_publish_an_unvalidated_combination(tmp
 def test_full_form_post_repairs_corrupt_settings_with_search_keys(tmp_path):
     from moex_spread_lab.core.settings import settings_path
 
-    store = SimpleNamespace(inputs=SimpleNamespace(root=tmp_path), lock=threading.Lock())
+    store = SimpleNamespace(
+        inputs=SimpleNamespace(root=tmp_path), settings_and_search_history_lock=threading.Lock()
+    )
     form = read_settings(tmp_path) | {
         "validation_percent": 10,
         "search_start_parameters": {"mean_reversion": {"lookback": 20}},
@@ -181,7 +189,9 @@ def test_full_form_post_repairs_corrupt_settings_with_search_keys(tmp_path):
 
 
 def test_partial_post_validates_the_whole_merged_snapshot(tmp_path):
-    store = SimpleNamespace(inputs=SimpleNamespace(root=tmp_path), lock=threading.Lock())
+    store = SimpleNamespace(
+        inputs=SimpleNamespace(root=tmp_path), settings_and_search_history_lock=threading.Lock()
+    )
     handle_post_settings(
         "/api/settings",
         {"search_parameter_bounds": {"mean_reversion": {"lookback": {"low": 10, "high": 25}}}},

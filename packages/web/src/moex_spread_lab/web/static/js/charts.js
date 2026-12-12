@@ -1,8 +1,4 @@
 import {
-  CHART_PANE_ORDINAL_FREE_WITH_FUNDING,
-  CHART_PANE_ORDINAL_FREE_WITHOUT_FUNDING,
-  CHART_PANE_ORDINAL_WITHOUT_FUNDING,
-  CHART_PANE_ORDINAL_WITH_FUNDING,
   CHART_PANE_STRETCH_COMPACT,
   CHART_PANE_STRETCH_CUMULATIVE,
   CHART_PANE_STRETCH_RAW_SPREAD,
@@ -27,7 +23,6 @@ import {
   buildSeries,
   chartOpts,
   markValidationStart,
-  paneScaleMargins,
   tradeExitFills,
 } from './chart-series.js';
 
@@ -92,12 +87,11 @@ export function buildCharts() {
   const S = state.payload.series;
   const L = ledgerIndex();
   const normMode = $('norm')?.value || 'raw';
-  const specs = buildPaneSpecs(S, L, normMode);
+  const specs = buildPaneSpecs(S, normMode);
   if (!specs.some(s => state.expandedPanes.has(s.key))) state.expandedPanes.add('h-spread');
 
   const stage = el('div', 'chart-stage');
   let signalLevels = {};
-  let syncLeftScale = () => {};
   let refreshValidationLine = () => {};
   const syncStageMinHeight = () => {
     const visibleCount = specs.filter(s => (s.pane ? s.pane.visible() : state.expandedPanes.has(s.key))).length;
@@ -112,14 +106,13 @@ export function buildCharts() {
       state.expandedPanes.delete(spec.key);
     }
     syncStageMinHeight();
-    syncLeftScale();
     syncToggleBar();
     refreshValidationLine();
   });
   syncStageMinHeight();
   root.append(bar, stage, tip);
 
-  const chart = LWC.createChart(stage, chartOpts({ leftScaleVisible: state.expandedPanes.has('h-cum') }));
+  const chart = LWC.createChart(stage, chartOpts());
   state.charts.push(chart);
 
   const byKey = new Map();
@@ -145,6 +138,7 @@ export function buildCharts() {
     volPane: byKey.get('h-vol').pane,
     fundPane: byKey.get('h-fund')?.pane ?? null,
     cumPane: byKey.get('h-cum').pane,
+    drawdownPane: byKey.get('h-drawdown').pane,
     hasLast,
     showLast: normMode === 'raw' && hasLast,
     calendarProxy,
@@ -152,16 +146,9 @@ export function buildCharts() {
   signalLevels = built.signalLevels;
   buildFreeSeries({ LWC, freePane: byKey.get('h-free')?.pane ?? null });
 
-  const cumPane = byKey.get('h-cum').pane;
-  syncLeftScale = () => {
-    const showLeft = cumPane.visible();
-    chart.applyOptions({ leftPriceScale: { visible: showLeft } });
-    cumPane.priceScale('left').applyOptions({ visible: showLeft, scaleMargins: paneScaleMargins() });
-  };
   for (const spec of specs) {
     if (!state.expandedPanes.has(spec.key)) spec.pane.setVisible(false);
   }
-  syncLeftScale();
   const mountAll = () => specs.forEach(spec => mountSpecChrome(spec, signalLevels));
   mountAll();
   syncToggleBar();
@@ -216,7 +203,7 @@ function indexEventsByDate() {
   return eventsByDate;
 }
 
-function buildPaneSpecs(S, L, normMode) {
+function buildPaneSpecs(S, normMode) {
   const nearName = state.payload.instrument?.near ?? state.payload.window?.near ?? '';
   const farName = state.payload.instrument?.far ?? state.payload.window?.far ?? '';
   const hasLast = S.some(r => r.spread_last_trade_rel != null);
@@ -228,28 +215,26 @@ function buildPaneSpecs(S, L, normMode) {
       : 'нативный инструмент спреда';
   const showFunding = S.some(r => r.funding_rub != null) || state.payload.ledger.some(r => r.funding_rub != null);
   const totalFunding = showFunding ? state.payload.ledger.reduce((acc, r) => acc + (r.funding_rub ?? 0), 0) : null;
-  const cumNo = showFunding ? CHART_PANE_ORDINAL_WITH_FUNDING : CHART_PANE_ORDINAL_WITHOUT_FUNDING;
   const hasFreeCash = state.payload.ledger.some(r => r.free_cash_rub != null);
-  const freeNo = showFunding ? CHART_PANE_ORDINAL_FREE_WITH_FUNDING : CHART_PANE_ORDINAL_FREE_WITHOUT_FUNDING;
   const specs = [
     {
       key: 'h-near',
-      chipLabel: '1 · Ближняя',
-      title: '1 · БЛИЖНЯЯ НОГА — ' + nearName,
+      chipLabel: 'Ближняя',
+      title: 'БЛИЖНЯЯ НОГА — ' + nearName,
       legend: [['ближняя нога', COLORS.near]],
       stretch: CHART_PANE_STRETCH_COMPACT,
     },
     {
       key: 'h-far',
-      chipLabel: '2 · Дальняя',
-      title: '2 · ДАЛЬНЯЯ НОГА — ' + farName,
+      chipLabel: 'Дальняя',
+      title: 'ДАЛЬНЯЯ НОГА — ' + farName,
       legend: [['дальняя нога', COLORS.far]],
       stretch: CHART_PANE_STRETCH_COMPACT,
     },
     {
       key: 'h-spread-raw',
-      chipLabel: '3 · Спред %',
-      title: '3 · СПРЕД (ненормализованный)',
+      chipLabel: 'Спред %',
+      title: 'СПРЕД (ненормализованный)',
       tagline: '% от дальней ноги',
       note: state.payload.signal_levels?.note || '',
       legend: [['расчётный', COLORS.spread]]
@@ -266,16 +251,16 @@ function buildPaneSpecs(S, L, normMode) {
     },
     {
       key: 'h-spread',
-      chipLabel: '4 · Сделки',
-      title: '4 · СПРЕД — входы и выходы',
+      chipLabel: 'Сделки',
+      title: 'СПРЕД — входы и выходы',
       tagline: NORM_PANEL[normMode] || null,
       legend: [['расчётный', COLORS.spread]].concat(showLast ? [['последняя сделка', '#88a1b5']] : []),
       stretch: CHART_PANE_STRETCH_SPREAD,
     },
     {
       key: 'h-vol',
-      chipLabel: '5 · Объём',
-      title: isIntraday(state.payload.selection?.timeframe) ? '5 · ОБЪЁМ за бар' : '5 · ОБЪЁМ за день',
+      chipLabel: 'Объём',
+      title: isIntraday(state.payload.selection?.timeframe) ? 'ОБЪЁМ за бар' : 'ОБЪЁМ за день',
       tagline: volTagline,
       legend: [['объём', COLORS.vol]],
       stretch: CHART_PANE_STRETCH_COMPACT,
@@ -284,8 +269,8 @@ function buildPaneSpecs(S, L, normMode) {
   if (showFunding) {
     specs.push({
       key: 'h-fund',
-      chipLabel: '6 · Фандинг',
-      title: '6 · ФАНДИНГ: начислено (+) / списано (−)',
+      chipLabel: 'Фандинг',
+      title: 'ФАНДИНГ: начислено (+) / списано (−)',
       tagline: `по удерживаемой позиции · нетто ${rub(totalFunding, 2)}`,
       legend: [['фондирование', COLORS.fund]],
       stretch: CHART_PANE_STRETCH_COMPACT,
@@ -293,26 +278,33 @@ function buildPaneSpecs(S, L, normMode) {
   }
   specs.push({
     key: 'h-cum',
-    chipLabel: `${cumNo} · Кумулятив`,
-    title: `${cumNo} · КУМУЛЯТИВНЫЙ НЕТТО — ₽ после издержек`,
-    tagline: 'просадка от текущего пика — по левой оси',
-    legend: [
-      ['кумулятив', COLORS.spread],
-      ['просадка', COLORS.warn],
-    ],
+    chipLabel: 'Кумулятив',
+    title: 'КУМУЛЯТИВНЫЙ НЕТТО — ₽ после издержек',
+    legend: [['кумулятив', COLORS.spread]],
     stretch: CHART_PANE_STRETCH_CUMULATIVE,
   });
   if (hasFreeCash) {
     specs.push({
       key: 'h-free',
-      chipLabel: `${freeNo} · Своб. капитал`,
-      title: `${freeNo} · СВОБОДНЫЙ КАПИТАЛ — ₽ сверх ГО`,
+      chipLabel: 'Своб. капитал',
+      title: 'СВОБОДНЫЙ КАПИТАЛ — ₽ сверх ГО',
       tagline: 'ниже нуля — дефицит средств',
       legend: [['свободный капитал', COLORS.spread]],
       stretch: CHART_PANE_STRETCH_COMPACT,
     });
   }
-  return specs;
+  specs.push({
+    key: 'h-drawdown',
+    chipLabel: 'Просадка',
+    title: 'ПРОСАДКА ОТ ТЕКУЩЕГО ПИКА — ₽',
+    legend: [['просадка', COLORS.warn]],
+    stretch: CHART_PANE_STRETCH_CUMULATIVE,
+  });
+  return specs.map((spec, i) => ({
+    ...spec,
+    chipLabel: `${i + 1} · ${spec.chipLabel}`,
+    title: `${i + 1} · ${spec.title}`,
+  }));
 }
 
 function bindCrosshairTooltip({ root, stage, chart, tipDiv, L, seriesByTime, eventsByDate }) {

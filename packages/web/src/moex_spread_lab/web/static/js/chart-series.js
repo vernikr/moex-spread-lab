@@ -4,9 +4,7 @@ import {
   CHART_CROSSHAIR_HORZ_COLOR,
   CHART_CROSSHAIR_LABEL_BG,
   CHART_CROSSHAIR_VERT_COLOR,
-  CHART_DRAWDOWN_ZERO_PRICE,
   CHART_FONT_COLOR,
-  CHART_FUNDING_ZERO_PRICE,
   CHART_GRID_COLOR,
   CHART_LAST_TRADE_COLOR,
   CHART_LINE_STYLE_DASHED,
@@ -23,6 +21,7 @@ import {
   CHART_PRICE_FORMAT_PERCENT,
   CHART_PRICE_FORMAT_PRICE,
   CHART_PRICE_FORMAT_VOLUME,
+  CHART_RUBLE_ZERO_PRICE,
   CHART_SEPARATOR_HOVER_COLOR,
   CHART_TICK_MARK_MONTH,
   CHART_TICK_MARK_YEAR,
@@ -54,12 +53,12 @@ export function tradeExitFills(t) {
   }];
 }
 
-export function paneScaleMargins() {
+function paneScaleMargins() {
   return { top: CHART_PANE_HEADER_TOP_MARGIN, bottom: CHART_PANE_BOTTOM_MARGIN };
 }
 
 /** Shared options for a single multi-pane chart instance. */
-export function chartOpts({ leftScaleVisible = false } = {}) {
+export function chartOpts() {
   return {
     layout: {
       background: { color: 'transparent' },
@@ -103,11 +102,6 @@ export function chartOpts({ leftScaleVisible = false } = {}) {
             ? p.month + '.' + p.year
             : p.day + '.' + p.month;
       },
-    },
-    leftPriceScale: {
-      visible: leftScaleVisible,
-      borderColor: CHART_BORDER_COLOR,
-      scaleMargins: paneScaleMargins(),
     },
     rightPriceScale: {
       visible: true,
@@ -227,6 +221,7 @@ export function buildSeries({
   volPane,
   fundPane,
   cumPane,
+  drawdownPane,
   hasLast,
   showLast,
   calendarProxy,
@@ -242,8 +237,9 @@ export function buildSeries({
       ...(priceFormat ? { priceFormat } : {}),
     });
   const axisRub = v => (Number.isFinite(v) ? Math.round(v) + ' ₽' : '—');
+  const rubleFormat = { type: CHART_PRICE_FORMAT_CUSTOM, formatter: axisRub, minMove: CHART_MIN_MOVE_ONE };
   const legPriceFormat = legQuoteIsRuble()
-    ? { type: CHART_PRICE_FORMAT_CUSTOM, formatter: axisRub, minMove: CHART_MIN_MOVE_ONE }
+    ? rubleFormat
     : { type: CHART_PRICE_FORMAT_PRICE, precision: CHART_PRECISION_ZERO, minMove: CHART_MIN_MOVE_ONE };
   const nearSeries = lineSeries(nearPane, COLORS.near, CHART_LINE_WIDTH_MAIN, false, legPriceFormat);
   const farSeries = lineSeries(farPane, COLORS.far, CHART_LINE_WIDTH_MAIN, false, legPriceFormat);
@@ -322,43 +318,15 @@ export function buildSeries({
       priceLineVisible: false,
       lastValueVisible: false,
       base: CHART_VOLUME_BASE_LEVEL,
-      priceFormat: {
-        type: CHART_PRICE_FORMAT_CUSTOM,
-        formatter: axisRub,
-        minMove: CHART_MIN_MOVE_ONE,
-      },
+      priceFormat: rubleFormat,
     });
     fundSeries.setData(
       S.map(r => (r.funding_rub != null ? { time: chartTime(r.date), value: r.funding_rub, color: r.funding_rub >= 0 ? CHART_TRADE_WIN_COLOR : CHART_TRADE_LOSS_COLOR } : { time: chartTime(r.date) })),
     );
-    fundSeries.createPriceLine({
-      price: CHART_FUNDING_ZERO_PRICE,
-      color: CHART_ZERO_LINE_COLOR,
-      lineStyle: CHART_LINE_STYLE_SOLID,
-      lineWidth: CHART_LINE_WIDTH_REFERENCE,
-      axisLabelVisible: false,
-    });
   }
 
-  const cumSeries = cumPane.addSeries(LWC.LineSeries, {
-    color: COLORS.spread,
-    lineWidth: CHART_LINE_WIDTH_MAIN,
-    priceLineVisible: false,
-    lastValueVisible: false,
-    priceFormat: {
-      type: CHART_PRICE_FORMAT_CUSTOM,
-      formatter: axisRub,
-      minMove: CHART_MIN_MOVE_ONE,
-    },
-  });
+  const cumSeries = lineSeries(cumPane, COLORS.spread, CHART_LINE_WIDTH_MAIN, false, rubleFormat);
   cumSeries.setData(state.payload.ledger.map(r => ({ time: chartTime(r.date), value: r.cumulative_net_rub })));
-  cumSeries.createPriceLine({
-    price: CHART_DRAWDOWN_ZERO_PRICE,
-    color: CHART_ZERO_LINE_COLOR,
-    lineStyle: CHART_LINE_STYLE_SOLID,
-    lineWidth: CHART_LINE_WIDTH_REFERENCE,
-    axisLabelVisible: false,
-  });
 
   let peak = -Infinity;
   state.drawdownByDate = {};
@@ -368,21 +336,18 @@ export function buildSeries({
     state.drawdownByDate[r.date] = dd;
     return { time: chartTime(r.date), value: dd };
   });
-  const ddSeries = cumPane.addSeries(LWC.LineSeries, {
-    color: COLORS.warn,
-    lineWidth: CHART_LINE_WIDTH_REFERENCE,
-    lineStyle: CHART_LINE_STYLE_DASHED,
-    priceLineVisible: false,
-    lastValueVisible: false,
-    crosshairMarkerVisible: false,
-    priceScaleId: 'left',
-    priceFormat: {
-      type: CHART_PRICE_FORMAT_CUSTOM,
-      formatter: axisRub,
-      minMove: CHART_MIN_MOVE_ONE,
-    },
-  });
+  const ddSeries = lineSeries(drawdownPane, COLORS.warn, CHART_LINE_WIDTH_MAIN, false, rubleFormat);
   ddSeries.setData(ddPoints);
+
+  for (const series of [fundSeries, cumSeries, ddSeries]) {
+    series?.createPriceLine({
+      price: CHART_RUBLE_ZERO_PRICE,
+      color: CHART_ZERO_LINE_COLOR,
+      lineStyle: CHART_LINE_STYLE_SOLID,
+      lineWidth: CHART_LINE_WIDTH_REFERENCE,
+      axisLabelVisible: false,
+    });
+  }
 
   return { nearSeries, farSeries, rawSpreadSeries, signalLevels, spreadSeries, volSeries, fundSeries, cumSeries, ddSeries };
 }
@@ -394,21 +359,12 @@ export function markValidationStart(chart, stage, day) {
   line.hidden = true;
   line.setAttribute('aria-hidden', 'true');
   stage.append(line);
-  const leftScaleWidth = () => {
-    for (const p of chart.panes()) {
-      if (!p.visible()) continue;
-      try {
-        return p.priceScale('left').width() || 0;
-      } catch (_) {}
-    }
-    return 0;
-  };
   const place = () => {
     if (!stage.isConnected) return;
     const x = scale.timeToCoordinate(chartTime(day));
     line.hidden = x == null || x < 0 || x >= scale.width();
     if (!line.hidden) {
-      line.style.left = `${leftScaleWidth() + x}px`;
+      line.style.left = `${x}px`;
       line.style.bottom = `${scale.height()}px`;
     }
   };

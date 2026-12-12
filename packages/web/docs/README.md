@@ -61,7 +61,9 @@ Disconnected clients cancel expensive work. Concurrent searches receive HTTP 409
 - `static/index.html`, native acyclic `static/js/` modules and
   `static/css/layout.css` render the API data. Charting uses vendored
   [Lightweight Charts 5.4.0, Apache-2.0](../src/moex_spread_lab/web/vendor/README.md),
-  never a CDN.
+  never a CDN. Cumulative net and drawdown share the timeline but have separate
+  ruble scales. The `Просадка` pane starts collapsed and shows cumulative net
+  minus its running peak, not the summary's drawdown relative to LQDT.
 - Unavailable metrics retain their missing-value semantics and explanations;
   same-bar fills remain diagnostic. Independent window studies are not a shared
   capital portfolio or trading authorization. Numerical rules live in the

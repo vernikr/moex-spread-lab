@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import time
 from collections import OrderedDict
 from collections.abc import Iterable
@@ -31,6 +32,7 @@ class MarketDataStore:
     The source file stays the authority during Phase 3: a Parquet dataset is
     used only when its manifest names this exact file and its recorded legacy
     SHA-256 still matches. Otherwise callers transparently retain JSON behavior.
+
     Cache signatures follow ``FileDigests`` (device, inode, size, mtime and ctime),
     so an atomic replacement invalidates even when size/mtime are preserved. Reads
     hold the shared ``dataset_lock`` against the global generation publisher; direct
@@ -133,6 +135,29 @@ class MarketDataStore:
                 pass
         return self.legacy.read(legacy_path, columns=requested_columns)
 
+    def _read_legacy(
+        self, legacy_path: Path, requested_columns: tuple[str, ...] | None
+    ) -> BarSeries:
+        try:
+            record = self.parquet.record_for_legacy_path(legacy_path)
+        except DataLakeError:
+            record = None
+        key = self._cache_key(legacy_path, requested_columns, record)
+        if key is not None:
+            with self._cache_lock:
+                cached = self._cache.get(key)
+                if cached is not None:
+                    self._cache.move_to_end(key)
+                    return copy.deepcopy(cached)
+        series = self._read_source(legacy_path, requested_columns, record)
+        if key is not None:
+            with self._cache_lock:
+                self._cache[key] = copy.deepcopy(series)
+                self._cache.move_to_end(key)
+                while len(self._cache) > MARKET_STORE_CACHE_CAP:
+                    self._cache.popitem(last=False)
+        return series
+
     def read(self, legacy_path: Path, *, columns: Iterable[str] | None = None) -> BarSeries:
         lock = dataset_lock(self.root) if self.root.is_dir() else nullcontext()
         with lock:
@@ -140,22 +165,4 @@ class MarketDataStore:
             mart = self._mart_reader()
             if mart is not None:
                 return mart.read(legacy_path, columns=requested_columns)
-            try:
-                record = self.parquet.record_for_legacy_path(legacy_path)
-            except DataLakeError:
-                record = None
-            key = self._cache_key(legacy_path, requested_columns, record)
-            if key is not None:
-                with self._cache_lock:
-                    cached = self._cache.get(key)
-                    if cached is not None:
-                        self._cache.move_to_end(key)
-                        return cached
-            series = self._read_source(legacy_path, requested_columns, record)
-            if key is not None:
-                with self._cache_lock:
-                    self._cache[key] = series
-                    self._cache.move_to_end(key)
-                    while len(self._cache) > MARKET_STORE_CACHE_CAP:
-                        self._cache.popitem(last=False)
-            return series
+            return self._read_legacy(legacy_path, requested_columns)

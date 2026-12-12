@@ -236,6 +236,19 @@ class StoreCutoverTests(unittest.TestCase):
             self.assertEqual(first.backend, "legacy_json")
             self.assertEqual(second.rows[0]["close"], 42.0)
 
+    def test_cached_market_series_is_detached_from_callers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = self._write_series(root, "NEAR", "1d", 24, [10.0, 10.5, 11.0])
+            store = MarketDataStore(root)
+            first = store.read(path)
+            first.rows[0]["close"] = 42.0
+            first.metadata["timeframe"] = "poisoned"
+
+            second = store.read(path)
+            self.assertEqual(second.rows[0]["close"], 10.0)
+            self.assertEqual(second.metadata["timeframe"], "1d")
+
     def test_unmatched_screen_copy_stays_on_legacy_json(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

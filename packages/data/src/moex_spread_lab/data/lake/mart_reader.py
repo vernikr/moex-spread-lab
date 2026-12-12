@@ -111,7 +111,7 @@ class MartReader:
             except (OSError, pa.ArrowException) as exc:
                 raise DataLakeError(f"cannot read mart table: {exc}") from exc
         self.digest: str = manifest["mart_sha256"]
-        self.series: dict[str, dict[str, Any]] = {r["path"]: r for r in manifest["candle_series"]}
+        self._series: dict[str, dict[str, Any]] = {r["path"]: r for r in manifest["candle_series"]}
         self.provenance = MartProvenance.from_manifest(manifest)
         raw_views: object = manifest.get("history_views", [])
         if not isinstance(raw_views, list):
@@ -131,6 +131,11 @@ class MartReader:
         )
         self._history_ranges = _ranges(page_rows, "page", self._tables["history.parquet"])
 
+    @property
+    def series(self) -> dict[str, dict[str, Any]]:
+        """Detached per-series metadata; mutating it cannot affect this reader."""
+        return copy.deepcopy(self._series)
+
     def _table(self, name: str) -> pa.Table:
         return self._tables[name]
 
@@ -145,11 +150,12 @@ class MartReader:
             value = self._cache.get(key)
             if value is not None:
                 self._cache.move_to_end(key)
-            return value
+                return copy.deepcopy(value)
+            return None
 
     def _remember(self, key: tuple[Any, ...], value: Any) -> None:
         with self._cache_lock:
-            self._cache[key] = value
+            self._cache[key] = copy.deepcopy(value)
             self._cache.move_to_end(key)
             while len(self._cache) > MARKET_STORE_CACHE_CAP:
                 self._cache.popitem(last=False)
@@ -161,17 +167,17 @@ class MartReader:
             raise DataLakeError(f"candle path outside mart: {path}") from exc
 
     def has_path(self, path: Path) -> bool:
-        return self._relative(path) in self.series
+        return self._relative(path) in self._series
 
     def cache_key(self, path: Path) -> tuple[Any, ...]:
         return ("mart", self.digest, self._relative(path))
 
     def series_source(self, path: Path) -> tuple[str, str, dict[str, Any]]:
         relative = self._relative(path)
-        record = self.series.get(relative)
+        record = self._series.get(relative)
         if record is None:
             raise DataLakeError(f"candle series not registered in mart: {relative}")
-        meta = record["metadata"]
+        meta = copy.deepcopy(record["metadata"])
         return str(self.root / record["path"]), record["sha256"], meta
 
     def resolve_h1(self, secid: str) -> tuple[Path | None, dict[str, Any]]:
@@ -200,7 +206,7 @@ class MartReader:
 
     def source_available(self, path: Path) -> bool:
         relative = self._relative(path)
-        return relative in self.series or relative in {
+        return relative in self._series or relative in {
             "data/benchmark/lqdt-lineage.json",
             "data/w1/current-intake.json",
             "data/w1/historical-contracts.json",
@@ -208,7 +214,7 @@ class MartReader:
 
     def read(self, path: Path, *, columns: Iterable[str] | None = None) -> BarSeries:
         relative = self._relative(path)
-        record = self.series.get(relative)
+        record = self._series.get(relative)
         if record is None:
             raise DataLakeError(f"candle series not registered in mart: {relative}")
         requested = None if columns is None else tuple(columns)
@@ -216,6 +222,7 @@ class MartReader:
         cached: BarSeries | None = self._cached(key)
         if cached is not None:
             return cached
+        record = copy.deepcopy(record)
         table = self._candle_table(relative)
         if requested is None:
             result = candle_series(self.root, record, _rows(table), self.digest)
@@ -231,7 +238,7 @@ class MartReader:
         return result
 
     def history_pages(self) -> list[dict[str, Any]]:
-        return list(self._pages.values())
+        return copy.deepcopy(list(self._pages.values()))
 
     def history_views(self) -> list[dict[str, Any]]:
         """Return detached view documents so callers cannot mutate pinned metadata."""
@@ -245,7 +252,7 @@ class MartReader:
     def candle_columns(self, path: Path, names: tuple[str, ...]) -> dict[str, list[Any]]:
         """Return raw column values for one series without building row dictionaries."""
         relative = self._relative(path)
-        record = self.series.get(relative)
+        record = self._series.get(relative)
         if record is None:
             raise DataLakeError(f"candle series not registered in mart: {relative}")
         key = ("columns", relative, names)

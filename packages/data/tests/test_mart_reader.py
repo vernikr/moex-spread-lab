@@ -48,14 +48,37 @@ def test_reader_parity_and_no_source_reads_after_open(tmp_path, monkeypatch):
     reader = MartReader(tmp_path)
     source.unlink()
     page.unlink()
+    first = reader.read(source)
+    first.rows[0]["close"] = -999
+    first.metadata["timeframe"] = "poisoned"
     assert reader.read(source).rows == expected.rows
+    assert reader.read(source).metadata["timeframe"] == "1d"
     assert reader.read(source).cache_key != reader.read(source, columns=["begin"]).cache_key
     assert reader.read(source, columns=["begin", "close"]).rows == tuple(
         {k: row[k] for k in ("begin", "close")} for row in expected.rows
     )
+
+    columns = reader.candle_columns(source, ("begin", "close"))
+    columns["begin"][0] = "poisoned"
+    assert (
+        reader.candle_columns(source, ("begin", "close"))["begin"][0] == expected.rows[0]["begin"]
+    )
+
+    pages = reader.history_pages()
+    pages[0]["page"] = "poisoned"
+    assert reader.history_pages()[0]["page"] == "data/spread-history-cache/page.json"
+    history = reader.history_rows("data/spread-history-cache/page.json")
+    history[0]["CLOSE"] = -999
     assert reader.history_rows("data/spread-history-cache/page.json") == [
         {"TRADEDATE": "2026-01-01", "CLOSE": 11, "VOLUME": 15}
     ]
+
+    _, _, metadata = reader.series_source(source)
+    metadata["timeframe"] = "poisoned"
+    assert reader.series_source(source)[2]["timeframe"] == "1d"
+    exposed = reader.series
+    next(iter(exposed.values()))["metadata"]["timeframe"] = "poisoned"
+    assert reader.read(source).metadata["timeframe"] == "1d"
     assert reader.benchmark_marks() == (["2026-01-01"], {"2026-01-01": 1.1})
     assert {row["secid"] for row in reader.contracts()} == {"NEAR", "FAR"}
     with pytest.raises(DataLakeError, match="not registered"):

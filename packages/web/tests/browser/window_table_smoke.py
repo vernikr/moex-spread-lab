@@ -13,6 +13,7 @@ from _harness import (
     expect,
     expect_api_json,
     hold_response,
+    lamp_matches_field,
     page_session,
     post,
     ready,
@@ -51,6 +52,9 @@ def download(page):
 
 
 def presentation(page):
+    labels = page.locator(".pane-toolbar button").all_text_contents()
+    assert all(label.startswith(f"{i} · ") for i, label in enumerate(labels, 1))
+    expect(page.locator('[data-pane="h-drawdown"]')).to_have_attribute("aria-expanded", "false")
     assert page.locator("#strategy-form").evaluate("n=>getComputedStyle(n).borderTopWidth") == "1px"
     assert (
         page.locator("#strategy-form").evaluate("n=>getComputedStyle(n).borderTopStyle") == "solid"
@@ -339,35 +343,61 @@ def run_shortfall(page, url, root):
     assert_free_pane_and_underwater_tooltip(page, checks)
     apply_settings(page, validation_percent=25)
     page.locator("#lookback + .plateau-dot").hover()
-    # Review gen.1: the train/test period block and the neighbours heading are
-    # gone; the current value heads the neighbours list and is highlighted.
     tip = page.locator("#plateau-tip")
     expect(tip).not_to_contain_text("Проверка:")
     expect(tip).not_to_contain_text("Соседи на обучении")
-    expect(tip).to_contain_text("Текущее значение")
-    expect(page.locator("#plateau-tip .tip-current")).to_have_count(1)
+    lamp_matches_field(page, page.evaluate("payload.plateau.fields.lookback"))
 
 
-def assert_multipane_controls_and_left_axis(page) -> None:
-    """Single-chart multi-pane contract (#597): one chart, top toolbar, and left axis tracking cCum."""
+def pane_paths(pane):
+    return pane.evaluate("""async row => {
+      const {state} = await import('/static/js/state.js');
+      const target = state.charts[0].panes().find(p => p.getHTMLElement() === row);
+      return target.getSeries().map(s => s.data());
+    }""")
+
+
+def assert_drawdown_pane(page):
+    cum = page.locator("#chart-h-cum")
+    drawdown = page.locator("#chart-h-drawdown")
+    cum_toggle = page.locator('button[aria-controls="chart-h-cum"]')
+    toggle = page.locator('button[aria-controls="chart-h-drawdown"]')
+    expect(cum).to_be_visible()
+    expect(cum).not_to_contain_text("просадка")
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    expect(drawdown).to_be_hidden()
+    toggle.click()
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    expect(drawdown.locator(".pane-overlay")).to_contain_text("ПРОСАДКА ОТ ТЕКУЩЕГО ПИКА")
+    (net_path,) = pane_paths(cum)
+    (loss_path,) = pane_paths(drawdown)
+    ledger = page.evaluate("payload.ledger.map(r => [r.date, r.cumulative_net_rub])")
+    peak = float("-inf")
+    for (date, net), pnl, loss in zip(ledger, net_path, loss_path, strict=True):
+        peak = max(peak, net)
+        assert pnl == {"time": date, "value": net}
+        assert loss == {"time": date, "value": net - peak}
+    cum_toggle.click()
+    expect(cum).to_be_hidden()
+    expect(drawdown).to_be_visible()
+    drawdown.locator("td").nth(1).hover()
+    expect(page.locator("#tip")).to_contain_text("просадка")
+    cum_toggle.click()
+    toggle.click()
+    expect(drawdown).to_be_hidden()
+    expect(cum.locator(".pane-overlay")).to_contain_text("КУМУЛЯТИВНЫЙ НЕТТО")
+
+
+def assert_multipane_controls(page) -> None:
+    """Shared timeline, independent pane visibility, no secondary price scale."""
     toolbar = page.locator('#charts > .pane-toolbar[role="toolbar"]')
     expect(toolbar).to_be_visible()
     assert page.evaluate("window.LightweightCharts.version()") == "5.4.0"
-    assert (
-        page.evaluate("async () => (await import('/static/js/state.js')).state.charts.length") == 1
-    )
-    cum_toggle = page.locator('button[aria-controls="chart-h-cum"]')
-    left_width = "async () => (await import('/static/js/state.js')).state.charts[0].panes()[0].priceScale('left').width()"
-    assert page.evaluate(left_width) > 0
-    cum_toggle.click()
-    expect(cum_toggle).to_have_attribute("aria-expanded", "false")
-    expect(page.locator("#chart-h-cum")).to_be_hidden()
-    assert page.evaluate(left_width) == 0
-    cum_toggle.click()
-    expect(cum_toggle).to_have_attribute("aria-expanded", "true")
-    expect(page.locator("#chart-h-cum")).to_be_visible()
-    assert page.evaluate(left_width) > 0
-    expect(page.locator("#chart-h-cum .pane-overlay")).to_contain_text("КУМУЛЯТИВНЫЙ НЕТТО")
+    assert page.evaluate("""async () => {
+      const {charts} = (await import('/static/js/state.js')).state;
+      return charts.length === 1 && charts[0].panes()[0].priceScale('left').width() === 0;
+    }""")
+    assert_drawdown_pane(page)
     # Collapsing all other panes leaves the last visible pane's button disabled (LWC v5.4.0 constraint).
     for key in ("h-spread-raw", "h-vol", "h-fund", "h-cum"):
         btn = page.locator(f'button[aria-controls="chart-{key}"]')
@@ -386,7 +416,7 @@ def assert_multipane_controls_and_left_axis(page) -> None:
 def assert_free_pane_and_underwater_tooltip(page, checks) -> None:
     """The Free Capital pane starts collapsed, renders both baseline regions and
     describes the hovered bar's underwater episode."""
-    assert_multipane_controls_and_left_axis(page)
+    assert_multipane_controls(page)
     pane = page.locator("#chart-h-free")
     toggle = page.locator('button[aria-controls="chart-h-free"]')
     expect(toggle).to_have_attribute("aria-expanded", "false")

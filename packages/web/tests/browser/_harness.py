@@ -311,9 +311,8 @@ def apply_settings(page: Any, *, rerun: bool = True, **values: Any) -> dict[str,
 def tune(page: Any, button: str = "#auto-tune") -> dict[str, Any]:
     with expect_api_json(page, "/api/proof/optimize") as result:
         page.locator(button).click()
-    page.wait_for_function(
-        "() => document.getElementById('tune-state').textContent === ''", timeout=120_000
-    )
+    expect(page.locator("#auto-tune")).to_have_attribute("aria-busy", "false", timeout=120_000)
+    expect(page.locator("#tune-state")).to_be_empty()
     ready(page)
     idle(page)
     return result["data"]
@@ -325,6 +324,23 @@ def edit_parameters(page: Any, **values: Any) -> None:
     with post(page):
         page.locator("#" + next(reversed(values))).press("Enter")
     ready(page)
+
+
+def lamp_matches_field(page: Any, field: dict[str, Any]) -> None:
+    tip = page.locator("#plateau-tip")
+    expect(tip).to_be_visible()
+    for label in ("Текущее значение:", "Среднее в центре:", "Центр на обучении:"):
+        expect(tip).not_to_contain_text(label)
+    current = f"{field['value']:g}".replace(".", ",")
+    utility = (field.get("center") or {}).get("utility")
+    if utility is not None:
+        current += f" → {page.evaluate('x => signed(x)', utility)} п.п./год"
+    expect(tip.locator(".tip-current")).to_have_count(1)
+    expect(tip.locator(".tip-current")).to_have_text(current)
+    rows = tip.locator(".tip-row").all_text_contents()
+    labels = [line.partition(" → ")[0] for line in rows if line == current or " → " in line]
+    values = [field["value"], *(n["value"] for n in field["neighbors"])]
+    assert labels == [f"{v:g}".replace(".", ",") for v in sorted(values)]
 
 
 def table_matches_chart(page: Any) -> None:

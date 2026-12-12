@@ -35,19 +35,20 @@ def submit_cancels_running_search(page):
     page.wait_for_function("() => typeof window.releaseSmokeResponse === 'function'")
     assert search_state(page) == {"tuning": True, "controller": True}, search_state(page)
     expect(page.locator("#tune-label")).to_contain_text("Подбор")
+    expect(page.locator("#tune-state")).to_be_hidden()
 
     # Submitting the dialog while the search is still held must cancel it at once.
     apply_settings(page, rerun=False, validation_percent=20)
     assert search_state(page) == {"tuning": False, "controller": False}, search_state(page)
-    expect(page.locator("#tune-label")).not_to_contain_text("Подбор ·")
-    expect(page.locator("#tune-label")).not_to_contain_text("Идёт подбор")
+    expect(page.locator("#auto-tune")).to_have_text("Подобрать стратегию и параметры")
 
-    # The held response arrives late. Its result must not repaint the page.
+    # The previous result can still look idle while the catalog is refreshing.
     release_response(page)
-    ready(page)
+    expect(page.locator("#period-result")).to_contain_text("Проверка 20%")
+    ready(page, "validation")
     assert search_state(page) == {"tuning": False, "controller": False}, search_state(page)
     expect(page.locator("#batch-result")).to_be_hidden()
-    expect(page.locator("#tune-label")).not_to_contain_text("Идёт подбор")
+    expect(page.locator("#auto-tune")).to_have_text("Подобрать стратегию и параметры")
     expect(page.locator("#validation-percent")).to_have_value("20")
 
 

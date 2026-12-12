@@ -13,9 +13,9 @@ import {
   TIP_EDGE_MARGIN_PX,
   TIP_EDGE_MARGIN_Y_PX,
 } from './constants.js';
-import { $, apiStream, el, emit, finishProgress, fmt, signed, startProgress, updateProgressChannel } from './dom.js';
+import { $, apiStream, el, emit, finishProgress, fmt, pp, startProgress, updateProgressChannel } from './dom.js';
 import { settingsKey, state } from './state.js';
-import { activeInputs, groupSpec, pointError, sharedInputs, sharedRequest } from './strategy-plans.js';
+import { activeInputs, groupSpec, pointError, sharedInputs } from './strategy-plans.js';
 
 export function hidePlateauTip() {
   if (state.openLamp) {
@@ -67,7 +67,18 @@ function showPlateauTip(lamp) {
   )}px`;
 }
 
-function drawLamps(inputs, plateau, empty, group) {
+function neighborRows(field) {
+  const selected = { value: field.value, utility: field.center?.utility, current: true };
+  const readings = [...field.neighbors, selected].sort((a, b) => a.value - b.value);
+  return readings.map(({ value, utility, reason, current }) => {
+    const label = fmt(value, Number.isInteger(value) ? AXIS_DECIMALS_INTEGRAL : AXIS_DECIMALS_FRACTIONAL);
+    if (current && utility == null) return { text: label, current };
+    const note = utility == null && reason ? `: ${reason}` : '';
+    return { text: `${label} → ${pp(utility)}${note}`, current };
+  });
+}
+
+function drawLamps(inputs, plateau, empty, groupSize = 0) {
   for (const input of inputs) {
     const field = !input.closest('.hidden') ? plateau?.fields?.[input.dataset.axis] : null;
     const lamp = input.nextElementSibling;
@@ -77,35 +88,12 @@ function drawLamps(inputs, plateau, empty, group) {
     lamp.dataset.level = level;
     lamp.dataset.score = score ?? '';
     lamp.dataset.heading = `${input.labels[0].textContent} · ${score == null ? 'нет оценки' : fmt(score, 2) + ' / 100 · ' + verdict}`;
-    /* Review gen.1: the tooltip keeps only what the reader needs to act on the
-     * traffic light. The train/test period block and the same-bar reference
-     * hint are gone, the neighbours heading is gone, and the current value
-     * became the highlighted first row of the neighbours list. */
-    const rows = group
-      ? [
-          { text: `Отмеченные окна: ${group.count} · равные веса.` },
-        ]
-      : [];
+    const rows = groupSize ? [{ text: `Отмеченные окна: ${groupSize} · равные веса.` }] : [];
     if (field) {
-      const fmtAxis = v => fmt(v, Number.isInteger(v) ? AXIS_DECIMALS_INTEGRAL : AXIS_DECIMALS_FRACTIONAL);
-      const reportReason = !group ? state.payload?.evaluation?.result?.reason : null;
+      const reportReason = groupSize ? null : state.payload?.evaluation?.result?.reason;
       if (reportReason) rows.push({ text: reportReason });
       if (field.reason && field.reason !== reportReason) rows.push({ text: `На обучении: ${field.reason}` });
-      if (field.center?.utility != null) {
-        rows.push({
-          text: `${group ? 'Среднее в центре' : 'Центр на обучении'}: ${signed(field.center.utility)} п.п./год сверх LQDT.`,
-        });
-      }
-      const currentUtility = field.center?.utility;
-      rows.push({
-        text: `Текущее значение: ${fmtAxis(field.value)}${currentUtility == null ? '' : ' → ' + signed(currentUtility) + ' п.п./год'}`,
-        current: true,
-      });
-      for (const n of field.neighbors) {
-        rows.push({
-          text: `${fmtAxis(n.value)} → ${n.utility == null ? 'нет оценки: ' + n.reason : signed(n.utility) + ' п.п./год'}`,
-        });
-      }
+      rows.push(...neighborRows(field));
       if (!field.reason && score != null) rows.push({ text: 'Балл — доля результата центра, сохранённая худшим соседом (0–100).' });
     } else {
       rows.push({ text: empty });
@@ -118,7 +106,7 @@ function drawLamps(inputs, plateau, empty, group) {
 }
 
 export function paintPlateaus(plateau = null, empty = 'Нет оценки для текущего значения.') {
-  if (!state.checked.size) drawLamps(activeInputs(), plateau, empty, null);
+  if (!state.checked.size) drawLamps(activeInputs(), plateau, empty);
 }
 
 export function bindLamp(input) {
@@ -144,11 +132,7 @@ function setGroupState(st, message) {
 function paintGroupLamps(plateau, message, st) {
   if (!state.sharedStrategy || !state.checked.size) return;
   setGroupState(st, message);
-  drawLamps(sharedInputs(), plateau, message, {
-    count: state.checked.size,
-    percent: state.preferences.validation_percent,
-    reference: sharedRequest().fill === 'reference_same_bar',
-  });
+  drawLamps(sharedInputs(), plateau, message, state.checked.size);
 }
 
 export function showGroupReading(plateau) {

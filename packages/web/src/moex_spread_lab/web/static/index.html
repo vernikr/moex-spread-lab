@@ -31,8 +31,8 @@
 <div class="app">
   <header class="top">
     <div class="brand"><div class="mark">M</div><div><div class="eyebrow">Исследовательская среда</div><h1>MOEX Spread Lab</h1></div></div>
+    <span id="progress-pill" class="progress-pill" hidden aria-live="polite"></span>
     <div class="nav-links">
-      <span id="progress-pill" class="progress-pill" hidden aria-live="polite"></span>
       <label class="header-field" for="global-capital">Капитал · ₽ <input id="global-capital" type="number" min="0.01" max="1000000000" step="0.01" required aria-label="Размер капитала на каждое окно, рублей"></label>
       <div id="global-timeframe" class="segmented header-segmented" role="radiogroup" aria-label="Таймфрейм свечей"></div>
       <label class="header-field" for="global-optuna-trials"><span id="global-optuna-trials-label">Испытаний</span><select id="global-optuna-trials"></select></label>
@@ -187,7 +187,7 @@
           <div id="group-profile-state" class="tune-help" role="status" aria-live="polite"></div>
         </section>
         <div class="tune-tool">
-          <button class="tune-button" id="auto-tune" type="button" disabled><span id="tune-label">Подобрать стратегию и параметры</span><small>Подбор</small></button>
+          <button class="tune-button" id="auto-tune" type="button" disabled><span id="tune-label">Подобрать стратегию и параметры</span></button>
           <div class="tune-state" id="tune-state" role="status"></div>
         </div>
       </section>
@@ -204,7 +204,6 @@
           <span>run_id <code id="ev-runid">—</code></span>
           <button class="ghost" id="copy-runid">Копировать run_id</button>
           <button class="ghost" id="download-csv">Скачать CSV</button>
-          <span id="ev-period"></span>
           <span id="ev-selection"></span>
           <span id="ev-role" class="price-role"></span>
           <span id="ev-provenance"></span>

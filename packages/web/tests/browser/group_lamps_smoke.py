@@ -9,6 +9,7 @@ from _harness import (
     expect,
     expect_api_json,
     hold_response,
+    lamp_matches_field,
     page_session,
     post,
     ready,
@@ -70,8 +71,8 @@ def focus_steps(page, profiles, runs, searches):
     expect(page.locator("#group-window")).to_have_value("10")
     expect(page.locator("#chart-selection-scope")).to_contain_text("параметры окна")
     page.locator("#group-entry_z + .plateau-dot").hover()
-    for text in ("Отмеченные окна: 2", "Среднее в центре"):
-        expect(page.locator("#plateau-tip")).to_contain_text(text)
+    expect(page.locator("#plateau-tip")).to_contain_text("Отмеченные окна: 2 · равные веса.")
+    lamp_matches_field(page, result["data"]["plateau"]["fields"]["entry_z"])
     page.locator('[data-branch="pair_screen|BTCUSDF"] button').click()
     expect(page.locator("#charts-empty")).to_be_visible()
     assert snapshot(page) == both and len(profiles) == count

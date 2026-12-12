@@ -10,8 +10,11 @@ from moex_spread_lab.core.constants import DATE_ISO_LEN, MAX_OPEN_TRADES
 
 from .costs import SHORTFALL_TOLERANCE
 from .exit_execution import (
+    ExitFillInput,
+    ExitFillLog,
     TradeState,
     add_costs,
+    append_exit_fill,
     remaining_reserve,
     scaled_costs,
     total_cost,
@@ -62,21 +65,24 @@ class _Replay:
         *,
         terminal: bool,
     ) -> None:
-        trade = state.trade
-        trade["exit_liquidity_delay_bars"] = max(
-            int(trade.get("exit_liquidity_delay_bars", 0)), self.index - state.planned_exit_index
+        append_exit_fill(
+            state.fill_log,
+            ExitFillInput(
+                fill=fill,
+                costs=costs,
+                aggregate_costs=state.exit_costs,
+                quantity=quantity,
+                remaining_quantity=state.remaining,
+                reference_volume=self.reference_volume,
+                reference_volume_source=self.volume_source,
+                volume_cap=self.volume_cap,
+                terminal=terminal,
+            ),
+            self.index,
+            state.planned_exit_index,
         )
-        record = {**fill, "costs": costs, "quantity": quantity}
-        record.update(
-            remaining_quantity=state.remaining,
-            reference_volume=self.reference_volume,
-            reference_volume_source=self.volume_source,
-            volume_cap=self.volume_cap,
-            kind="terminal_mark" if terminal else ("partial" if state.remaining else "final"),
-            executed=not terminal,
-        )
-        trade["exit_fills"].append(record)
-        trade["exit"] = {**fill, "costs": dict(state.exit_costs)}
+        state.trade["exit_liquidity_delay_bars"] = state.fill_log.delay_bars
+        state.trade["exit"] = state.fill_log.final_fill
 
     def _record_exit(
         self,
@@ -222,6 +228,7 @@ class _Replay:
             planned_exit_index=self.date_to_index[planned_exit["date"]],
             original_open_at_end=original_open_at_end,
             entry_unit_costs=dict(costs),
+            fill_log=ExitFillLog(fills=candidate["exit_fills"], final_fill=candidate["exit"]),
         )
         self.accepted.append(candidate)
         self.states.append(state)

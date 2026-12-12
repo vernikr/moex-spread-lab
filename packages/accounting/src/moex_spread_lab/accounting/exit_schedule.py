@@ -3,12 +3,30 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import dataclass, field
 from typing import Any, Protocol, cast
 
-from .exit_execution import add_costs, scaled_costs
+from .exit_execution import (
+    ExitFillInput,
+    ExitFillLog,
+    add_costs,
+    append_exit_fill,
+    scaled_costs,
+)
 from .volume_cap import reference_volume_and_source, volume_cap_quantity
 
 type ScalarAcceptedTrade = tuple[int, int, float]
+
+
+@dataclass(slots=True)
+class ExitPlan:
+    orig_idx: int
+    trade: dict[str, Any]
+    exit_idx: int
+    remaining: int
+    open_at_end: bool
+    fill_log: ExitFillLog
+    costs: dict[str, float] = field(default_factory=dict)
 
 
 def trade_margin_hurdle(trade: dict[str, Any], marks: dict[str, float]) -> float:
@@ -55,21 +73,14 @@ class _ExitScheduleReplay:
         self.cap_percent = float(terms.settings.entry_volume_cap_percent)
         self.last_idx = len(rows) - 1
         date_to_idx = {str(row["date"]): i for i, row in enumerate(rows)}
-        self.by_entry: dict[int, list[dict[str, Any]]] = {}
+        self.by_entry: dict[int, list[ExitPlan]] = {}
         self.plans: dict[int, dict[str, Any]] = {}
+        self.states: list[ExitPlan] = []
         for orig_idx, quantity, _margin in accepted:
             trade = intent_list[orig_idx]
             entry_idx = date_to_idx[str(trade["entry"]["date"])]
-            state = {
-                "orig_idx": orig_idx,
-                "trade": trade,
-                "entry_idx": entry_idx,
-                "exit_idx": date_to_idx[str(trade["exit"]["date"])],
-                "remaining": quantity,
-                "open_at_end": bool(trade.get("open_at_end")),
-                "costs": {},
-            }
-            self.plans[orig_idx] = {
+            exit_idx = date_to_idx[str(trade["exit"]["date"])]
+            plan: dict[str, Any] = {
                 "events": [],
                 "fills": [],
                 "closed_quantity": 0,
@@ -78,16 +89,26 @@ class _ExitScheduleReplay:
                 "liquidity_unfilled": 0,
                 "final_fill": deepcopy(trade["exit"]),
             }
+            state = ExitPlan(
+                orig_idx=orig_idx,
+                trade=trade,
+                exit_idx=exit_idx,
+                remaining=quantity,
+                open_at_end=bool(trade.get("open_at_end")),
+                fill_log=ExitFillLog(fills=plan["fills"], final_fill=plan["final_fill"]),
+            )
+            self.plans[orig_idx] = plan
+            self.states.append(state)
             self.by_entry.setdefault(entry_idx, []).append(state)
-        self.open_states: list[dict[str, Any]] = []
+        self.open_states: list[ExitPlan] = []
 
     def _fill_metadata(self, i: int) -> tuple[float | None, str | None, int]:
         reference_volume, source = reference_volume_and_source(self.rows[i])
         return reference_volume, source, volume_cap_quantity(self.rows[i], self.cap_percent)
 
-    def _append_plan_fill(
+    def _record_plan_fill(
         self,
-        state: dict[str, Any],
+        state: ExitPlan,
         i: int,
         fill: dict[str, Any],
         costs: dict[str, float],
@@ -95,78 +116,76 @@ class _ExitScheduleReplay:
         *,
         terminal: bool,
     ) -> None:
-        plan = self.plans[state["orig_idx"]]
-        reference_volume, source, volume_cap = self._fill_metadata(i)
-        record = {**fill, "costs": costs, "quantity": quantity}
-        record.update(
-            remaining_quantity=state["remaining"],
-            reference_volume=reference_volume,
-            reference_volume_source=source,
-            volume_cap=volume_cap,
-            kind="terminal_mark" if terminal else ("partial" if state["remaining"] else "final"),
-            executed=not terminal,
-        )
-        plan["fills"].append(record)
-        plan["final_fill"] = {**fill, "costs": dict(state["costs"])}
+        record = None
+        if self.payload:
+            reference_volume, source, volume_cap = self._fill_metadata(i)
+            record = ExitFillInput(
+                fill=fill,
+                costs=costs,
+                aggregate_costs=state.costs,
+                quantity=quantity,
+                remaining_quantity=state.remaining,
+                reference_volume=reference_volume,
+                reference_volume_source=source,
+                volume_cap=volume_cap,
+                terminal=terminal,
+            )
+        append_exit_fill(state.fill_log, record, i, state.exit_idx)
 
     def _record_execution(
         self,
-        state: dict[str, Any],
+        state: ExitPlan,
         i: int,
         quantity: int,
         fill: dict[str, Any],
         *,
         at_open: bool,
     ) -> None:
-        plan = self.plans[state["orig_idx"]]
-        state["remaining"] -= quantity
+        plan = self.plans[state.orig_idx]
+        state.remaining -= quantity
         plan["events"].append((i, quantity, True))
         plan["closed_quantity"] += quantity
-        plan["remaining_quantity"] = state["remaining"]
-        plan["delay_bars"] = max(plan["delay_bars"], i - state["exit_idx"])
-        if not self.payload:
-            return
-        _, unit_costs = self.terms.at_fill(fill, i, at_open=at_open)
-        costs = scaled_costs(unit_costs, quantity)
-        add_costs(state["costs"], costs)
-        self._append_plan_fill(state, i, fill, costs, quantity, terminal=False)
+        plan["remaining_quantity"] = state.remaining
+        costs: dict[str, float] = {}
+        if self.payload:
+            _, unit_costs = self.terms.at_fill(fill, i, at_open=at_open)
+            costs = scaled_costs(unit_costs, quantity)
+            add_costs(state.costs, costs)
+        self._record_plan_fill(state, i, fill, costs, quantity, terminal=False)
 
-    def _record_terminal(self, state: dict[str, Any], i: int, *, original: bool) -> None:
-        trade = state["trade"]
-        plan = self.plans[state["orig_idx"]]
-        quantity = state["remaining"]
+    def _record_terminal(self, state: ExitPlan, i: int, *, original: bool) -> None:
+        trade = state.trade
+        plan = self.plans[state.orig_idx]
+        quantity = state.remaining
         fill = deepcopy(trade["exit"]) if original else self.terms.execution_fill(i, at_open=False)
         costs: dict[str, float] = {}
         if self.payload and original and not self.funding_only:
             _, unit_costs = self.terms.at_fill(fill, i, at_open=False)
             costs = scaled_costs(unit_costs, quantity)
-            add_costs(state["costs"], costs)
+            add_costs(state.costs, costs)
         plan["events"].append((i, quantity, False))
         plan["remaining_quantity"] = quantity
         if not original:
             plan["liquidity_unfilled"] = quantity
-            plan["delay_bars"] = max(plan["delay_bars"], i - state["exit_idx"])
-        if not self.payload:
-            return
-        self._append_plan_fill(state, i, fill, costs, quantity, terminal=True)
+        self._record_plan_fill(state, i, fill, costs, quantity, terminal=True)
 
     def _regular_exits(self, i: int, capacity: int) -> int:
         row = self.rows[i]
         if not bool(row.get("exit_eligible", True)) or capacity <= 0:
             return capacity
         for state in tuple(self.open_states):
-            if state["open_at_end"] or i < state["exit_idx"] or capacity <= 0:
+            if state.open_at_end or i < state.exit_idx or capacity <= 0:
                 continue
             at_open = self.terms.open_fill
             fill = (
-                deepcopy(state["trade"]["exit"])
-                if i == state["exit_idx"]
+                deepcopy(state.trade["exit"])
+                if i == state.exit_idx
                 else self.terms.execution_fill(i, at_open=at_open)
             )
-            quantity = min(state["remaining"], capacity)
+            quantity = min(state.remaining, capacity)
             self._record_execution(state, i, quantity, fill, at_open=at_open)
             capacity -= quantity
-            if not state["remaining"]:
+            if not state.remaining:
                 self.open_states.remove(state)
         return capacity
 
@@ -175,26 +194,24 @@ class _ExitScheduleReplay:
         for state in self.by_entry.get(i, []):
             self.open_states.append(state)
             cannot_exit = (
-                state["open_at_end"]
-                or state["exit_idx"] != i
+                state.open_at_end
+                or state.exit_idx != i
                 or not bool(row.get("exit_eligible", True))
                 or capacity <= 0
             )
             if cannot_exit:
                 continue
-            quantity = min(state["remaining"], capacity)
-            self._record_execution(
-                state, i, quantity, deepcopy(state["trade"]["exit"]), at_open=False
-            )
+            quantity = min(state.remaining, capacity)
+            self._record_execution(state, i, quantity, deepcopy(state.trade["exit"]), at_open=False)
             capacity -= quantity
-            if not state["remaining"]:
+            if not state.remaining:
                 self.open_states.remove(state)
         return capacity
 
     def _terminals(self, i: int) -> None:
         for state in tuple(self.open_states):
-            original = state["open_at_end"] and i == state["exit_idx"]
-            liquidity = not state["open_at_end"] and i == self.last_idx and i >= state["exit_idx"]
+            original = state.open_at_end and i == state.exit_idx
+            liquidity = not state.open_at_end and i == self.last_idx and i >= state.exit_idx
             if original or liquidity:
                 self._record_terminal(state, i, original=original)
                 self.open_states.remove(state)
@@ -205,6 +222,10 @@ class _ExitScheduleReplay:
             capacity = self._regular_exits(i, capacity)
             self._entries(i, capacity)
             self._terminals(i)
+        for state in self.states:
+            plan = self.plans[state.orig_idx]
+            plan["delay_bars"] = state.fill_log.delay_bars
+            plan["final_fill"] = state.fill_log.final_fill
         return self.plans
 
 

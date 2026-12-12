@@ -170,6 +170,7 @@ async function startTuning(runShow) {
   state.searchController = controller;
   state.searchUsesChecks = explicit;
   state.tuning = true;
+  tuneState('');
   tuneButton(true, PROGRESS_SEARCH_START_PCT);
   startProgress(
     'search',
@@ -184,7 +185,6 @@ async function startTuning(runShow) {
     let result;
     while (fresh()) {
       const targets = [...state.checked].map(k => state.leaves.get(k).target);
-      tuneState(`Поиск: подготовка окон (${explicit ? targets.length : 1}) · ${PROGRESS_SEARCH_PREPARE_FLOOR_PCT}%`);
       result = await apiStream('/api/proof/optimize', { ...request, ...(explicit ? { targets } : {}), dataset_epoch: state.datasetEpoch }, controller.signal, ev => {
         if (!fresh()) return;
         const pctVal = Math.max(
@@ -205,7 +205,6 @@ async function startTuning(runShow) {
           ev.stage === 'prepare' ? PROGRESS_SEARCH_PREPARE_TAU_MS : PROGRESS_PLATEAU_IDLE_TAU_MS,
         );
         tuneButton(true, pctVal);
-        tuneState(`${ev.label || 'Поиск…'} · ${pctVal}%`);
       });
       if (!fresh()) return;
       if (settingsKey(result.group || result.evaluation || result) !== settingsKey()) {

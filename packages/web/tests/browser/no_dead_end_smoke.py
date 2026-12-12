@@ -40,6 +40,49 @@ def _set_header_capital(page):
     page.wait_for_function("() => window.payload?.evaluation.initial_capital_rub === 45000")
 
 
+def _assert_search_feedback(page):
+    button = page.locator("#auto-tune")
+    expect(button).to_have_text("Подобрать стратегию и параметры")
+    page.evaluate(r"""() => {
+      const original = window.fetch;
+      window.fetch = (url, options) => {
+        if (!String(url).endsWith('/api/proof/optimize')) return original(url, options);
+        window.fetch = original;
+        window.searchSignal = options.signal;
+        const stream = new ReadableStream({start(controller) {
+          window.sendTrial = label => controller.enqueue(new TextEncoder().encode(
+            JSON.stringify({type:'progress', stage:'search', percent:61, label}) + '\n'));
+          options.signal.addEventListener('abort', () => controller.error(options.signal.reason));
+        }});
+        return new Response(stream, {headers:{'Content-Type':'application/x-ndjson'}});
+      };
+    }""")
+    button.click()
+    expect(button).to_have_attribute("aria-busy", "true")
+    pill = page.locator("#progress-pill")
+    expect(pill).to_contain_text("Подготовка к подбору")
+    expect(page.locator("#tune-state")).to_be_hidden()
+    label = "Rustuna (возврат к среднему, 1/1): испытание 103/160"
+    page.evaluate("label => window.sendTrial(label)", label)
+    expect(pill).to_have_text(f"{label} · 61%")
+    expect(page.locator("#tune-state")).to_be_hidden()
+    viewport = page.viewport_size
+    for width in (1440, 1152, 960, 768, 390, 320):
+        page.set_viewport_size({**viewport, "width": width})
+        assert pill.evaluate("""n => {
+          const r = n.getBoundingClientRect();
+          const header = n.closest('header');
+          return r.width > 0 && r.left >= 0 && r.right <= innerWidth &&
+            n.scrollWidth <= n.clientWidth && n.scrollHeight <= n.clientHeight &&
+            header.scrollWidth <= header.clientWidth;
+        }"""), width
+    page.set_viewport_size(viewport)
+    page.keyboard.press("Escape")
+    assert page.evaluate("window.searchSignal.aborted")
+    expect(page.locator("#tune-state")).to_contain_text("остановлен")
+    expect(button).to_have_text("Подобрать стратегию и параметры")
+
+
 def scenario(browser):
     with (
         temporary_root() as root,
@@ -72,21 +115,7 @@ def scenario(browser):
         assert page.locator('[title=""], th[scope=""]').count() == 0
         assert page.locator("#global-timeframe [role=radio][title]").count() == 0
 
-        # Escape aborts the active search fetch and resets the visible controls.
-        page.evaluate("""() => {
-          window.realFetch = window.fetch;
-          window.fetch = (url, options) => {
-            if (!String(url).endsWith('/api/proof/optimize')) return window.realFetch(url, options);
-            window.searchSignal = options.signal;
-            return new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))));
-          };
-        }""")
-        page.locator("#auto-tune").click()
-        page.wait_for_function("() => Boolean(window.searchSignal)")
-        page.keyboard.press("Escape")
-        assert page.evaluate("window.searchSignal.aborted")
-        expect(page.locator("#tune-state")).to_contain_text("остановлен")
-        page.evaluate("() => { window.fetch = window.realFetch; }")
+        _assert_search_feedback(page)
 
         # 2. Timeframe 1d -> 1h -> 1d: shortfall banner + actions, no .json
         # The interval is a header control and persists on click.

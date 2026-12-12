@@ -183,7 +183,6 @@ def _proof_meta(**overrides) -> dict:
         "fill_label": "next_open",
         "options": {"window": 20, "entry_z": 1.5},
         "threshold": 1.0,
-        "quantity": 1,
         "slippage": 1.0,
         "terms": {"mult": 1.0, "tick_size": 1.0, "reference_contract": "SRH3", "margin_rate": 0.15},
         "initial_capital": 35000.0,
@@ -233,25 +232,22 @@ class ProofPayloadTests(unittest.TestCase):
         self.assertEqual(payload["trades"][0]["legs"], "sell far, buy near")
         self.assertEqual(payload["window"]["excluded_volume_observations"], 1)
 
-    def test_full_ledger_reports_actual_held_quantity(self):
+    def test_full_ledger_reports_held_spreads_per_unit_trade(self):
         rows = [_proof_row(f"2023-01-{day:02}", 30000 + day, 31000 + day) for day in range(10, 15)]
         rows[2]["volume_eligible"] = False
         rows[2]["min_volume"] = 0
         for direction in (-1, 1):
-            for quantity in (1, 3):
-                with self.subTest(direction=direction, quantity=quantity):
-                    payload = build_proof_payload(
-                        _proof_window(rows),
-                        _proof_account([rows[1], rows[3]], direction=direction),
-                        _proof_meta(quantity=quantity),
-                    )
-                    ledger = payload["ledger"]
-                    self.assertEqual(
-                        [r["position"] for r in ledger], [0, direction, direction, 0, 0]
-                    )
-                    self.assertEqual([r["quantity"] for r in ledger], [0, quantity, quantity, 0, 0])
-                    self.assertTrue(all(type(r["quantity"]) is int for r in ledger))
-                    self.assertEqual(payload["trades"][0]["quantity"], quantity)
+            with self.subTest(direction=direction):
+                payload = build_proof_payload(
+                    _proof_window(rows),
+                    _proof_account([rows[1], rows[3]], direction=direction),
+                    _proof_meta(),
+                )
+                ledger = payload["ledger"]
+                self.assertEqual([r["position"] for r in ledger], [0, direction, direction, 0, 0])
+                self.assertEqual([r["quantity"] for r in ledger], [0, 1, 1, 0, 0])
+                self.assertTrue(all(type(r["quantity"]) is int for r in ledger))
+                self.assertEqual(payload["trades"][0]["quantity"], 1)
 
     def test_metrics_only_variants(self):
         window, meta = _proof_window(self.ROWS), _proof_meta()
@@ -295,20 +291,20 @@ class ProofPayloadTests(unittest.TestCase):
                     "reason": "end_of_window",
                     "entry_row": r1,
                     "exit_row": r1,
-                    "entry_costs": {"exchange_clearing": 5.0, "slippage": 1.0},
-                    "exit_costs": {"exchange_clearing": 5.0, "slippage": 1.0},
+                    "entry_costs": {"exchange_clearing": 2.5, "slippage": 0.5},
+                    "exit_costs": {"exchange_clearing": 2.5, "slippage": 0.5},
                     "margin_rub": 1000.0,
-                    "gross_rub": -6.0,
-                    "costs_rub": 12.0,
+                    "gross_rub": -3.0,
+                    "costs_rub": 6.0,
                     "lqdt_on_margin_rub": 0.0,
                 }
             ],
-            "costs_rub": 12.0,
+            "costs_rub": 6.0,
             "lqdt_on_pair_margin_while_open_rub": 0.0,
         }
-        payload = build_proof_payload(window, account, _proof_meta(quantity=2))
-        self.assertEqual(payload["summary"]["gross_rub"], -6.0)
-        self.assertEqual(payload["summary"]["net_rub"], -18.0)
+        payload = build_proof_payload(window, account, _proof_meta())
+        self.assertEqual(payload["summary"]["gross_rub"], -3.0)
+        self.assertEqual(payload["summary"]["net_rub"], -9.0)
         self.assertEqual(payload["summary"]["ledger_reconciliation_rub"], 0.0)
         self.assertEqual(payload["summary"]["fx_point_value_drift_rub"], 0.0)
         self.assertEqual([row["position"] for row in payload["ledger"]], [0, 0, 0])
@@ -412,7 +408,7 @@ class ProofPayloadTests(unittest.TestCase):
                 },
             ],
         }
-        _, elig_rows = _build_h1_eligible_rows(h1_win, "open", 1)
+        _, elig_rows = _build_h1_eligible_rows(h1_win, "open")
         self.assertFalse(elig_rows[1]["volume_eligible"])
         self.assertTrue(elig_rows[1]["entry_eligible"])
         self.assertTrue(elig_rows[1]["exit_eligible"])
@@ -453,7 +449,7 @@ class ProofPayloadTests(unittest.TestCase):
         self.assertEqual(len(sliced["rows"]), 2)
         self.assertIsNone(sliced["rows"][1]["spread_volume"])
 
-    def test_evaluate_variants_propagates_quantity_to_reference_flat_round_trip(self):
+    def test_evaluate_variants_reference_flat_round_trip_is_per_spread(self):
         rows = [
             {
                 "date": f"2026-01-{d:02d}",
@@ -474,7 +470,6 @@ class ProofPayloadTests(unittest.TestCase):
             {"SRH6/SRM6": rows},
             bm,
             {**tariff_profile(1.0), "tariff_group": "stock"},
-            quantity=5,
             close_at_end=True,
         )
         by_cost = {
@@ -484,7 +479,7 @@ class ProofPayloadTests(unittest.TestCase):
         }
         ref = by_cost["reference_flat_round_trip"]
         pub = by_cost["published_tariff"]
-        self.assertEqual([t["quantity"] for t in ref["trade_list"]], [5, 5, 5])
+        self.assertEqual([t["quantity"] for t in ref["trade_list"]], [1, 1, 1])
         self.assertEqual(ref["gross_rub"], pub["gross_rub"])
         self.assertEqual(
             ref["lqdt_on_pair_margin_while_open_rub"],
@@ -622,7 +617,6 @@ class ProofPayloadTests(unittest.TestCase):
                     "timeframe": "1d",
                     "strategy": strategy,
                     "fill_label": "next_open",
-                    "quantity": 1,
                     "slippage": 1.0,
                     "raw_params": raw_params,
                     "registry": registry,
@@ -779,7 +773,7 @@ class ProofPayloadTests(unittest.TestCase):
             {r["date"]: 1.0 for r in rows},
             None,
         )
-        payload = build_proof_payload(_proof_window(rows), account, _proof_meta(quantity=1))
+        payload = build_proof_payload(_proof_window(rows), account, _proof_meta())
         self.assertEqual(payload["trades"][0]["entry"]["spread_fill"], 20.0)
         self.assertEqual(payload["trades"][0]["exit"]["spread_fill"], 40.0)
         self.assertEqual(payload["summary"]["ledger_reconciliation_rub"], 0.0)
@@ -827,13 +821,12 @@ class ProofPayloadTests(unittest.TestCase):
             bm,
             prof,
             native_spread=True,
-            quantity=1,
             terms=terms,
             window_rows={"SiH6-SiM6": rows},
         )
         win = {**_proof_window(rows), "pair": "SiH6-SiM6", "spread_instrument": "SiH6-SiM6"}
         meta = {
-            **_proof_meta(quantity=1),
+            **_proof_meta(),
             "asset": "Si",
             "terms": terms,
             "initial_capital": 600.0,
@@ -915,7 +908,7 @@ def test_calendar_costs_fail_closed_without_an_asset_tariff_group():
 
     row = {"date": "2026-01-05", "near_close": 100.0, "far_close": 101.0, "mult": 1.0}
     with pytest.raises(W0Error, match="тарифную группу"):
-        trade_costs(tariff_profile(1.0), row, 1, False)
+        trade_costs(tariff_profile(1.0), row, False)
 
 
 def test_every_calendar_asset_shares_the_cost_tariff_group():

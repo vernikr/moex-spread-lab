@@ -7,6 +7,7 @@ from typing import Any
 
 from moex_spread_lab.accounting.costs import TAKER_RATE_PERCENT
 from moex_spread_lab.core._fastcore_loader import clean_obj
+from moex_spread_lab.core.constants import UNIT_SPREADS
 from moex_spread_lab.core.settings import DEFAULT_INITIAL_CAPITAL_RUB
 
 from .contracts import ASSETS
@@ -39,7 +40,6 @@ class _ProofEnvelopeCtx:
     fill_label: str
     options: dict[str, Any]
     threshold: float
-    quantity: int
     slippage: float
     terms: dict[str, Any]
     initial_capital: float
@@ -55,7 +55,6 @@ def _base_proof_envelope(
         "spread_instrument": window["spread_instrument"],
         "strategy": ctx.strategy,
         "fill": ctx.fill_label,
-        "quantity": ctx.quantity,
         "slippage_ticks": ctx.slippage,
         "initial_capital_rub": ctx.initial_capital,
         "parameters": {**ctx.options, "threshold_pp": ctx.threshold},
@@ -117,7 +116,7 @@ def _trade_seeds(ctx: _ProofEnvelopeCtx, full: bool) -> list[dict[str, Any]]:
         seed = {
             "number": number,
             "side": "short_spread" if direction < 0 else "long_spread",
-            "quantity": ctx.quantity,
+            "quantity": UNIT_SPREADS,
             "signal": trade["signal"],
             "entry": _compact_event(trade["entry_row"], trade["entry_costs"], is_open)
             if not full
@@ -148,7 +147,6 @@ def _accumulate_trades(
     ledger, marked, cumulative = simulate_marked_ledger(
         ctx.window["rows"],
         trades,
-        ctx.quantity,
         compact=compact,
         open_fill=ctx.fill_label == "next_open",
         reference_point=float(ctx.terms["mult"]),
@@ -218,7 +216,6 @@ def build_proof_payload(
         fill_label=meta["fill_label"],
         options=meta["options"],
         threshold=meta["threshold"],
-        quantity=meta["quantity"],
         slippage=meta["slippage"],
         terms=meta["terms"],
         initial_capital=meta.get("initial_capital", DEFAULT_INITIAL_CAPITAL_RUB),
@@ -234,7 +231,7 @@ def build_proof_payload(
         )
     rows = window["rows"]
     tf = window.get("timeframe", "1d")
-    payload = _payload_shell(ctx, envelopes, [full_series_row(r, tf, ctx.quantity) for r in rows])
+    payload = _payload_shell(ctx, envelopes, [full_series_row(r, tf) for r in rows])
     trades = _trade_seeds(ctx, full=True)
     ledger, summary = _accumulate_trades(ctx, trades, compact=False)
     payload["window"].update(

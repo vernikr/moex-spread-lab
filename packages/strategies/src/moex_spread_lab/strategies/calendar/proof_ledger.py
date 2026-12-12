@@ -36,7 +36,6 @@ def elapsed_days(start: str, end: str) -> float:
 
 @dataclass
 class _LedgerSim:
-    quantity: int
     by_entry: dict[str, list[dict[str, Any]]]
     by_num: dict[int, dict[str, Any]]
     marked: dict[int, float]
@@ -136,7 +135,6 @@ def _step_entry_position(
 def simulate_marked_ledger(
     rows: list[dict[str, Any]],
     trades: list[dict[str, Any]],
-    quantity: int,
     *,
     compact: bool,
     open_fill: bool = False,
@@ -146,20 +144,19 @@ def simulate_marked_ledger(
     for trade in trades:
         by_entry.setdefault(trade["entry"]["date"], []).append(trade)
     sim = _LedgerSim(
-        quantity=quantity,
         by_entry=by_entry,
         by_num={int(a["number"]): a for a in trades},
         marked={int(a["number"]): 0.0 for a in trades},
     )
     for idx, row in enumerate(rows):
         day = row["date"]
-        close_pt = float(row["mult"]) * quantity
+        close_pt = float(row["mult"])
         raw_open_mult = (
             float(rows[idx - 1]["mult"])
             if idx > 0
             else float(reference_point if reference_point is not None else row["mult"])
         )
-        open_pt = raw_open_mult * quantity
+        open_pt = raw_open_mult
         ent_ok = bool(row.get("entry_eligible", True))
         ext_ok = bool(row.get("exit_eligible", True))
         c, d = _step_open_position(sim, row, day, (close_pt, open_pt, open_fill), True, ext_ok)
@@ -174,7 +171,7 @@ def simulate_marked_ledger(
                 (
                     day,
                     _position_sign(sim),
-                    sim.quantity * len(sim.open_trades),
+                    len(sim.open_trades),
                     round(a, 2),
                     round(b, 2),
                     round(sim.cumulative, 2),
@@ -238,7 +235,7 @@ def full_event_dict(row: dict[str, Any], fee: dict[str, float], is_open: bool) -
     )
 
 
-def full_series_row(r: dict[str, Any], tf: str, quantity: int) -> dict[str, Any]:
+def full_series_row(r: dict[str, Any], tf: str) -> dict[str, Any]:
     vol_ok = r.get("volume_eligible", r["min_volume"] > 0)
     a = r.get("ruonia_rate")
     return _row(
@@ -272,7 +269,7 @@ def full_series_row(r: dict[str, Any], tf: str, quantity: int) -> dict[str, Any]
             float(a) * 100 if a is not None else None,
             r.get("ruonia_rate_date"),
             r["near_price"] * QUARTER_DAYS / 365 / 100,
-            round(r["margin"] * quantity, 2),
+            round(r["margin"], 2),
             r["mult"],
         ),
     )

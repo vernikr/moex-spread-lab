@@ -8,7 +8,6 @@ import os
 from pathlib import Path
 from typing import Any
 
-from moex_spread_lab.core.constants import MAX_QUANTITY
 from moex_spread_lab.core.contracts import plugin_proof_adapter
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.data.iss.history_eligibility import history_page_is_eligible
@@ -176,11 +175,10 @@ def slice_window_through(window: dict[str, Any], day: str) -> dict[str, Any]:
 
 def _validate_proof_selection(
     cache_dir: Path, selection: dict[str, Any]
-) -> tuple[str, str, int, bool, Any]:
+) -> tuple[str, str, bool, Any]:
     asset = selection.get("asset")
     strategy = str(selection.get("strategy", "zscore_mean_reversion"))
     fill_label = str(selection.get("fill", "next_open"))
-    quantity = selection.get("quantity", 1)
     registry = discover_strategies()
     # External plugins opt in through the narrow calendar adapter set; built-in calendar
     # strategies join the same pipeline once their plugin declares the adapter contract.
@@ -197,14 +195,8 @@ def _validate_proof_selection(
         if not cached_till_date(cache_dir):
             raise W0Error("calendar history is not cached; run calendar-study first")
         raise W0Error("unknown asset, strategy or fill rule")
-    if (
-        isinstance(quantity, bool)
-        or not isinstance(quantity, int)
-        or not 1 <= quantity <= MAX_QUANTITY
-    ):
-        raise W0Error(f"contracts must be an integer between 1 and {MAX_QUANTITY}")
     assert isinstance(asset, str)
-    return asset, strategy, quantity, generic, registry
+    return asset, strategy, generic, registry
 
 
 def _resolve_proof_data_and_window(
@@ -237,7 +229,7 @@ def _resolve_proof_data_and_window(
 def run_calendar_data_proof(
     cal: Any, selection: dict[str, Any], opts: dict[str, Any]
 ) -> dict[str, Any]:
-    asset, strategy, quantity, generic, registry = _validate_proof_selection(cal.cache, selection)
+    asset, strategy, generic, registry = _validate_proof_selection(cal.cache, selection)
     pair = str(selection.get("pair"))
     tf = opts["timeframe"] or str(selection.get("timeframe", "1d"))
     through, cache = opts["through"], opts["cache"]
@@ -251,7 +243,6 @@ def run_calendar_data_proof(
             "timeframe": tf,
             "strategy": strategy,
             "fill_label": str(selection.get("fill", "next_open")),
-            "quantity": quantity,
             "slippage": float(selection.get("slippage_ticks", 1.0)),
             "raw_params": selection.get("parameters", {}),
             "generic": generic,

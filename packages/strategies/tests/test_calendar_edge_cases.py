@@ -89,5 +89,5 @@ def test_marked_ledger_accepts_concurrent_entry_dates() -> None:
     ]
     rows = [{"date": "2026-06-01", "mult": 1.0, "spread_price": 0.0, "volume_eligible": True}]
     # No exception: both same-date trades are accepted into the portfolio.
-    ledger, _marked, _cum = simulate_marked_ledger(rows, trades, 1, compact=True)
+    ledger, _marked, _cum = simulate_marked_ledger(rows, trades, compact=True)
     assert ledger  # the ledger ran and produced rows

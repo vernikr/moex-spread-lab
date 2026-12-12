@@ -89,10 +89,9 @@ def intent_snapshot(
 
 
 def _build_h1_eligible_rows(
-    window: dict[str, Any], fill: str, quantity: int
+    window: dict[str, Any], fill: str
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Annotate hourly quote causality without applying an entry-volume policy."""
-    del quantity
     is_open = fill == "open"
     h1_rows: list[dict[str, Any]] = []
     for src in window["rows"]:
@@ -157,17 +156,16 @@ def _prepare_analysis_rows(
     window: dict[str, Any],
     scope: tuple[Any, ...],
     fill: str,
-    quantity: int,
     through: str | None,
     cache: dict[str, Any] | None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     timeframe = scope[2]
     if timeframe == "1h":
         h1_cache = cache.setdefault("h1", {}) if cache is not None else None
-        h1_key = (*scope, through, fill, quantity)
+        h1_key = (*scope, through, fill)
         if h1_cache is not None and h1_key in h1_cache:
             return h1_cache[h1_key]
-        res_window, res_rows = _build_h1_eligible_rows(window, fill, quantity)
+        res_window, res_rows = _build_h1_eligible_rows(window, fill)
         prepared = _prepare_daily_eligibility(res_rows)
         if h1_cache is not None:
             h1_cache[h1_key] = (res_window, prepared)
@@ -215,7 +213,6 @@ def execute_calendar_proof(
     timeframe: str = req["timeframe"]
     strategy: str = req["strategy"]
     fill_label: str = req["fill_label"]
-    quantity: int = req["quantity"]
     slippage: float = req["slippage"]
     registry: StrategyRegistry = req["registry"]
     through: str | None = req.get("through")
@@ -234,8 +231,8 @@ def execute_calendar_proof(
     profile = {**tariff_profile(slippage), "tariff_group": ASSETS[asset]["group"]}
     scope = (asset, pair, timeframe, window.get("first_date"), window.get("last_date"))
     z_cache = cache.setdefault("z", {}) if cache is not None else None
-    z_cache_key = (*scope, through, fill, quantity)
-    window, analysis_rows = _prepare_analysis_rows(window, scope, fill, quantity, through, cache)
+    z_cache_key = (*scope, through, fill)
+    window, analysis_rows = _prepare_analysis_rows(window, scope, fill, through, cache)
     native_order = bool(window.get("native_spread_order", True))
     snapshot = intent_snapshot(
         window,
@@ -276,13 +273,12 @@ def execute_calendar_proof(
             data["benchmark"],
             profile,
             native_spread=native_order,
-            quantity=quantity,
             benchmark_dates=data["benchmark_dates"],
             terms=data["terms"][asset],
             window_rows={pair: window["rows"]},
         )
     series_cache = cache.setdefault("series", {}) if (cache is not None and metrics_only) else None
-    series_key = (*scope, through, fill, quantity) if timeframe == "1h" else (*scope, through)
+    series_key = (*scope, through, fill) if timeframe == "1h" else (*scope, through)
     payload = build_proof_payload(
         window,
         account,
@@ -292,7 +288,6 @@ def execute_calendar_proof(
             "fill_label": fill_label,
             "options": options,
             "threshold": threshold,
-            "quantity": quantity,
             "slippage": slippage,
             "terms": data["terms"][asset],
             "initial_capital": initial_capital,

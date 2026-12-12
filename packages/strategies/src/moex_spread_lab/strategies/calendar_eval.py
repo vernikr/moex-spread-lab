@@ -11,6 +11,7 @@ from moex_spread_lab.accounting.costs import side_cost
 from moex_spread_lab.core.constants import (
     DEFAULT_FAR_POINT_VALUE_RUB,
     REFERENCE_ROUND_TRIP_COST,
+    UNIT_SPREADS,
 )
 from moex_spread_lab.core.contracts import (
     CompatibilityVerdict,
@@ -35,7 +36,7 @@ from .fills import PRICE_FILLS
 from .parameter_validation import reject_unknown_options, validate_parameter_map
 
 FILLS = CALENDAR_FILLS
-_ACCOUNT_OPTS = frozenset({"native_spread", "quantity", "benchmark_dates", "terms", "window_rows"})
+_ACCOUNT_OPTS = frozenset({"native_spread", "benchmark_dates", "terms", "window_rows"})
 _EVAL_OPTS = frozenset(
     {
         "native_spread",
@@ -43,7 +44,6 @@ _EVAL_OPTS = frozenset(
         "skip_dividend_windows_in_zscore",
         "close_at_end",
         "zscore_options",
-        "quantity",
         "terms",
         "window_rows",
     }
@@ -262,7 +262,6 @@ def _fill_point(
 def trade_costs(
     profile: Mapping[str, Any] | None,
     row: dict[str, Any],
-    quantity: int,
     native_spread: bool,
     *,
     point: float | None = None,
@@ -270,7 +269,7 @@ def trade_costs(
     at_open: bool = False,
 ) -> dict[str, float]:
     if profile is None:
-        return {"reference_flat": round(REFERENCE_ROUND_TRIP_COST / 2 * quantity, 2)}
+        return {"reference_flat": round(REFERENCE_ROUND_TRIP_COST / 2, 2)}
     pt = float(point) if point is not None else float(row.get("mult", 1.0))
     near, far = _quote_legs(row, pt, at_open=at_open)
     group = profile.get("tariff_group")
@@ -279,8 +278,10 @@ def trade_costs(
         raise W0Error("Профиль затрат календаря не содержит тарифную группу актива.")
     base = {"tick_size": tick_size, "tick_value": pt * tick_size, "tariff_group": group}
     legs = [({**base, "secid": "near"}, near), ({**base, "secid": "far"}, far)]
-    unit = side_cost(profile, legs, 1, as_of=str(row["date"]), native_spread=native_spread)
-    return {key: round(val * quantity, 2) for key, val in unit.items()}
+    unit = side_cost(
+        profile, legs, UNIT_SPREADS, as_of=str(row["date"]), native_spread=native_spread
+    )
+    return {key: round(val, 2) for key, val in unit.items()}
 
 
 def _benchmark_price_at(
@@ -304,11 +305,11 @@ def _benchmark_price_at(
 def _account_single_trade(
     pair: str,
     item: dict[str, Any],
-    ctx: tuple[str, int, bool, Mapping[str, Any] | None, dict[str, float], list[str]],
+    ctx: tuple[str, bool, Mapping[str, Any] | None, dict[str, float], list[str]],
     terms_cfg: tuple[float | None, float, float | None],
     win_ctx: tuple[Sequence[dict[str, Any]] | None, dict[str, int]],
 ) -> tuple[dict[str, Any], float, float, float]:
-    label, quantity, native_spread, profile, benchmark, dates = ctx
+    label, native_spread, profile, benchmark, dates = ctx
     ref_pt, tick_size, margin_rate = terms_cfg
     w_rows, row_idx = win_ctx
     a, b = item["entry"], item["exit"]
@@ -318,12 +319,12 @@ def _account_single_trade(
     ent_pt = _fill_point(a, w_rows, row_idx, at_open=at_open_ent, ref_pt=ref_pt)
     ext_pt = _fill_point(b, w_rows, row_idx, at_open=at_open_ext, ref_pt=ref_pt)
     near_ent, far_ent = _quote_legs(a, ent_pt, at_open=at_open_ent)
-    h = g * (float(item["exit_price"]) - float(item["entry_price"])) * quantity
+    h = g * (float(item["exit_price"]) - float(item["entry_price"]))
     i = trade_costs(
-        profile, a, quantity, native_spread, point=ent_pt, tick_size=tick_size, at_open=at_open_ent
+        profile, a, native_spread, point=ent_pt, tick_size=tick_size, at_open=at_open_ent
     )
     j = trade_costs(
-        profile, b, quantity, native_spread, point=ext_pt, tick_size=tick_size, at_open=at_open_ext
+        profile, b, native_spread, point=ext_pt, tick_size=tick_size, at_open=at_open_ext
     )
     k = sum(i.values()) + sum(j.values())
     q = _benchmark_price_at(benchmark, dates, a)
@@ -333,7 +334,7 @@ def _account_single_trade(
         if margin_rate is not None
         else float(a["margin"])
     )
-    margin_rub = round(unit_margin * quantity, 2)
+    margin_rub = round(unit_margin, 2)
     m = margin_rub * (r / q - 1)
     rec = row_dict(
         _TRADE_KEYS,
@@ -342,7 +343,7 @@ def _account_single_trade(
             a["date"],
             b["date"],
             g,
-            quantity,
+            UNIT_SPREADS,
             item["entry_price"],
             item["exit_price"],
             round(h, 2),
@@ -369,7 +370,6 @@ def account_trades(
 ) -> dict[str, Any]:
     reject_unknown_options(options, _ACCOUNT_OPTS)
     native_spread = bool(options.get("native_spread", False))
-    quantity = int(options.get("quantity", 1))
     benchmark_dates: list[str] | None = options.get("benchmark_dates")
     dates = benchmark_dates if benchmark_dates is not None else sorted(benchmark)
     terms: Mapping[str, Any] | None = options.get("terms")
@@ -379,7 +379,7 @@ def account_trades(
         float(terms.get("tick_size", 1.0)) if terms else 1.0,
         float(terms["margin_rate"]) if terms and "margin_rate" in terms else None,
     )
-    ctx = (label, quantity, native_spread, profile, benchmark, dates)
+    ctx = (label, native_spread, profile, benchmark, dates)
     c = d = e = 0.0
     trades: list[dict[str, Any]] = []
     for o, p in per_pair.items():
@@ -463,7 +463,6 @@ def evaluate_variants(
     c = bool(options.get("skip_dividend_windows_in_zscore", True))
     close_at_end = bool(options.get("close_at_end", False))
     zscore_options: dict[str, Any] | None = options.get("zscore_options")
-    quantity = int(options.get("quantity", 1))
     terms = options.get("terms")
     window_rows = options.get("window_rows") or pairs
     variants: list[dict[str, Any]] = []
@@ -488,7 +487,6 @@ def evaluate_variants(
                             per_pair,
                             benchmark,
                             None,
-                            quantity=quantity,
                             terms=terms,
                             window_rows=window_rows,
                         ),
@@ -504,7 +502,6 @@ def evaluate_variants(
                         benchmark,
                         profile,
                         native_spread=native_spread,
-                        quantity=quantity,
                         terms=terms,
                         window_rows=window_rows,
                     ),

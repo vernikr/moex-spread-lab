@@ -296,7 +296,6 @@ class CalendarProofTests(unittest.TestCase):
     def test_invalid_selections_are_rejected(self):
         base = {"asset": "SR", "pair": "SRH3/SRM3"}
         for bad in (
-            {**base, "quantity": 0},
             {**base, "asset": "XX"},
             {**base, "pair": "SRM3/SRU3"},
             {**base, "strategy": "x"},

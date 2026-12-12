@@ -94,6 +94,38 @@ def capital_ready(page, amount):
     table_matches_chart(page)
 
 
+def assert_period_order(page):
+    metrics = page.locator("#period-result .result-head > span")
+    expect(metrics).to_have_count(3)
+    expect(metrics).to_contain_text(["Годовых сверх LQDT:", "Нетто", "Сверх LQDT (счёт)"])
+    expect(metrics.locator("b")).to_have_count(3)
+    assert "Вычитается годовая доходность LQDT" in metrics.first.get_attribute("title")
+
+
+def assert_rate_style(page):
+    cases = page.evaluate("""() => {
+      const e = payload.evaluation;
+      const original = e.result;
+      try {
+        return [-26.45, 42.17, 0, null].map(value => {
+          e.result = {...original, annualized_excess_pp: value};
+          renderPeriodResult();
+          const rate = document.querySelector('#period-result .result-head span b');
+          return [rate.textContent, rate.className];
+        });
+      } finally {
+        e.result = original;
+        renderPeriodResult();
+      }
+    }""")
+    assert cases == [
+        ["-26,45 п.п./год", "neg"],
+        ["+42,17 п.п./год", "pos"],
+        ["0,00 п.п./год", ""],
+        ["нет оценки", ""],
+    ]
+
+
 def run_preferences(page, url):
     requests = []
     page.context.on(
@@ -103,6 +135,8 @@ def run_preferences(page, url):
         ),
     )
     validate_dialog(page)
+    assert_period_order(page)
+    assert_rate_style(page)
     edit_parameters(page, entry=0.8, exit=0.1, lookback=6)
     size_before = page.evaluate("payload.trades[0].quantity")
     apply_settings(page, global_capital=12000)
@@ -137,6 +171,7 @@ def run_preferences(page, url):
     release_response(page)
     capital_ready(page, 12000)
     ready(page, "validation")
+    assert_period_order(page)
     assert page.evaluate("payload.trades[0].quantity") < size_before
     assert page.evaluate("payload.sizing.initial_capital_rub") == 12000
     assert page.evaluate("payload.selection.slippage_ticks") == 2.5

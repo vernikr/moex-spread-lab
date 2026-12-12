@@ -50,24 +50,35 @@ def persisted(page):
 
 
 def labels_name_the_liquid_window(page):
-    """Render the evidence block with a liquid provenance on the live page and read the label."""
-    page.evaluate(
-        """async () => {
-          const {state} = await import('/static/js/state.js');
-          const ledger = await import('/static/js/ledger.js');
-          const w = state.payload.window;
-          state.payload.provenance = {
-            ...(state.payload.provenance || {}),
-            liquid_window: {period: 'kadane_log', first_session: w.from, last_session: w.to,
-              first_index: 0, last_index: 1},
-          };
-          ledger.renderEvidence();
-        }"""
-    )
-    expect(page.locator("#ev-period")).to_contain_text(
-        "Ликвидный подпериод [L,R] (Kadane · логарифм)"
-    )
-    expect(page.locator("#ev-period")).not_to_contain_text("Вся история")
+    """The window flag is the only date range in the summary, even on a narrow chart."""
+    page.set_viewport_size({"width": 960, "height": 900})
+    page.locator("#toggle-summary").click()
+    expect(page.locator("#download-csv")).to_be_visible()
+    evidence = page.locator("#evidence")
+    flag = page.locator("#flags .flag").first
+    expect(evidence).not_to_contain_text("Вся история:")
+    expect(flag).to_contain_text("Вся история:")
+    for period, variant in (("kadane_log", "логарифм"), ("kadane_discrete", "знаки")):
+        dates = page.evaluate(
+            """async period => {
+              const ledger = await import('/static/js/ledger.js');
+              const rows = payload.series;
+              const first = rows[1].date, last = rows.at(-2).date;
+              payload.provenance.liquid_window = {
+                period, first_session: first, last_session: last,
+                first_index: 1, last_index: rows.length - 2,
+              };
+              ledger.renderEvidence();
+              ledger.renderSummary();
+              return `${first} → ${last}`;
+            }""",
+            period,
+        )
+        label = f"Ликвидный подпериод [L,R] (Kadane · {variant}): {dates}"
+        expect(evidence).not_to_contain_text("Ликвидный подпериод")
+        expect(flag).to_contain_text(label)
+        expect(flag).to_be_visible()
+        assert page.locator("#flags").evaluate("n => n.scrollWidth <= n.clientWidth")
 
 
 def scenario(browser):

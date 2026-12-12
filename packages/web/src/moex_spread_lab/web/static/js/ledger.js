@@ -144,7 +144,6 @@ export function renderEvidence() {
   const pairLabel = s.pair || p.instrument?.spread_instrument || '';
   $('evidence').classList.add('show');
   $('ev-runid').textContent = p.run_id;
-  $('ev-period').textContent = windowLabel(p.window.from, p.window.to);
   $('ev-selection').textContent = `${state.universe === 'pair_screen' ? 'пара' : 'календарь'} ${pairLabel} · ${timeframeLabel(s.timeframe || '1d')} · ${strategyLabel(s.strategy)} · ${FILL_RU[s.fill] || s.fill || ''} · размер: по свободному капиталу (${p.summary.min_quantity}–${p.summary.max_quantity} контр.) · проскальзывание ${s.slippage_ticks} т.`;
   $('ev-role').textContent = p.price_role || '';
   const prov = p.provenance || {};
@@ -372,6 +371,12 @@ export function toggleSummaryBlock() {
   $('summary-block').classList.toggle('hidden', !visible);
 }
 
+function periodMetric(label, value, text = rub(value, 2)) {
+  const item = el('span', '', label + ' ');
+  item.append(el('b', cls(value), text));
+  return item;
+}
+
 export function renderPeriodResult() {
   const e = state.payload.evaluation;
   const r = e.result;
@@ -380,15 +385,14 @@ export function renderPeriodResult() {
   elRoot.dataset.basis = e.result_basis;
   elRoot.hidden = false;
   const head = el('div', 'result-head');
-  head.append(el('strong', '', check ? 'Результат на проверке' : 'Результат на обучении'));
-  for (const [label, value] of [['Нетто', r.net_rub], ['Сверх LQDT (счёт)', r.excess_rub]]) {
-    const item = el('span', '', label + ' ');
-    item.append(el('b', cls(value), rub(value, 2)));
-    head.append(item);
-  }
-  const rate = el('span', '', `Годовых сверх LQDT: ${pp(r.annualized_excess_pp)}`);
+  const rate = periodMetric('Годовых сверх LQDT:', r.annualized_excess_pp, pp(r.annualized_excess_pp));
   rate.title = `База — весь расчётный счёт: на старте ${fmt(e.initial_capital_rub, 2)} ₽ на окно, на проверке — стоимость счёта на конец обучения. Вычитается годовая доходность LQDT за те же даты.`;
-  head.append(rate);
+  head.append(
+    el('strong', '', check ? 'Результат на проверке' : 'Результат на обучении'),
+    rate,
+    periodMetric('Нетто', r.net_rub),
+    periodMetric('Сверх LQDT (счёт)', r.excess_rub),
+  );
   const period = (label, dates, count) => `${label}: ${dates.map(displayTime).join(' — ')} (${count} набл.)`;
   const diagnostics = underwaterDiagnostics(e.account_checks, r.annualized_excess_pp != null);
   if (diagnostics) rate.title += ' ' + diagnostics;

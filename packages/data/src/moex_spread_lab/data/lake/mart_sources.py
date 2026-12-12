@@ -17,6 +17,14 @@ from moex_spread_lab.core.w0 import canonical_bytes, sha256_bytes, sha256_file
 
 from .history_reuse import HISTORY_FOLDERS as HISTORY_FOLDERS
 
+type FileIdentity = tuple[int, int, int, int, int]
+
+
+def file_identity(path: Path) -> FileIdentity:
+    """Stable cache signature: device, inode, size, mtime and ctime."""
+    stat = path.stat()
+    return (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
 
 class FileDigests:
     """Run-scoped SHA-256 memo keyed by the file's full identity, never by mtime alone.
@@ -30,18 +38,17 @@ class FileDigests:
     """
 
     def __init__(self) -> None:
-        self._known: dict[tuple[int, int, int, int, int], str] = {}
+        self._known: dict[FileIdentity, str] = {}
 
     def sha256(self, path: Path) -> str:
-        st = path.stat()
-        key = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+        key = file_identity(path)
         digest = self._known.get(key)
         if digest is None:
             started = time.time_ns()
             digest = sha256_file(path)
             # Racy-clean rule (as in git): a file changed within the timestamp tick
             # could change again without a new stat key, so never memoize it.
-            if max(st.st_mtime_ns, st.st_ctime_ns) + DIGEST_RACY_WINDOW_NS < started:
+            if max(key[3], key[4]) + DIGEST_RACY_WINDOW_NS < started:
                 self._known[key] = digest
         return digest
 

@@ -1,13 +1,16 @@
 import hashlib
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from moex_spread_lab.core.w0 import load_contracts, sha256_file
 from moex_spread_lab.data.lake.bar_types import BarSeries
 from moex_spread_lab.data.lake.legacy_series import LegacyJsonBarStore
 from moex_spread_lab.data.lake.market_store import MarketDataStore
+from moex_spread_lab.data.lake.mart_sources import FileDigests
 from moex_spread_lab.data.lake.parquet_store import ParquetBarStore
 
 
@@ -175,6 +178,63 @@ class StoreCutoverTests(unittest.TestCase):
                 legacy.read(near, columns=("begin", "open", "close", "volume")).rows,
             )
             self.assertEqual(actual, expected)
+
+    def test_atomic_same_size_same_mtime_replacement_invalidates_digest_and_store_cache(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = self._write_series(root, "NEAR", "1d", 24, [10.0, 10.5, 11.0])
+            ParquetBarStore(root).import_legacy(path)
+            store = MarketDataStore(root)
+            first = store.read(path)
+            digests = FileDigests()
+            with patch("moex_spread_lab.data.lake.mart_sources.time.time_ns", return_value=10**30):
+                digest_before = digests.sha256(path)
+            before_stat = path.stat()
+            replacement = path.with_suffix(".replacement")
+            raw = path.read_bytes()
+            updated = raw.replace(b'"close": 10.0', b'"close": 42.0', 1).replace(
+                b'"price_proxy": "10.0"', b'"price_proxy": "42.0"', 1
+            )
+            self.assertEqual(len(updated), len(raw))
+            replacement.write_bytes(updated)
+            os.utime(replacement, ns=(before_stat.st_atime_ns, before_stat.st_mtime_ns))
+            os.replace(replacement, path)
+            after_stat = path.stat()
+            self.assertEqual(after_stat.st_size, before_stat.st_size)
+            self.assertEqual(after_stat.st_mtime_ns, before_stat.st_mtime_ns)
+            self.assertNotEqual(after_stat.st_ino, before_stat.st_ino)
+            with patch("moex_spread_lab.data.lake.mart_sources.time.time_ns", return_value=10**30):
+                digest_after = digests.sha256(path)
+            self.assertNotEqual(digest_after, digest_before)
+
+            second = store.read(path)
+            self.assertEqual(first.backend, "parquet")
+            self.assertEqual(second.backend, "legacy_json")
+            self.assertEqual(second.rows[0]["close"], 42.0)
+
+    def test_in_place_same_size_edit_invalidates_json_cache(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = self._write_series(root, "NEAR", "1d", 24, [10.0, 10.5, 11.0])
+            store = MarketDataStore(root)
+            first = store.read(path)
+            before = path.stat()
+            updated = (
+                path.read_bytes()
+                .replace(b'"close": 10.0', b'"close": 42.0', 1)
+                .replace(b'"price_proxy": "10.0"', b'"price_proxy": "42.0"', 1)
+            )
+            self.assertEqual(len(updated), before.st_size)
+            path.write_bytes(updated)
+            os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns + 1_000_000_000))
+            after = path.stat()
+            self.assertEqual(after.st_ino, before.st_ino)
+            self.assertEqual(after.st_size, before.st_size)
+            self.assertNotEqual(after.st_mtime_ns, before.st_mtime_ns)
+
+            second = store.read(path)
+            self.assertEqual(first.backend, "legacy_json")
+            self.assertEqual(second.rows[0]["close"], 42.0)
 
     def test_unmatched_screen_copy_stays_on_legacy_json(self):
         with tempfile.TemporaryDirectory() as directory:

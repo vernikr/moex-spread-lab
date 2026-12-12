@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections import OrderedDict
 from collections.abc import Iterable
 from contextlib import nullcontext
@@ -10,6 +11,7 @@ from threading import Lock
 from typing import Any
 
 from moex_spread_lab.core.constants import (
+    DIGEST_RACY_WINDOW_NS,
     MARKET_STORE_CACHE_CAP,
     SHA_CACHE_CAP,
 )
@@ -19,6 +21,7 @@ from .bar_types import BarSeries, DataLakeError, resolve_h1_source
 from .io import dataset_lock
 from .legacy_series import LegacyJsonBarStore
 from .mart_reader import MartReader, acquire_mart_reader
+from .mart_sources import file_identity
 from .parquet_store import ParquetBarStore
 
 
@@ -28,7 +31,11 @@ class MarketDataStore:
     The source file stays the authority during Phase 3: a Parquet dataset is
     used only when its manifest names this exact file and its recorded legacy
     SHA-256 still matches. Otherwise callers transparently retain JSON behavior.
-    Reads hold the shared generation lock for the full selection and read.
+    Cache signatures follow ``FileDigests`` (device, inode, size, mtime and ctime),
+    so an atomic replacement invalidates even when size/mtime are preserved. Reads
+    hold the shared ``dataset_lock`` against the global generation publisher; direct
+    writers must likewise coordinate and must replace files atomically, not edit them
+    in place while a reader is hashing or decoding them.
     """
 
     def __init__(self, root: Path, lake_root: Path | None = None) -> None:
@@ -37,22 +44,24 @@ class MarketDataStore:
         self.legacy = LegacyJsonBarStore()
         self._cache: OrderedDict[tuple[Any, ...], BarSeries] = OrderedDict()
         self._cache_lock = Lock()
-        self._sha_cache: dict[tuple[str, int, int], str] = {}
+        self._sha_cache: dict[tuple[Any, ...], str] = {}
 
     def _mart_reader(self) -> MartReader | None:
         return acquire_mart_reader(self.root)
 
     def _legacy_sha256(self, legacy_path: Path) -> str:
         resolved = legacy_path.resolve()
-        st = resolved.stat()
-        sig = (str(resolved), st.st_mtime_ns, st.st_size)
-        cached = self._sha_cache.get(sig)
+        identity = file_identity(resolved)
+        sig = (str(resolved), *identity)
+        fresh = max(identity[3], identity[4]) + DIGEST_RACY_WINDOW_NS >= time.time_ns()
+        cached = None if fresh else self._sha_cache.get(sig)
         if cached is not None:
             return cached
         digest = sha256_file(resolved)
-        if len(self._sha_cache) > SHA_CACHE_CAP:
-            self._sha_cache.clear()
-        self._sha_cache[sig] = digest
+        if not fresh:
+            if len(self._sha_cache) >= SHA_CACHE_CAP:
+                self._sha_cache.clear()
+            self._sha_cache[sig] = digest
         return digest
 
     def resolve_h1(self, secid: str) -> tuple[Path | None, dict[str, Any]]:
@@ -76,21 +85,17 @@ class MarketDataStore:
         record: dict[str, Any] | None,
     ) -> tuple[Any, ...] | None:
         try:
-            stat = legacy_path.stat()
+            resolved_legacy = legacy_path.resolve()
+            legacy_identity = file_identity(resolved_legacy)
         except OSError:
             return None
-        key: tuple[Any, ...] = (
-            str(legacy_path.resolve()),
-            stat.st_mtime_ns,
-            stat.st_size,
-            columns,
-        )
+        key: tuple[Any, ...] = (str(resolved_legacy), legacy_identity, columns)
         if record is None:
             return (*key, "legacy_json")
         try:
             bars_path = self.parquet.record_path(str(record["bars_path"]))
-            bars_stat = bars_path.stat()
-            manifest_stat = self.parquet.manifest_path.stat()
+            bars_identity = file_identity(bars_path)
+            manifest_identity = file_identity(self.parquet.manifest_path)
         except (KeyError, OSError):
             return (
                 *key,
@@ -104,11 +109,9 @@ class MarketDataStore:
             record.get("dataset_id"),
             record.get("legacy_sha256"),
             record.get("parquet_sha256"),
-            manifest_stat.st_mtime_ns,
-            manifest_stat.st_size,
+            manifest_identity,
             str(bars_path.resolve()),
-            bars_stat.st_mtime_ns,
-            bars_stat.st_size,
+            bars_identity,
         )
 
     def _read_source(

@@ -12,8 +12,11 @@ from pathlib import Path
 
 import pytest
 
-from moex_spread_lab.accounting.costs import SHORTFALL_TOLERANCE
-from moex_spread_lab.core.constants import ROLLING_Z_O1_PRODUCT, SIZING_QUANTITY_CEILING
+from moex_spread_lab.core.constants import (
+    ROLLING_Z_O1_PRODUCT,
+    SHORTFALL_TOLERANCE,
+    SIZING_QUANTITY_CEILING,
+)
 
 _FASTCORE = Path(__file__).resolve().parents[2] / "core/src/moex_spread_lab/core/_fastcore.c"
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from array import array
 from copy import deepcopy
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 from moex_spread_lab.core.constants import (
     ALLOCATION_EPSILON,
@@ -15,7 +15,7 @@ from moex_spread_lab.core.constants import (
 from moex_spread_lab.core.margin import contracts_margin, pair_margin
 from moex_spread_lab.core.w0 import W0Error
 
-from .costs import TAKER_RATE_PERCENT, side_cost, tariff_profile
+from .costs import COST_COMPONENTS, TAKER_RATE_PERCENT, side_cost, tariff_profile
 from .exit_schedule import (
     ScalarAcceptedTrade,
     scalar_margin_hurdle,
@@ -25,7 +25,7 @@ from .exit_schedule import (
 from .rounding import round2
 from .volume_cap import volume_cap_quantity
 
-_COST_KEYS = ("exchange_clearing", "broker", "slippage")
+_COST_KEYS = tuple(COST_COMPONENTS)
 _COST_KEY_SET = frozenset(_COST_KEYS)
 
 
@@ -45,8 +45,7 @@ type AcceptedTrade = tuple[
     int,
     int,
 ]
-
-type ScanColumns = tuple[
+type ScanCArgs = tuple[
     list[str],
     array[float],
     array[float],
@@ -61,8 +60,43 @@ type ScanColumns = tuple[
     array[float],
     array[float],
     array[float],
-    dict[str, int],
 ]
+
+
+class ScanColumns(NamedTuple):
+    dates: list[str]
+    prices: array[float]
+    spreads: array[float]
+    points: array[float]
+    posted_units: array[float]
+    elig: array[int]
+    entry_elig: array[int]
+    exit_elig: array[int]
+    volume_caps: array[int]
+    exit_spreads: array[float]
+    exit_points: array[float]
+    exit_exchange_clearing: array[float]
+    exit_broker: array[float]
+    exit_slippage: array[float]
+    date_to_idx: dict[str, int]
+
+    def c_args(self) -> ScanCArgs:
+        return (
+            self.dates,
+            self.prices,
+            self.spreads,
+            self.points,
+            self.posted_units,
+            self.elig,
+            self.entry_elig,
+            self.exit_elig,
+            self.volume_caps,
+            self.exit_spreads,
+            self.exit_points,
+            self.exit_exchange_clearing,
+            self.exit_broker,
+            self.exit_slippage,
+        )
 
 
 def positive(value: Any, name: str) -> float:
@@ -322,26 +356,30 @@ def _get_or_build_scan_columns(
     exit_elig = array("B", (bool(r.get("exit_eligible", True)) for r in rows))
     cap_percent = float(terms.settings.entry_volume_cap_percent)
     volume_caps = array("i", (volume_cap_quantity(r, cap_percent) for r in rows))
-    exit_spreads, exit_points, exit_cost_0, exit_cost_1, exit_cost_2 = _execution_scan_columns(
-        rows, terms, exit_elig
-    )
-    date_to_idx = {d: i for i, d in enumerate(dates)}
-    cols: ScanColumns = (
-        dates,
-        prices,
-        spreads,
-        points,
-        posted_units,
-        elig,
-        entry_elig,
-        exit_elig,
-        volume_caps,
+    (
         exit_spreads,
         exit_points,
-        exit_cost_0,
-        exit_cost_1,
-        exit_cost_2,
-        date_to_idx,
+        exit_exchange_clearing,
+        exit_broker,
+        exit_slippage,
+    ) = _execution_scan_columns(rows, terms, exit_elig)
+    date_to_idx = {d: i for i, d in enumerate(dates)}
+    cols = ScanColumns(
+        dates=dates,
+        prices=prices,
+        spreads=spreads,
+        points=points,
+        posted_units=posted_units,
+        elig=elig,
+        entry_elig=entry_elig,
+        exit_elig=exit_elig,
+        volume_caps=volume_caps,
+        exit_spreads=exit_spreads,
+        exit_points=exit_points,
+        exit_exchange_clearing=exit_exchange_clearing,
+        exit_broker=exit_broker,
+        exit_slippage=exit_slippage,
+        date_to_idx=date_to_idx,
     )
     if scan_cache is not None:
         scan_cache[scan_key] = (rows, marks, _scan_terms_shape(terms), cols)
@@ -507,7 +545,7 @@ def size_proof_fast_c(
         return False
     scan_cache, scan_key = scan_cache_pair
     columns = _get_or_build_scan_columns(rows, terms, marks, scan_cache, scan_key)
-    date_to_idx = columns[-1]
+    date_to_idx = columns.date_to_idx
     packed = _pack_trade_specs(proof["trades"], date_to_idx, terms)
     if packed is None:
         return False
@@ -519,7 +557,7 @@ def size_proof_fast_c(
     funding_only = carry_settlement(proof)
     static_point = terms.reference_point if terms.native else 1.0
     ledger_or_summary, acc_tuples = fc.size_proof_metrics(
-        *columns[:-1],
+        *columns.c_args(),
         rows,
         trade_specs,
         float(initial),
@@ -562,9 +600,9 @@ def size_proof_fast_c(
             for orig_idx, _quantity, _margin in basic_accepted
         )
         hurdle = scalar_margin_hurdle(
-            basic_accepted, plans, intent_list, columns[1], date_to_idx, end_idx
+            basic_accepted, plans, intent_list, columns.prices, date_to_idx, end_idx
         ) - scalar_margin_hurdle(
-            basic_accepted, plans, intent_list, columns[1], date_to_idx, start_idx - 1
+            basic_accepted, plans, intent_list, columns.prices, date_to_idx, start_idx - 1
         )
         proof["_scalar_train_summary"] = (
             initial,

@@ -21,6 +21,7 @@ from typing import Any, NamedTuple, cast
 from moex_spread_lab.core.constants import (
     DEFAULT_SLIPPAGE_TICKS,
     MAX_SLIPPAGE_TICKS,
+    SHORTFALL_TOLERANCE,
     TAKER_RATE_COMMODITY,
     TAKER_RATE_CURRENCY,
     TAKER_RATE_DIGITAL,
@@ -38,8 +39,6 @@ from moex_spread_lab.core.w0 import W0Error
 
 COST_SCHEMA = "cost-profile.v3"
 COST_COMPONENTS = ("exchange_clearing", "broker", "slippage")
-# RUB: cash below this is float noise from the daily walk, not an unfunded account.
-SHORTFALL_TOLERANCE = 1e-7
 TARIFF_SOURCE = (
     "https://www.moex.com/s93 (fetched 2026-11-08); docs/inputs/professionalny.pdf; "
     "docs/inputs/vtb_appendix9_2026-07-31.pdf (item 3.2)"

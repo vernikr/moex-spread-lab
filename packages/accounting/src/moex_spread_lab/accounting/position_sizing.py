@@ -6,9 +6,8 @@ from copy import deepcopy
 from typing import Any
 
 from moex_spread_lab.core._fastcore_loader import load_fastcore
-from moex_spread_lab.core.constants import DATE_ISO_LEN, MAX_OPEN_TRADES
+from moex_spread_lab.core.constants import DATE_ISO_LEN, MAX_OPEN_TRADES, SHORTFALL_TOLERANCE
 
-from .costs import SHORTFALL_TOLERANCE
 from .exit_execution import (
     ExitFillInput,
     ExitFillLog,

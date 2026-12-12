@@ -55,6 +55,8 @@ DEFAULT_FAR_POINT_VALUE_RUB = 1.0  # why: default far-leg point value (rub per p
 DEFAULT_INITIAL_CAPITAL_RUB = 30_000.0  # why: starting paper capital for a single spread pilot; small enough to cap first-loss exposure while still producing a meaningful P&L signal.
 LIQUIDITY_VOLUME_FLOOR_CONTRACTS = 1  # why: issue #602 log score floors a zero pair volume at one contract so ln(r_t / r_min) stays finite; one contract is the smallest tradable quantity.
 DEFAULT_KEY_RATE = 0.14  # why: proxy risk-free / key rate used to discount collateral and size against funding cost; placeholder until broker terms are evidenced.
+EBS_UNDERCOVERED_MARGIN_RATE_ADDON = 0.02  # why: the undercovered EBS margin charge models the key rate plus two percentage points; this baseline research assumption is not an evidenced broker term.
+MAX_KEY_RATE_FRACTION = 0.5  # why: reject rates at or above 50% as likely percentage-format input instead of a fraction such as 0.14.
 
 # ---------------------------------------------------------------------------
 # Accounting — costs & margin rate (broker terms; unverified until evidenced)
@@ -86,6 +88,7 @@ DATE_ISO_LEN = (
     10  # why: length of an ISO YYYY-MM-DD date string; used to slice timestamps down to the day.
 )
 ALLOCATION_EPSILON = 1e-9  # why: slack in the integer contract-size solver so a value just within budget is not rejected by float error.
+SHORTFALL_TOLERANCE = 1e-7  # why: balances below one ten-millionth of a rouble are float noise from the daily cash walk, not an unfunded-account event; this keeps the account shortfall boundary consistent.
 SIZING_QUANTITY_CEILING = 1_000_000  # why: hard ceiling for the contract-size solver search; a size above this can never be executable, and the bound keeps an extreme budget-to-margin ratio from running an unbounded search or overflowing a platform integer.
 
 # Entry volume cap — the share of the entry candle's reference volume that a single entry may

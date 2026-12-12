@@ -6,6 +6,8 @@ import math
 
 from moex_spread_lab.core.constants import (
     DEFAULT_KEY_RATE,
+    EBS_UNDERCOVERED_MARGIN_RATE_ADDON,
+    MAX_KEY_RATE_FRACTION,
 )
 from moex_spread_lab.core.w0 import W0Error
 
@@ -28,7 +30,7 @@ def _key_rate(key_rate: object) -> float:
     rate = _finite(key_rate, "key rate")
     if rate < 0:
         raise AccountRiskError("key rate must be non-negative")
-    if rate >= 0.5:
+    if rate >= MAX_KEY_RATE_FRACTION:
         raise AccountRiskError("key rate must be a fraction such as 0.14, not a percentage")
     return rate
 
@@ -47,4 +49,4 @@ def ebs_undercovered_margin_charge(
     rate = _key_rate(key_rate)
     if not _is_int(days) or days < 0:
         raise AccountRiskError("days must be a non-negative integer")
-    return max(margin - cash, 0.0) * (rate + 0.02) * days / 365.0
+    return max(margin - cash, 0.0) * (rate + EBS_UNDERCOVERED_MARGIN_RATE_ADDON) * days / 365.0

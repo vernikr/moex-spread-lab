@@ -2,18 +2,41 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Protocol
 
 from moex_spread_lab.core.margin import margin_metadata
 from moex_spread_lab.core.w0 import run_id
 
 from .costs import cost_totals
 
+
+class _ReplayTerms(Protocol):
+    @property
+    def native(self) -> bool: ...
+
+    @property
+    def settings(self) -> Any: ...
+
+
+class ReplayReport(Protocol):
+    @property
+    def terms(self) -> _ReplayTerms: ...
+
+    accepted: list[dict[str, Any]]
+    initial: float
+    rejected: list[dict[str, Any]]
+    topup_hurdle: float
+    drawdown: float
+    shortfalls: int
+    cumulative: float
+    ledger: list[dict[str, Any]]
+
+
 AUTO_SIZING = "max_affordable"
 SIZING_POLICY = "max-affordable-volume-capped.v1"
 
 
-def report_replay(state: Any, proof: dict[str, Any], unit_id: str) -> None:
+def report_replay(state: ReplayReport, proof: dict[str, Any], unit_id: str) -> None:
     terms, trades, initial = state.terms, state.accepted, state.initial
     settings = terms.settings
     selection = proof["selection"]
@@ -101,4 +124,4 @@ def report_replay(state: Any, proof: dict[str, Any], unit_id: str) -> None:
     )
 
 
-__all__ = ["AUTO_SIZING", "SIZING_POLICY", "report_replay"]
+__all__ = ["AUTO_SIZING", "SIZING_POLICY", "ReplayReport", "report_replay"]

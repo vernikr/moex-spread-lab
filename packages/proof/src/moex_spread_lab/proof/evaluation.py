@@ -6,9 +6,8 @@ import math
 from datetime import date, datetime, time
 from typing import Any
 
-from moex_spread_lab.accounting.costs import SHORTFALL_TOLERANCE
 from moex_spread_lab.accounting.position_sizing import AUTO_SIZING
-from moex_spread_lab.core.constants import ALLOCATION_EPSILON, DATE_ISO_LEN
+from moex_spread_lab.core.constants import ALLOCATION_EPSILON, DATE_ISO_LEN, SHORTFALL_TOLERANCE
 from moex_spread_lab.core.settings import DEFAULT_INITIAL_CAPITAL_RUB, EvaluationSplit
 from moex_spread_lab.core.w0 import W0Error
 

@@ -1,6 +1,6 @@
 # MOEX ISS catalog and price-role intake
 
-`packages/data` owns a read-only MOEX ISS adapter for the futures board `RFUD` (`iss.moex.com`). It supplies the current instrument catalog and paginated candle history for offline research. Every output is written under git-ignored `data/`, is local-only under rights assumption `A-05` (`accepted_project_assumption_personal_use`), and must never be committed or redistributed.
+`packages/data` owns a read-only MOEX ISS adapter for the futures board `RFUD` (`iss.moex.com`). It supplies the current instrument catalog and paginated candle history for offline research. Intake data is local-only under rights assumption `A-05` (`accepted_project_assumption_personal_use`) and must never be committed or redistributed. Standalone command outputs are scratch artifacts: keep them outside the active `data/w1` generation, which is changed only by whole-generation publication.
 
 ## Catalog intake (`iss-intake`)
 

@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
+from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.data import cli
 from moex_spread_lab.data.cli import run
 
@@ -76,3 +77,84 @@ def test_run_dispatches_handler_and_falls_through():
         assert run(SimpleNamespace(command="smoke-probe")) == 0
         assert captured["command"] == "smoke-probe"
     assert run(SimpleNamespace(command="no-such-command")) == 2
+
+
+def test_candle_page_cache_under_generation_requires_a_dedicated_cache_directory(tmp_path):
+    with pytest.raises(W0Error, match="dedicated"):
+        cli._protect_candle_cache(tmp_path / "data/w1", tmp_path)
+    with pytest.raises(W0Error, match="page cache"):
+        cli._protect_candle_cache(tmp_path / "data/w1/candles", tmp_path)
+    cli._protect_candle_cache(tmp_path / "data/w1/candles-cache", tmp_path)
+
+
+def test_standalone_intake_outputs_cannot_bypass_generation_publication(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli, "fetch_iss_catalog", lambda **_kwargs: pytest.fail("network called"))
+    parser = _build_parser()
+
+    catalog = parser.parse_args(["iss-intake", "--output", "data/w1/current-intake.json"])
+    with pytest.raises(W0Error, match="outside data/w1"):
+        run(catalog)
+
+    candles = parser.parse_args(
+        [
+            "iss-candles",
+            "--secid",
+            "TEST",
+            "--interval",
+            "60",
+            "--from-date",
+            "2026-01-01",
+            "--till-date",
+            "2026-01-02",
+            "--output-dir",
+            "data/w1/candles",
+        ]
+    )
+    with pytest.raises(W0Error, match="outside data/w1"):
+        run(candles)
+
+    candles.output_dir = tmp_path / "scratch/candles"
+    candles.cache_dir = tmp_path / "data/w1/candles"
+    with pytest.raises(W0Error, match="page cache"):
+        run(candles)
+
+    candles.cache_dir = tmp_path / "data/w1"
+    with pytest.raises(W0Error, match="dedicated"):
+        run(candles)
+
+    benchmark = parser.parse_args(
+        [
+            "benchmark-lineage",
+            "--till-date",
+            "2026-01-02",
+            "--output",
+            "scratch/lineage.json",
+            "--cache-dir",
+            "data/w1/benchmark-cache",
+        ]
+    )
+    monkeypatch.setattr(
+        cli, "collect_benchmark_sources", lambda *_args, **_kwargs: pytest.fail("network called")
+    )
+    with pytest.raises(W0Error, match="outside data/w1"):
+        run(benchmark)
+
+
+def test_reports_and_lake_writers_cannot_target_active_generation(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    parser = _build_parser()
+    cases = (
+        ("data-inventory", ["--output", "data/w1/report.json"]),
+        ("storage-budget", ["--output", "data/w1/report.json"]),
+        ("data-verify", ["--lake-root", "data/w1"]),
+        ("data-compact", ["--lake-root", "data/w1"]),
+        (
+            "data-import-candles",
+            ["--legacy", "data/w1/candles/X_1d.json", "--lake-root", "data/w1"],
+        ),
+    )
+    for command, options in cases:
+        args = parser.parse_args([command, "--root", str(tmp_path), *options])
+        with pytest.raises(W0Error, match="outside data/w1"):
+            run(args)

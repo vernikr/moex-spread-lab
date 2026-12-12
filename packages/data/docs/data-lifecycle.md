@@ -1,8 +1,8 @@
 # Local data lifecycle and verified candidate archival
 
 `packages/data` owns the local, git-ignored market-data footprint: the on-disk
-layout, the read contract consumed by offline modules, the single-writer refresh
-invariant, and read-only storage monitoring with explicit verified archival.
+layout, the read contract consumed by offline modules, whole-generation input
+publication, and read-only storage monitoring with explicit verified archival.
 All market data is local-only under rights assumption `A-05`, must never be
 committed and is never redistributed. Paths below are relative to a run `--root`.
 
@@ -19,9 +19,40 @@ committed and is never redistributed. Paths below are relative to a run `--root`
 | `data-lake/raw/` | retained raw ISS response bodies as exact `.json.zst` files | TTL retention |
 | caller-selected root outside `data/` and `data-lake/` (e.g. `../archives`) | verified `.tar.zst` archives, receipts, plans, apply journals, catalogs | `archives_and_evidence` |
 
-The lake manifest is authoritative; a dataset record binds the dataset
-identity, row range, source-page provenance and the exact legacy path plus
-`legacy_sha256` it mirrors. Obsolete catalogs are ignored.
+## Storage authority and compatibility
+
+The normalized legacy JSON under `data/w1/candles*` remains the canonical
+refresh/build input. Global refresh validates and publishes it with source
+receipts; `build-mart` reads it to produce a derived mart. The format is still
+consumed by `MarketDataStore`, `resolve_candle_source`, and the mart builder, so
+it is not a retirement candidate while those compatibility paths remain.
+
+`data-lake/manifest.json` is authoritative only for the optional Parquet mirror:
+a dataset record binds identity, row range, source-page provenance and the exact
+legacy path plus `legacy_sha256`. `MarketDataStore` uses a registered Parquet
+copy only while that exact legacy file still matches its recorded hash; otherwise
+it falls back to JSON. `data-import-candles`, `data-verify`, and `data-compact`
+maintain this mirror. The mirror is an acceleration/compatibility backend, not a
+replacement authority for the active refresh inputs.
+
+`data/w1/mart` is a verified, immutable derived generation. `MartReader` and the
+HTTP proof/catalog routes consume it only after manifest and table verification;
+readers pin one generation rather than mixing files across publication. It is a
+serving snapshot, not a substitute for the legacy source JSON or its receipts.
+
+### Consumer inventory
+
+- Candle JSON is read by `MarketDataStore` (used by the pair screener and calendar
+  H1 readers), the shared `resolve_candle_source` / inputs-manifest path, and
+  `build_mart`. The server prefers the mart when available; JSON stays the
+  compatibility and refresh/build authority.
+- The optional Parquet mirror is consumed through `MarketDataStore` only. Its
+  `legacy_sha256` binding is checked before a read; the `data-import-candles`,
+  `data-verify`, and `data-compact` commands are its supported maintenance API.
+- The mart is consumed through `MartReader` and the `strategies.mart_sources`
+  indexes shared by proof/catalog and calendar routes. Contract rows, benchmark
+  marks, and history pages are taken from that verified snapshot when active;
+  legacy JSON/history-cache readers remain as compatibility or no-mart paths.
 
 ## Bar read contract
 
@@ -43,25 +74,37 @@ touch the network.
 
 ## Writers into `data/w1`
 
-`data/w1` changes only through the global refresh (`refresh_orchestrator`). It
-stages a candidate generation, holds the exclusive `dataset_lock`, writes
-receipts and the inputs manifest, re-verifies the required history and the
-mart, and publishes atomically. There is no other writer (#462):
+Active inputs are changed only by complete-generation publication. Global refresh
+stages a candidate, holds the exclusive `dataset_lock`, writes receipts and the
+inputs manifest, re-verifies required history and the mart, then atomically
+publishes the full generation. `build-mart` is an offline whole-generation
+publisher too: it copies/links unchanged inputs, rebuilds and verifies the mart,
+and atomically exchanges the complete `data/w1` directory. Neither command
+rewrites an active candle, contract or manifest file in place.
 
-- the legacy `data-refresh` CLI and its watermark merge (`refresh_merge.py`)
-  are retired, because they rewrote `data/w1/candles` in place, outside the
-  lock and without receipts;
-- runtime readers never fetch or write. A missing H1 series is reported as
+- The legacy `data-refresh` CLI and its watermark merge (`refresh_merge.py`)
+  are retired because they rewrote `data/w1/candles` outside the lock and
+  without receipts.
+- Runtime readers never fetch or write. A missing H1 series is reported as
   `no_local_h1_file` (or `no_local_file` for metadata-only reads), not
-  downloaded into `data/w1/candles/1h`;
-- the mart holds one copy of each `{secid}_{timeframe}` series, chosen with the
-  readers' precedence: `candles-screen`, then `candles`, then `candles/1h`.
-- the candidate generation hard-links unchanged inputs from the serving
-  `data/w1` and the legacy history caches (it copies only where links are
-  unsupported, e.g. across filesystems). Every write into a candidate or
-  `data/w1` must therefore **replace** the path (`atomic_write_bytes`/`_json`,
-  temp file + `os.replace`, or create-only), never open an existing file for
-  writing: an in-place write would change the serving generation too (#466).
+  downloaded into `data/w1/candles/1h`.
+- The mart holds one copy of each `{secid}_{timeframe}` series, chosen with the
+  shared reader precedence: `candles-screen`, then `candles`, then `candles/1h`.
+- Unchanged source files are hard-linked into a candidate where supported (and
+  copied across filesystems). Any write to a linked candidate path must use
+  atomic replacement (`atomic_write_bytes`/`_json`, temp file + `os.replace`)
+  or create-only semantics; never open an existing file for writing. Otherwise
+  the active generation would change through the shared inode (#466).
+- `iss-intake`, `iss-candles`, `benchmark-lineage`, inventory reports and
+  storage-budget reports are standalone tools, not generation publishers. Their
+  output paths must stay outside `data/w1`; the CLI rejects attempts to write
+  there. The `benchmark-lineage` source cache must also stay outside the active
+  generation. The resumable ISS candle-page cache may live under a dedicated
+  `*-cache` directory (the default is `data/w1/candles-cache`), never beside
+  serving candle files; cache pages are replaced atomically. Cache contents are
+  rebuildable and are not canonical candle inputs. The in-repository `scripts/`
+  tree has no direct active-generation writer; any future script must preserve
+  the same boundary. External writers to active `data/w1` are unsupported.
 
 ISS page-cache rules used by the refresh:
 

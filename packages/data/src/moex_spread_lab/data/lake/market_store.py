@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from collections.abc import Iterable
+from contextlib import nullcontext
 from pathlib import Path
 from threading import Lock
 from typing import Any
@@ -15,6 +16,7 @@ from moex_spread_lab.core.constants import (
 from moex_spread_lab.core.w0 import sha256_file
 
 from .bar_types import BarSeries, DataLakeError, resolve_h1_source
+from .io import dataset_lock
 from .legacy_series import LegacyJsonBarStore
 from .mart_reader import MartReader, acquire_mart_reader
 from .parquet_store import ParquetBarStore
@@ -26,6 +28,7 @@ class MarketDataStore:
     The source file stays the authority during Phase 3: a Parquet dataset is
     used only when its manifest names this exact file and its recorded legacy
     SHA-256 still matches. Otherwise callers transparently retain JSON behavior.
+    Reads hold the shared generation lock for the full selection and read.
     """
 
     def __init__(self, root: Path, lake_root: Path | None = None) -> None:
@@ -128,26 +131,28 @@ class MarketDataStore:
         return self.legacy.read(legacy_path, columns=requested_columns)
 
     def read(self, legacy_path: Path, *, columns: Iterable[str] | None = None) -> BarSeries:
-        requested_columns = tuple(columns) if columns is not None else None
-        mart = self._mart_reader()
-        if mart is not None:
-            return mart.read(legacy_path, columns=requested_columns)
-        try:
-            record = self.parquet.record_for_legacy_path(legacy_path)
-        except DataLakeError:
-            record = None
-        key = self._cache_key(legacy_path, requested_columns, record)
-        if key is not None:
-            with self._cache_lock:
-                cached = self._cache.get(key)
-                if cached is not None:
+        lock = dataset_lock(self.root) if self.root.is_dir() else nullcontext()
+        with lock:
+            requested_columns = tuple(columns) if columns is not None else None
+            mart = self._mart_reader()
+            if mart is not None:
+                return mart.read(legacy_path, columns=requested_columns)
+            try:
+                record = self.parquet.record_for_legacy_path(legacy_path)
+            except DataLakeError:
+                record = None
+            key = self._cache_key(legacy_path, requested_columns, record)
+            if key is not None:
+                with self._cache_lock:
+                    cached = self._cache.get(key)
+                    if cached is not None:
+                        self._cache.move_to_end(key)
+                        return cached
+            series = self._read_source(legacy_path, requested_columns, record)
+            if key is not None:
+                with self._cache_lock:
+                    self._cache[key] = series
                     self._cache.move_to_end(key)
-                    return cached
-        series = self._read_source(legacy_path, requested_columns, record)
-        if key is not None:
-            with self._cache_lock:
-                self._cache[key] = series
-                self._cache.move_to_end(key)
-                while len(self._cache) > MARKET_STORE_CACHE_CAP:
-                    self._cache.popitem(last=False)
-        return series
+                    while len(self._cache) > MARKET_STORE_CACHE_CAP:
+                        self._cache.popitem(last=False)
+            return series

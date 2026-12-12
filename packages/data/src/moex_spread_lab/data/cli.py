@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from moex_spread_lab.core.w0 import W0Error, write_json
@@ -36,7 +37,38 @@ def _emit(payload: Any) -> None:
     print(json.dumps(payload, ensure_ascii=False, sort_keys=True))
 
 
+def _protect_active_generation_output(path: Path, root: Path | None = None) -> None:
+    """Keep standalone reports/intake outside the atomically published W1 generation."""
+    target = path.resolve() if path.is_absolute() else (Path.cwd() / path).resolve()
+    generation = ((root or Path.cwd()).resolve() / "data/w1").resolve()
+    if target.is_relative_to(generation):
+        raise W0Error(
+            "standalone output must be outside data/w1; active inputs are published by global refresh"
+        )
+
+
+def _protect_candle_cache(path: Path, root: Path | None = None) -> None:
+    """Keep candle-page caches outside serving paths and isolated if kept under data/w1."""
+    target = path.resolve() if path.is_absolute() else (Path.cwd() / path).resolve()
+    resolved_root = (root or Path.cwd()).resolve()
+    generation = (resolved_root / "data/w1").resolve()
+    source_dirs = (
+        generation / "candles",
+        generation / "candles-screen",
+        generation / "candles/1h",
+    )
+    if any(target.is_relative_to(directory) for directory in source_dirs):
+        raise W0Error("candle page cache must not be stored in a serving candle source directory")
+    if target.is_relative_to(generation):
+        relative = target.relative_to(generation)
+        if not relative.parts or not relative.parts[0].endswith("-cache"):
+            raise W0Error(
+                "a candle page cache under data/w1 must use a dedicated *-cache directory"
+            )
+
+
 def _run_iss_intake(args: Any) -> int:
+    _protect_active_generation_output(args.output)
     result = fetch_iss_catalog(
         base_url=args.base_url, board=args.board, near_secid=args.near, far_secid=args.far
     )
@@ -54,6 +86,8 @@ def _run_iss_intake(args: Any) -> int:
 
 
 def _run_iss_candles(args: Any) -> int:
+    _protect_active_generation_output(args.output_dir)
+    _protect_candle_cache(args.cache_dir)
     results: list[dict[str, Any]] = []
     for secid in args.secid:
         for interval in args.interval:
@@ -98,6 +132,8 @@ def _run_iss_candles(args: Any) -> int:
 
 
 def _run_benchmark_lineage(args: Any) -> int:
+    _protect_active_generation_output(args.output)
+    _protect_active_generation_output(args.cache_dir)
     raw_sources, source_reports = collect_benchmark_sources(
         args.cache_dir, args.from_date, args.till_date, args.delay_seconds
     )
@@ -126,6 +162,8 @@ def _run_benchmark_lineage(args: Any) -> int:
 
 
 def _run_data_inventory(args: Any) -> int:
+    if args.output:
+        _protect_active_generation_output(args.output, args.root)
     result = build_data_inventory(args.root, include_hashes=args.hashes, inspect_json=not args.fast)
     if args.output:
         write_json(args.output, result)
@@ -144,6 +182,8 @@ def _run_data_inventory(args: Any) -> int:
 
 
 def _run_storage_policy(args: Any) -> int:
+    if args.output:
+        _protect_active_generation_output(args.output, args.root)
     try:
         result = storage_budget(args.root, args.archives_root, args.max_allocated_bytes)
         if args.output:
@@ -180,6 +220,7 @@ def _run_data_archive(args: Any) -> int:
 
 def _run_import_candles(args: Any) -> int:
     lake_root = args.lake_root if args.lake_root.is_absolute() else args.root / args.lake_root
+    _protect_active_generation_output(lake_root, args.root)
     store = ParquetBarStore(args.root, lake_root)
     records: list[dict[str, Any]] = []
     for legacy in args.legacy:
@@ -214,6 +255,7 @@ _LAKE_KEYS = (
 def _run_lake_maintenance(args: Any) -> int:
     root = args.root.resolve()
     lake_root = args.lake_root if args.lake_root.is_absolute() else root / args.lake_root
+    _protect_active_generation_output(lake_root, root)
     store = ParquetBarStore(root, lake_root)
     output = (
         store.verify_all() if args.command == "data-verify" else store.compact(force=args.force)

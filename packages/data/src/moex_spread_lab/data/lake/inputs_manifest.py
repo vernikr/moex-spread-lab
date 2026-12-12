@@ -345,6 +345,12 @@ def write_inputs_manifest(
     generated_at: str = "",
     as_of: str | None = None,
 ) -> dict[str, Any]:
+    target = manifest_path(root)
+    active_manifest = root.resolve() / "data/w1/inputs-manifest.json"
+    if target == active_manifest:
+        raise DataLakeError(
+            "the active inputs manifest is published only with a complete data/w1 generation"
+        )
     payload = build_inputs_manifest(
         root,
         registry=registry,
@@ -352,7 +358,7 @@ def write_inputs_manifest(
         generated_at=generated_at,
         as_of=as_of,
     )
-    atomic_write_json(manifest_path(root), payload)
+    atomic_write_json(target, payload)
     return payload
 
 

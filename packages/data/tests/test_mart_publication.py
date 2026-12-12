@@ -173,6 +173,30 @@ def test_market_store_rejects_incomplete_mart_instead_of_fallback(tmp_path):
         MarketDataStore(tmp_path).read(tmp_path / "data/w1/candles/NEAR_1d.json")
 
 
+def test_market_store_wraps_reads_in_shared_generation_lock(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+
+    from moex_spread_lab.data.lake import market_store
+
+    source = tmp_path / "source.json"
+    source.write_text("{}")
+    calls = []
+    marker = {"read": True}
+
+    @contextmanager
+    def observe_lock(root, *, exclusive=False):
+        calls.append((root, exclusive))
+        yield
+
+    store = market_store.MarketDataStore(tmp_path)
+    monkeypatch.setattr(market_store, "dataset_lock", observe_lock)
+    monkeypatch.setattr(store, "_mart_reader", lambda: None)
+    monkeypatch.setattr(store, "_read_source", lambda *_args: marker)
+
+    assert store.read(source) == marker
+    assert calls == [(tmp_path, False)]
+
+
 def _refresh_options():
     return {
         "registry": [{"pair_id": "NEAR/FAR", "near": "NEAR", "far": "FAR"}],

@@ -5,8 +5,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from moex_spread_lab.core.w0 import canonical_bytes
 from moex_spread_lab.data import universe as _universe
+from moex_spread_lab.data.lake.bar_types import DataLakeError
 from moex_spread_lab.data.lake.inputs_manifest import (
     INPUTS_MANIFEST_SCHEMA,
     build_inputs_manifest,
@@ -62,6 +65,18 @@ def test_build_inputs_manifest_is_byte_reproducible(tmp_path: Path) -> None:
     assert manifest_path(tmp_path).is_file()
     loaded = read_inputs_manifest(tmp_path)
     assert loaded == first
+
+
+def test_standalone_manifest_writer_cannot_replace_active_generation_manifest(
+    tmp_path: Path,
+) -> None:
+    active = tmp_path / "data/w1/inputs-manifest.json"
+    active.parent.mkdir(parents=True)
+    active.write_bytes(b"published generation manifest")
+
+    with pytest.raises(DataLakeError, match="complete data/w1 generation"):
+        write_inputs_manifest(tmp_path)
+    assert active.read_bytes() == b"published generation manifest"
 
 
 def test_class_a_and_b_not_applicable_not_counted_as_missing(tmp_path: Path) -> None:

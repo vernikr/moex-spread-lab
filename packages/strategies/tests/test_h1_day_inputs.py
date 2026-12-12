@@ -28,7 +28,6 @@ def _state(native=False):
         source_rows=source,
         near_rows=near,
         far_rows=far,
-        gate=5 if native else 15,
         terms={"mult": 10},
         config={"convergence": True},
         expiry_date=date(2026, 3, 19),
@@ -78,13 +77,8 @@ def test_daily_inputs_match_uncached_rows_and_preserve_bar_liquidity(native, mon
             == (state.expiry_date - date.fromisoformat(row["session_date"])).days
         )
     assert rows[0]["near_close"] != rows[1]["near_close"]
-    assert [r["liquidity_cumulative"] for r in rows] == (
-        [3, 8, 3, 8] if native else [10, 25, 10, 25]
-    )
-    assert [r["liquidity_cumulative_before"] for r in rows] == (
-        [0, 3, 0, 3] if native else [0, 10, 0, 10]
-    )
-    assert [r["volume_eligible"] for r in rows] == [False, True, False, True]
+    assert [r["min_volume"] for r in rows] == ([3, 5, 3, 5] if native else [10, 5, 10, 5])
+    assert [r["volume_eligible"] for r in rows] == [True] * 4
 
 
 @pytest.mark.parametrize("missing", ["fx", "benchmark"])
@@ -96,7 +90,7 @@ def test_missing_prior_daily_evidence_does_not_advance_liquidity(missing):
         state.benchmark_dates = ["2026-01-05"]
     assert h1_windows._build_single_h1_row(state, "2026-01-05T10:00:00") is None
     assert state.day_inputs == {}
-    assert not state.cum_near and not state.cum_far and not state.prev_bar_vol
+    assert not state.prev_bar_vol
 
 
 def test_context_does_not_leak_to_another_window():

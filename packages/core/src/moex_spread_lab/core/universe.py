@@ -5,7 +5,7 @@ Keep this module dependency-free so it stays safe to import from Layer 0.
 
 from __future__ import annotations
 
-from .settings import DEFAULT_INITIAL_CAPITAL_RUB, MAX_QUANTITY, MIN_DAILY_VOLUME
+from .settings import DEFAULT_INITIAL_CAPITAL_RUB, MAX_QUANTITY
 
 PAIR_UNIVERSE = "pair_screen"
 CALENDAR_UNIVERSE = "calendar_native"
@@ -33,6 +33,5 @@ __all__ = [
     "CONTRACT_GROUP",
     "DEFAULT_INITIAL_CAPITAL_RUB",
     "MAX_QUANTITY",
-    "MIN_DAILY_VOLUME",
     "PAIR_UNIVERSE",
 ]

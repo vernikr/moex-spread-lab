@@ -84,7 +84,11 @@ from proof_fixtures import fixture
 # Re-recorded for #602 review: validation results now also report annualized return over
 # the whole liquid window [L, R] (annualized_returns()["window"]). Verified: removing that
 # single additive key reproduces the previous digest exactly; no trade or selection moved.
-NUMERIC_DIGEST = "4e62b2f8d6f4171575486e1d94871241bc138df3b679b64d08b9090c59feaa1d"
+# Re-recorded for #658: the calendar 100-contract volume threshold is removed (liquidity
+# is the bar volume as is). Verified against df83e991: the normalized payload differs only in the
+# retired window labels liquidity_gate, liquidity_gate_unit, liquidity_rule, min_daily_volume_rule
+# and liquidity_volume_label; every trade, aggregate and selected parameter is unchanged.
+NUMERIC_DIGEST = "7d7b6fdea3f2a4bb46324851b07eaf6d80cb98dc27bdcc3506caff890a3a7bfe"
 ROUND_DIGITS = 9
 
 

@@ -313,7 +313,7 @@ def test_build_result_through_ignores_post_cutoff_thin_volume_and_funding_gaps(
     cutoff = days[30].isoformat()
     late_day = days[-1].isoformat()
 
-    # Inject post-through thin volume (< MIN_DAILY_VOLUME) on CNYRUBF and GLDRUBF candles.
+    # Inject post-through thin volume (a few contracts per bar) on CNYRUBF and GLDRUBF candles.
     for secid in ("CNYRUBF", "GLDRUBF"):
         candle_path = tmp_path / "data/w1/candles" / f"{secid}_1d.json"
         doc = json.loads(candle_path.read_text(encoding="utf-8"))

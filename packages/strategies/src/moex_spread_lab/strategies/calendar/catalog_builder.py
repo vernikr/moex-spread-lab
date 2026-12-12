@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from moex_spread_lab.core.settings import MIN_DAILY_VOLUME
-
 from .contracts import ASSETS, FILL_LABELS, STRATEGIES
 
 
@@ -37,11 +35,6 @@ def build_h1_catalog(
                         "native_fallback_reason": window["native_fallback_reason"],
                         "has_native_spread_volume": window["has_native_spread_volume"],
                         "liquidity_source": window["liquidity_source"],
-                        "liquidity_gate": window["liquidity_gate"],
-                        "liquidity_gate_unit": window["liquidity_gate_unit"],
-                        "liquidity_volume_label": window["liquidity_volume_label"],
-                        "liquidity_rule": window["liquidity_rule"],
-                        "min_daily_volume_rule": window["liquidity_gate"],
                         "session_count": window["session_count"],
                     }
                     for window in windows
@@ -57,7 +50,6 @@ def build_h1_catalog(
         "notes": [
             "Для 1h используются только точные пересечения локальных часовых баров; дневные свечи не подставляются.",
             "Нативный spread H1 имеет приоритет при наличии достаточной синхронной истории; иначе цена явно помечена как синтетический far − near proxy.",
-            "Proxy gate считает объём обеих ног по синхронизированным часовым отметкам отдельно от нативного spread-volume gate.",
         ],
     }
 
@@ -105,15 +97,6 @@ def enrich_proof_window_and_notes(
             "has_native_spread_volume": window.get("has_native_spread_volume", True),
             "observations": len(window["rows"]),
             "liquidity_source": window.get("liquidity_source", "native_daily_spread_volume"),
-            "liquidity_gate": window.get("liquidity_gate", MIN_DAILY_VOLUME),
-            "liquidity_gate_unit": window.get("liquidity_gate_unit", "контр./день"),
-            "liquidity_volume_label": window.get(
-                "liquidity_volume_label", "минимальный дневной объём нативного спреда"
-            ),
-            "liquidity_rule": window.get(
-                "liquidity_rule",
-                f"Нативный spread-volume не менее {MIN_DAILY_VOLUME} контрактов в день.",
-            ),
             "native_fallback_reason": window.get("native_fallback_reason"),
             "session_count": window.get("session_count"),
         }
@@ -129,7 +112,6 @@ def enrich_proof_window_and_notes(
         )
         payload["notes"] = [
             source_note,
-            window["liquidity_rule"],
             "Сигналы и исполнения используют только свечи 1h; дневные цены не подставляются. next_open использует открытие следующего доступного синхронизированного часового бара.",
             "RUONIA для каждого часового бара — последняя дневная запись строго до его торговой даты; дневной ряд не интерполируется и не размножается как отдельные часовые наблюдения.",
             "Стоимость пункта валютных фьючерсов берётся по последней доступной дневной FX-истории строго до торговой даты бара.",

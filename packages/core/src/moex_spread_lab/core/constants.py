@@ -34,7 +34,6 @@ ROLLING_Z_RECOMPUTE_PERIOD = 1024  # why: sliding z re-derives its sums from scr
 # ---------------------------------------------------------------------------
 # Core — research settings, identity, grid math (shared single source)
 # ---------------------------------------------------------------------------
-MIN_DAILY_VOLUME = 100  # why: minimum daily spread volume for a contract to be tradable; below this it is too thin to fill reliably.
 MAX_QUANTITY = 50  # why: largest fixed contract quantity per leg a replay accepts when the size is set explicitly; a cap on that input axis, not a position or exposure limit for max-affordable sizing.
 MAX_RESEARCH_CAPITAL_RUB = 1_000_000_000.0  # why: ceiling on research-mode initial capital; above this the backtest no longer represents the small-account pilot.
 MIN_RESEARCH_CAPITAL_RUB = 0.01  # why: floor on research capital input (one kopeck); smaller is a data-entry error, not a real allocation.

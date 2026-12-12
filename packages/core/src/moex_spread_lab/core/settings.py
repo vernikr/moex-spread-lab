@@ -47,9 +47,6 @@ from moex_spread_lab.core.constants import (
     # Redundant aliases keep the historical settings export for downstream modules.
     MAX_QUANTITY as MAX_QUANTITY,
 )
-from moex_spread_lab.core.constants import (
-    MIN_DAILY_VOLUME as MIN_DAILY_VOLUME,
-)
 
 from .margin import MARGIN_METHOD, margin_metadata
 from .search_settings import (

@@ -41,8 +41,6 @@ _H1_ROW_KEYS = (
     "spread_trades",
     "spread_last_trade",
     "min_volume",
-    "liquidity_cumulative_before",
-    "liquidity_cumulative",
     "prior_bar_volume",
     "volume_eligible",
     "signal_eligible",
@@ -59,7 +57,7 @@ _H1_ROW_KEYS = (
     "far_price_raw",
     "spread_open",
 )
-_H1_WINDOW_KEYS = "pair spread_instrument near far first_date last_date near_expiry rows observations timeframe price_source price_source_label native_fallback_reason has_native_spread_volume native_spread_order liquidity_source liquidity_gate liquidity_gate_unit liquidity_volume_label liquidity_rule session_count source_hashes"
+_H1_WINDOW_KEYS = "pair spread_instrument near far first_date last_date near_expiry rows observations timeframe price_source price_source_label native_fallback_reason has_native_spread_volume native_spread_order liquidity_source session_count source_hashes"
 _SOURCE_KEYS = "near_candles_sha256 far_candles_sha256"
 
 
@@ -69,7 +67,6 @@ class _H1BuildState:
     source_rows: dict[str, dict[str, Any]]
     near_rows: dict[str, dict[str, Any]]
     far_rows: dict[str, dict[str, Any]]
-    gate: float
     terms: dict[str, Any]
     config: dict[str, Any]
     expiry_date: date
@@ -83,13 +80,10 @@ class _H1BuildState:
     day_inputs: dict[str, tuple[str | None, float, str, str | None, float | None, int]] = field(
         default_factory=dict
     )
-    cum_native: dict[str, float] = field(default_factory=dict)
-    cum_near: dict[str, float] = field(default_factory=dict)
-    cum_far: dict[str, float] = field(default_factory=dict)
     prev_bar_vol: dict[str, float] = field(default_factory=dict)
 
 
-def _step_h1_cum_liquidity(
+def _step_h1_volume(
     st: _H1BuildState,
     s_day: str,
     stamp: str,
@@ -97,32 +91,26 @@ def _step_h1_cum_liquidity(
     fr: dict[str, Any],
     near_open_raw: float,
     far_open_raw: float,
-) -> tuple[float, float, float, Any, float, float, float]:
+) -> tuple[float, float, float, Any, float]:
+    """Spread close/open, this bar's volume (never negative), its raw value and the prior bar's."""
     if st.is_native:
         a = st.source_rows[stamp]
         g = float(a["close"])
         h = float(a["open"]) if a["open"] is not None else far_open_raw - near_open_raw
         b = max(0.0, float(a.get("volume") or 0.0))
-        c = st.cum_native.get(s_day, 0.0)
-        d = c + b
-        i = st.prev_bar_vol.get(s_day, 0.0)
-        st.cum_native[s_day] = d
+        prior = st.prev_bar_vol.get(s_day, 0.0)
         st.prev_bar_vol[s_day] = b
-        return g, h, b, a.get("volume"), c, d, i
+        return g, h, b, a.get("volume"), prior
     o, p = float(nr["close"]), float(fr["close"])
     g = p - o
     h = far_open_raw - near_open_raw
     e, f = nr.get("volume"), fr.get("volume")
     b = min(float(e), float(f)) if e is not None and f is not None else 0.0
-    j, k = st.cum_near.get(s_day, 0.0), st.cum_far.get(s_day, 0.0)
-    c = min(j, k)
     m = float(e) if e is not None else 0.0
     n = float(f) if f is not None else 0.0
-    st.cum_near[s_day], st.cum_far[s_day] = j + m, k + n
-    d = min(st.cum_near[s_day], st.cum_far[s_day])
-    i = st.prev_bar_vol.get(s_day, 0.0)
+    prior = st.prev_bar_vol.get(s_day, 0.0)
     st.prev_bar_vol[s_day] = min(m, n)
-    return g, h, b, None, c, d, i
+    return g, h, b, None, prior
 
 
 def _resolve_day_inputs(
@@ -172,12 +160,12 @@ def _h1_row_values(st: _H1BuildState, stamp: str, *, full: bool = True) -> tuple
     d, g = b * a, c * a
     if d <= 0 or g <= 0:
         return None
-    j, k, m, t, u, n, v = _step_h1_cum_liquidity(st, s_day, stamp, nr, fr, e, f)
+    j, k, m, t, v = _step_h1_volume(st, s_day, stamp, nr, fr, e, f)
     if not full:
         pair_margin(d, g)  # keep the fail-closed margin-input validation, discard the value
         return ()
     p, q = j * a, k * a
-    r = n >= st.gate and m > 0
+    r = m > 0
     return (
         stamp,
         stamp,
@@ -201,8 +189,6 @@ def _h1_row_values(st: _H1BuildState, stamp: str, *, full: bool = True) -> tuple
         None,
         None,
         m,
-        u,
-        n,
         v,
         r,
         True,
@@ -274,7 +260,9 @@ def build_intraday_window(
         return None
     native_rows: dict[str, Any] = b["rows"] if b else {}
     native_common = [a for a in common if a in native_rows]
-    is_native, source_rows, m, gate, n, o, p = select_h1_source_mode(native_common, b, k)
+    is_native, source_rows, native_error, liquidity_source = select_h1_source_mode(
+        native_common, b, k
+    )
     i = daily_window["near_expiry"]
     expiry_date = date.fromisoformat(i)
     config = ASSETS[asset]
@@ -286,7 +274,6 @@ def build_intraday_window(
         source_rows=source_rows,
         near_rows=near_rows,
         far_rows=far_rows,
-        gate=gate,
         terms=data["terms"][asset],
         config=config,
         expiry_date=expiry_date,
@@ -322,14 +309,10 @@ def build_intraday_window(
             "Нативные часовые свечи календарного спреда"
             if is_native
             else "Синтетический прокси far − near по синхронизированным часовым свечам ног",
-            m,
+            native_error,
             is_native,
             is_native,
-            n,
-            gate,
-            "контр./сессию",
-            o,
-            p,
+            liquidity_source,
             len({stamp[:10] for stamp in accepted}),
             j,
         ),

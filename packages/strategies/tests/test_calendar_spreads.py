@@ -150,7 +150,6 @@ def _proof_window(rows: list[dict]) -> dict:
         "rows": rows,
         "timeframe": "1d",
         "price_source": "native_daily_spread",
-        "liquidity_gate": 100,
         "has_native_spread_volume": True,
     }
 
@@ -381,15 +380,12 @@ class ProofPayloadTests(unittest.TestCase):
 
     def test_h1_fill_bar_eligibility_and_unknown_session_slice_invalidation(self):
         h1_win = {
-            "liquidity_gate": 100,
             "rows": [
                 {
                     "date": "2026-02-02T10:00:00",
                     "session_date": "2026-02-02",
                     "min_volume": 150,
                     "volume_eligible": True,
-                    "liquidity_cumulative": 150,
-                    "liquidity_cumulative_before": 0,
                     "prior_bar_volume": 0,
                 },
                 {
@@ -397,8 +393,6 @@ class ProofPayloadTests(unittest.TestCase):
                     "session_date": "2026-02-02",
                     "min_volume": 0,
                     "volume_eligible": False,
-                    "liquidity_cumulative": 150,
-                    "liquidity_cumulative_before": 150,
                     "prior_bar_volume": 150,
                 },
                 {
@@ -406,8 +400,6 @@ class ProofPayloadTests(unittest.TestCase):
                     "session_date": "2026-02-02",
                     "min_volume": 150,
                     "volume_eligible": True,
-                    "liquidity_cumulative": 300,
-                    "liquidity_cumulative_before": 150,
                     "prior_bar_volume": 0,
                 },
                 {
@@ -416,8 +408,6 @@ class ProofPayloadTests(unittest.TestCase):
                     "min_volume": 150,
                     "volume_eligible": True,
                     "has_open_quote": False,
-                    "liquidity_cumulative": 450,
-                    "liquidity_cumulative_before": 300,
                     "prior_bar_volume": 150,
                 },
             ],
@@ -432,7 +422,6 @@ class ProofPayloadTests(unittest.TestCase):
 
         unk_win = {
             "timeframe": "1h",
-            "liquidity_gate": 100,
             "has_native_spread_volume": True,
             "rows": [
                 {
@@ -440,7 +429,6 @@ class ProofPayloadTests(unittest.TestCase):
                     "session_date": "2026-02-02",
                     "min_volume": 150,
                     "spread_volume": 150,
-                    "liquidity_cumulative": 150,
                     "margin": 5000.0,
                 },
                 {
@@ -448,7 +436,6 @@ class ProofPayloadTests(unittest.TestCase):
                     "session_date": "2026-02-02",
                     "min_volume": 0,
                     "spread_volume": None,
-                    "liquidity_cumulative": 150,
                     "margin": 5000.0,
                 },
                 {
@@ -456,7 +443,6 @@ class ProofPayloadTests(unittest.TestCase):
                     "session_date": "2026-02-03",
                     "min_volume": 150,
                     "spread_volume": 150,
-                    "liquidity_cumulative": 150,
                     "margin": 5000.0,
                 },
             ],
@@ -466,7 +452,6 @@ class ProofPayloadTests(unittest.TestCase):
         self.assertNotIn("tradable_every_day", sliced)
         self.assertEqual(len(sliced["rows"]), 2)
         self.assertIsNone(sliced["rows"][1]["spread_volume"])
-        self.assertEqual(sliced["rows"][1]["liquidity_cumulative"], 150)
 
     def test_evaluate_variants_propagates_quantity_to_reference_flat_round_trip(self):
         rows = [

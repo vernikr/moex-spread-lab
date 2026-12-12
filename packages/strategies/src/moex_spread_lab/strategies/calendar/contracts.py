@@ -16,7 +16,6 @@ from moex_spread_lab.core.constants import (
     MIN_H1_CALENDAR_OBSERVATIONS as MIN_H1_CALENDAR_OBSERVATIONS,
 )
 from moex_spread_lab.core.margin import MARGIN_RATE
-from moex_spread_lab.core.settings import MIN_DAILY_VOLUME
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.data.universe.assets import (
     ASSETS as ASSETS,
@@ -59,10 +58,6 @@ HISTORY_FROM = "2022-06-01"
 ZSCORE_OPTIONS = ZSCORE_CALENDAR_OPTIONS
 STRATEGIES = ("convergence_to_ruonia", "zscore_mean_reversion")
 FILL_LABELS = tuple(label for label, _delay, _fill in FILLS)
-
-
-MIN_H1_NATIVE_SESSION_VOLUME = MIN_DAILY_VOLUME
-MIN_H1_PROXY_LEG_SESSION_VOLUME = MIN_DAILY_VOLUME
 
 
 def spread_id(near: str, far: str) -> str:

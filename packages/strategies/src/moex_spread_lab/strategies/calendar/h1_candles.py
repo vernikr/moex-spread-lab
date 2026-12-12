@@ -14,8 +14,6 @@ from ..calendar_eval import row_dict
 from ..mart_sources import active_mart
 from .contracts import (
     MIN_H1_CALENDAR_OBSERVATIONS,
-    MIN_H1_NATIVE_SESSION_VOLUME,
-    MIN_H1_PROXY_LEG_SESSION_VOLUME,
 )
 
 _CANDLE_KEYS = "begin open close volume"
@@ -182,26 +180,11 @@ def read_h1_candles(
 
 def select_h1_source_mode(
     native_common: list[str], native_source: dict[str, Any] | None, native_error: str | None
-) -> tuple[bool, dict[str, dict[str, Any]], str | None, float, str, str, str]:
+) -> tuple[bool, dict[str, dict[str, Any]], str | None, str]:
+    """Native hourly spread when it overlaps enough, otherwise the matched leg proxy."""
     if len(native_common) >= MIN_H1_CALENDAR_OBSERVATIONS and native_source is not None:
-        return (
-            True,
-            native_source["rows"],
-            None,
-            MIN_H1_NATIVE_SESSION_VOLUME,
-            "native_spread_session_volume",
-            "минимум дневного объёма нативного спреда",
-            "Сумма объёма свечей нативного календарного спреда за сессию; каждый часовой бар исполним только при достаточном объёме.",
-        )
+        return True, native_source["rows"], None, "native_spread_volume"
     a = native_error or (
         "native_h1_insufficient_overlap" if native_source else "native_h1_unavailable"
     )
-    return (
-        False,
-        {},
-        a,
-        MIN_H1_PROXY_LEG_SESSION_VOLUME,
-        "matched_near_far_session_volume",
-        "минимум суммарных объёмов синхронных баров обеих ног за сессию",
-        "Прокси far − near: минимум суммарных объёмов ближней и дальней ноги на синхронных часовых отметках; бар исполним при объёме обеих ног.",
-    )
+    return False, {}, a, "matched_near_far_volume"

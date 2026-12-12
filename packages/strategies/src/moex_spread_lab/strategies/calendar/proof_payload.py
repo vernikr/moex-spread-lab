@@ -7,7 +7,7 @@ from typing import Any
 
 from moex_spread_lab.accounting.costs import TAKER_RATE_PERCENT
 from moex_spread_lab.core._fastcore_loader import clean_obj
-from moex_spread_lab.core.settings import DEFAULT_INITIAL_CAPITAL_RUB, MIN_DAILY_VOLUME
+from moex_spread_lab.core.settings import DEFAULT_INITIAL_CAPITAL_RUB
 
 from .contracts import ASSETS
 from .proof_ledger import (
@@ -239,7 +239,6 @@ def build_proof_payload(
     ledger, summary = _accumulate_trades(ctx, trades, compact=False)
     payload["window"].update(
         {
-            "min_daily_volume_rule": window.get("liquidity_gate", MIN_DAILY_VOLUME),
             "excluded_volume_observations": sum(
                 not r.get("volume_eligible", (r.get("min_volume") or 0) > 0) for r in rows
             ),

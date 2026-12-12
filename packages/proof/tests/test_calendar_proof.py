@@ -216,8 +216,7 @@ def assert_h1_proxy_window(testcase: unittest.TestCase, proof: dict[str, Any]) -
     testcase.assertEqual(window["price_source"], "synthetic_leg_proxy")
     testcase.assertEqual(window["native_fallback_reason"], "no_local_h1_file")
     testcase.assertFalse(window["has_native_spread_volume"])
-    testcase.assertEqual(window["liquidity_source"], "matched_near_far_session_volume")
-    testcase.assertEqual(window["liquidity_gate_unit"], "контр./сессию")
+    testcase.assertEqual(window["liquidity_source"], "matched_near_far_volume")
     testcase.assertNotIn("min_liquidity_volume", window)
     testcase.assertNotIn("tradable_every_session", window)
     testcase.assertEqual(len(proof["series"]), 36)
@@ -225,7 +224,7 @@ def assert_h1_proxy_window(testcase: unittest.TestCase, proof: dict[str, Any]) -
     testcase.assertTrue(all(row["spread_volume"] is None for row in proof["series"]))
     testcase.assertEqual(proof["series"][0]["ruonia_rate_date"], "2022-01-01")
     testcase.assertEqual(proof["series"][0]["benchmark_mark_date"], "2022-12-12")
-    testcase.assertTrue(any(not row["volume_eligible"] for row in proof["series"]))
+    testcase.assertTrue(all(row["volume_eligible"] for row in proof["series"]))
     testcase.assertTrue(all(row["signal_eligible"] for row in proof["series"]))
     # Daily mark rounding can differ from the per-trade rounded sum by one kopeck.
     testcase.assertLessEqual(abs(proof["summary"]["ledger_reconciliation_rub"]), 0.01)
@@ -316,7 +315,7 @@ class CalendarProofTests(unittest.TestCase):
         with self.assertRaises(W0Error):
             research_run(service, {"asset": "SR", "pair": "nope"}, optimize=False)
 
-    def test_h1_native_spread_has_priority_and_uses_its_own_session_volume_gate(self):
+    def test_h1_native_spread_has_priority_and_uses_its_own_bar_volume(self):
         _write_h1_candles(self.root, "candles", "SRH3", _h1_rows("near", 100))
         _write_h1_candles(self.root, "candles", "SRM3", _h1_rows("far", 100))
         _write_h1_candles(self.root, "candles", "SRH3SRM3", _h1_rows("spread", 5))
@@ -325,11 +324,10 @@ class CalendarProofTests(unittest.TestCase):
         self.assertEqual(window["price_source"], "native_h1_spread")
         self.assertTrue(window["has_native_spread_volume"])
         self.assertTrue(window["native_spread_order"])
-        self.assertEqual(window["liquidity_source"], "native_spread_session_volume")
-        self.assertEqual(window["liquidity_gate"], 100)
+        self.assertEqual(window["liquidity_source"], "native_spread_volume")
         self.assertNotIn("min_liquidity_volume", window)
         self.assertNotIn("tradable_every_session", window)
-        self.assertTrue(all(not r["volume_eligible"] for r in window["rows"]))
+        self.assertTrue(all(r["volume_eligible"] for r in window["rows"]))
         self.assertTrue(all(r["signal_eligible"] for r in window["rows"]))
         self.assertEqual(window["rows"][0]["spread_volume"], 5)
         self.assertNotEqual(window["rows"][0]["spread_price"], 1000.0)
@@ -372,7 +370,7 @@ class CalendarProofTests(unittest.TestCase):
             if window["pair"] == "SRH3/SRM3"
         )
         self.assertEqual(catalog_window["price_source"], "synthetic_leg_proxy")
-        self.assertEqual(catalog_window["liquidity_source"], "matched_near_far_session_volume")
+        self.assertEqual(catalog_window["liquidity_source"], "matched_near_far_volume")
 
         request = {
             "universe": "calendar_native",
@@ -386,7 +384,6 @@ class CalendarProofTests(unittest.TestCase):
         proof = research_run(service, request, optimize=False)
         self.assertEqual(proof["selection"]["timeframe"], "1h")
         self.assertEqual(proof["window"]["price_source"], "synthetic_leg_proxy")
-        self.assertEqual(proof["window"]["liquidity_gate_unit"], "контр./сессию")
         self.assertEqual(proof["summary"]["ledger_reconciliation_rub"], 0.0)
         self.assertEqual(
             proof["summary"]["closed_trades"],

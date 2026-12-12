@@ -300,18 +300,6 @@ export function buildSeries({
       color: (L[r.date]?.mark_pnl_rub ?? 0) >= 0 ? CHART_TRADE_WIN_COLOR : CHART_TRADE_LOSS_COLOR,
     })),
   );
-  const rule = state.payload.window.min_daily_volume_rule;
-  if (rule != null && !isIntraday(state.payload.selection?.timeframe)) {
-    volSeries.createPriceLine({
-      price: rule,
-      color: COLORS.loss,
-      lineStyle: CHART_LINE_STYLE_DASHED,
-      lineWidth: CHART_LINE_WIDTH_REFERENCE,
-      axisLabelVisible: true,
-      title: 'правило',
-    });
-  }
-
   let fundSeries = null;
   if (fundPane) {
     fundSeries = fundPane.addSeries(LWC.HistogramSeries, {

@@ -29,7 +29,6 @@ from .carry_route import funding_inputs
 from .pair_plugins import PairPluginRoute
 from .pair_route import check_sizing_request, prepare_native, prepare_pair
 from .payload_tools import (
-    UNIT_QUANTITY,
     benchmark_marks,
     catalog_payload,
     load_instruments,
@@ -91,9 +90,6 @@ def _intent_request(request: Any, registry: Any, settings: Any) -> dict[str, Any
     )
     return {
         **request,
-        # The calendar research layer still speaks contracts; a proof always asks for the
-        # unit spread and lets funded sizing choose the real count.
-        "quantity": UNIT_QUANTITY,
         "slippage_ticks": settings.slippage_ticks,
         **({} if "fill" in request else {"fill": default_fill}),
     }
@@ -190,7 +186,7 @@ def prepare_automatic(
 
         if strategy in carry_proof_plugin_ids(registry) and (
             not isinstance(request, dict)
-            or cast(dict[str, Any], request).get("quantity") not in (None, 1)
+            or cast(dict[str, Any], request).get("quantity") is not None
         ):
             raise W0Error("Запрос не соответствует подготовленному автоматическому размеру carry.")
         unit = replay(

@@ -2,7 +2,7 @@
 
 from .catalog import catalog
 from .inputs import ScreenerError, ScreenerInputs, _pair, _session_volumes, pair_price_inputs
-from .runner import STRATEGIES, _parameters, build_result, execution_settings
+from .runner import STRATEGIES, _parameters, build_result, execution_settings, slippage_setting
 
 __all__ = [
     "STRATEGIES",
@@ -15,4 +15,5 @@ __all__ = [
     "catalog",
     "execution_settings",
     "pair_price_inputs",
+    "slippage_setting",
 ]

@@ -52,7 +52,7 @@ class PairPluginRoute:
             or req.get("strategy") != self.plugin.strategy_id
             or req.get("universe") != PAIR_UNIVERSE
             or req.get("pair") != pair_id
-            or req.get("quantity") not in (None, 1)
+            or req.get("quantity") is not None
         ):
             raise W0Error("Запрос не соответствует подготовленному окну плагина.")
 

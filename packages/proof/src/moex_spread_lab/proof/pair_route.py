@@ -28,8 +28,8 @@ from moex_spread_lab.strategies.pair_mean_reversion.engine import AnalyticsError
 from moex_spread_lab.strategies.pair_screener import (
     _pair,
     _parameters,
-    execution_settings,
     pair_price_inputs,
+    slippage_setting,
 )
 from moex_spread_lab.strategies.pair_screener import (
     catalog as _pair_catalog,
@@ -444,7 +444,7 @@ def prepare_pair(
         template: bool = False,
     ) -> dict[str, Any]:
         execution = {
-            "slippage_ticks": execution_settings(request)["slippage_ticks"],
+            "slippage_ticks": slippage_setting(request),
             "sizing_intents": True,
             "fill": pair_fill(request, strategy, default_price_fill=settings.price_fill),
             "initial_capital_rub": settings.initial_capital_rub,

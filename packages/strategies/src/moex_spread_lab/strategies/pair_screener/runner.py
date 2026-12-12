@@ -43,6 +43,7 @@ __all__ = [
     "pair_price_inputs",
     "read_settings",
     "run_mean_reversion_baseline",
+    "slippage_setting",
     "tariff_profile",
 ]
 
@@ -67,21 +68,28 @@ def _parameters(selection: dict[str, Any], strategy: str) -> dict[str, float | i
         raise ScreenerError(str(exc)) from exc
 
 
-def execution_settings(selection: dict[str, Any]) -> dict[str, float | int]:
-    slippage, quantity = selection.get("slippage_ticks", 1.0), selection.get("quantity", 1)
+def slippage_setting(selection: dict[str, Any]) -> float:
+    """Validated slippage in ticks per leg and side; it does not depend on contract count."""
+    slippage = selection.get("slippage_ticks", 1.0)
     if (
         isinstance(slippage, bool)
         or not isinstance(slippage, (int, float))
         or not 0 <= slippage <= 10
     ):
         raise ScreenerError("slippage должен быть 0–10 тиков на ногу и сторону")
+    return float(slippage)
+
+
+def execution_settings(selection: dict[str, Any]) -> dict[str, float | int]:
+    slippage = slippage_setting(selection)
+    quantity = selection.get("quantity", 1)
     if (
         isinstance(quantity, bool)
         or not isinstance(quantity, int)
         or not 1 <= quantity <= MAX_QUANTITY
     ):
         raise ScreenerError(f"контрактов на ногу должно быть целым числом от 1 до {MAX_QUANTITY}")
-    return {"slippage_ticks": float(slippage), "quantity": quantity}
+    return {"slippage_ticks": slippage, "quantity": quantity}
 
 
 @dataclass

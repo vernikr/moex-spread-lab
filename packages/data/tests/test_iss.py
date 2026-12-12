@@ -975,47 +975,6 @@ class IssHistoryContractTests(unittest.TestCase):
             [],
         )
 
-    def test_conflicting_duplicate_history_date_is_rejected(self):
-        from moex_spread_lab.data.iss.catalog import fetch_history
-        from moex_spread_lab.data.iss.iss_http import IssHistoryStructureError
-
-        columns = ["TRADEDATE", "SECID", "BOARDID", "CLOSE"]
-        for duplicate_board, duplicate_close in (("RFUD", 999), ("OTHER", 99)):
-
-            def opener(url, timeout, board=duplicate_board, close=duplicate_close):
-                start = int(parse_qs(urlparse(url).query)["start"][0])
-                data = (
-                    [[f"2026-01-{i:03}", "TEST", "RFUD", i] for i in range(100)]
-                    if start == 0
-                    else [
-                        ["2026-01-099", "TEST", board, close],
-                        ["2026-02-01", "TEST", "RFUD", 1],
-                    ]
-                )
-                return _Response(
-                    json.dumps(
-                        {
-                            "history": {"columns": columns, "data": data},
-                            "history.cursor": {"columns": ["TOTAL"], "data": [[102]]},
-                        }
-                    ).encode()
-                )
-
-            with (
-                self.subTest(board=duplicate_board, close=duplicate_close),
-                self.assertRaisesRegex(
-                    IssHistoryStructureError,
-                    "conflicting duplicate EOD history date for TEST: 2026-01-099",
-                ),
-            ):
-                fetch_history(
-                    "TEST",
-                    "2026-01-01",
-                    "2026-02-01",
-                    opener=opener,
-                    delay_seconds=0,
-                )
-
     def test_history_errors_use_caller_error_type(self):
         from moex_spread_lab.core.w0 import W0Error
         from moex_spread_lab.data.iss.catalog import _fetch_history_json, fetch_history

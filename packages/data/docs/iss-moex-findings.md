@@ -23,8 +23,14 @@ These observations are not permission to manufacture missing bars or funding.
 
 ## Envelopes are not inventories
 
-* History `.../history/engines/futures/markets/forts/boards/RFUD/securities/{sec}.json`
+* History `.../history/engines/futures/markets/forts/securities/{sec}.json`
   has `TRADEDATE`, `SECID`, `BOARDID`, `NUMTRADES`, `VOLUME`, `SETTLEPRICE`.
+  The request identifies a SECID and market, not a BOARDID; rows retain their
+  published board identity. Downstream EOD consumers require one row per
+  `TRADEDATE`, so pagination validates the cursor total against raw rows first,
+  then collapses only exact duplicate rows on the same date. If any field differs
+  (including `BOARDID`, `SECID`, `SETTLEPRICE` or `SWAPRATE`), intake fails as
+  structurally ambiguous: there is no last-row-wins or implicit board preference.
   Actual paginated rows, not endpoints alone, establish the observed inventory.
 * `history ... /dates` and live `... /candleborders` are availability envelopes,
   not lists of expected rows. CRU3 history spanned 2022-11-02–2023-09-21;

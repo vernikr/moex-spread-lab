@@ -13,7 +13,9 @@ import {
   TIP_EDGE_MARGIN_PX,
   TIP_EDGE_MARGIN_Y_PX,
 } from './constants.js';
-import { $, apiStream, el, emit, finishProgress, fmt, pp, startProgress, updateProgressChannel } from './dom.js';
+import { $, apiStream, el, finishProgress, fmt, pp, startProgress, updateProgressChannel } from './dom.js';
+import { EVENTS, emit } from './events.js';
+import { generations } from './generation.js';
 import { settingsKey, state } from './state.js';
 import { activeInputs, groupSpec, pointError, sharedInputs } from './strategy-plans.js';
 
@@ -149,20 +151,20 @@ export function showGroupReading(plateau) {
 export function stopProfile() {
   clearTimeout(state.profileTimer);
   state.profileTimer = null;
-  state.profileVersion++;
+  const version = generations.profile.next();
   state.profileController?.abort();
   state.profileController = null;
   state.profileKey = '';
   finishProgress('plateau');
+  return version;
 }
 
 export function refreshGroupProfile(delay = GROUP_PROFILE_DELAY_MS) {
   if (!state.sharedStrategy || !state.checked.size) return;
   const { body, key } = groupSpec();
   if (state.profileKey === key) return;
-  stopProfile();
+  const version = stopProfile();
   state.profileKey = key;
-  const version = state.profileVersion;
   const error = pointError(sharedInputs());
   if (error) {
     paintGroupLamps(null, error, 'invalid');
@@ -181,7 +183,7 @@ export function refreshGroupProfile(delay = GROUP_PROFILE_DELAY_MS) {
     );
     try {
       const r = await apiStream('/api/proof/plateau', { ...body, dataset_epoch: state.datasetEpoch }, controller.signal, ev => {
-        if (version !== state.profileVersion) return;
+        if (!generations.profile.isCurrent(version)) return;
         const pctVal = Math.round(ev.percent || 0);
         updateProgressChannel(
           'plateau',
@@ -192,9 +194,9 @@ export function refreshGroupProfile(delay = GROUP_PROFILE_DELAY_MS) {
         );
         setGroupState('loading', `${ev.label || 'Светофор группы…'} (${pctVal}%)`);
       });
-      if (version !== state.profileVersion) return;
+      if (!generations.profile.isCurrent(version)) return;
       if (settingsKey(r) !== settingsKey()) {
-        emit('moex:stale-settings');
+        emit(EVENTS.STALE_SETTINGS);
         return;
       }
       if (r.plateau) {
@@ -209,12 +211,12 @@ export function refreshGroupProfile(delay = GROUP_PROFILE_DELAY_MS) {
         );
       }
     } catch (e) {
-      if (version === state.profileVersion) {
+      if (generations.profile.isCurrent(version)) {
         state.profileKey = '';
         paintGroupLamps(null, 'Не удалось рассчитать светофор группы: ' + e.message, 'unavailable');
       }
     } finally {
-      if (version === state.profileVersion) {
+      if (generations.profile.isCurrent(version)) {
         state.profileController = null;
         finishProgress('plateau');
       }

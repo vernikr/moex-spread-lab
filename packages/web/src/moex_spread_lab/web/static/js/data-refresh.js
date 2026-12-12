@@ -1,9 +1,9 @@
 import { FX_SWAP_SUPPORTED_FROM } from './constants.js';
 import { $, api, apiStream, el } from './dom.js';
+import { generations } from './generation.js';
 
 let controller = null;
 let refreshBlocked = true;
-let statusRequest = 0;
 const REASONS = {
   candle_history_calendar_difference: 'Календарные даты свечей и дневных итогов различаются. Оба источника проверены отдельно; дата клиринга и нулевая ставка из этого не выводятся.',
   candle_history_unverified: 'Дневные свечи не удалось сверить с опубликованными итогами. Прежний набор сохранён.',
@@ -65,13 +65,13 @@ function updateDisabled() {
 export async function syncRefreshButtonStatus({ preserveReport = false } = {}) {
   const btn = $('refresh-all-data');
   if (!btn || controller) return;
-  const request = ++statusRequest;
+  const request = generations.status.next();
   refreshBlocked = true;
   updateDisabled();
   if (!preserveReport) $('refresh-data-status').textContent = 'Проверка состояния обновления…';
   try {
     const info = await api('/api/data/refresh/status');
-    if (request !== statusRequest || controller) return;
+    if (!generations.status.isCurrent(request) || controller) return;
     refreshBlocked = !!info.running || !!info.offline_only;
     updateDisabled();
     if (!preserveReport) renderReport(info.last_report);
@@ -85,7 +85,7 @@ export async function syncRefreshButtonStatus({ preserveReport = false } = {}) {
     $('refresh-data-coverage').textContent = cov
       ? `Пары с доступными дневными свечами: ${cov.pairs_ready} из ${cov.pairs_total}. Последняя дата среди часовых рядов: ${cov.h1_till || '—'}. Покрытие отдельных рядов различается.${cov.contracts_missing?.length ? ` Неполные спецификации: ${cov.contracts_missing.join(', ')}. Расчёт этих контрактов недоступен.` : ''}` : '';
   } catch (_) {
-    if (request !== statusRequest || controller) return;
+    if (!generations.status.isCurrent(request) || controller) return;
     refreshBlocked = true;
     updateDisabled();
     $('refresh-data-status').textContent += ' Не удалось проверить состояние обновления. Откройте настройки повторно.';
@@ -98,7 +98,7 @@ export function bindDataRefresh(onApplied) {
     if (controller || refreshBlocked) return;
     const cancel = $('cancel-refresh-data');
     const out = $('refresh-data-status');
-    ++statusRequest;
+    generations.status.next();
     controller = new AbortController();
     updateDisabled();
     cancel.hidden = false;

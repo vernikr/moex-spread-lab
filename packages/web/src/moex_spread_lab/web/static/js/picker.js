@@ -21,7 +21,8 @@ import {
   SPLIT_RESIZE_STEP_PCT,
 } from './constants.js';
 import { diagnosticCode } from './data-reasons.js';
-import { $, GROUP_RU, el, emit } from './dom.js';
+import { $, GROUP_RU, el } from './dom.js';
+import { EVENTS, emit } from './events.js';
 import { refreshGroupProfile } from './plateau-lamps.js';
 import { currentPair, pairHasLocalData, state, targetKey } from './state.js';
 import {
@@ -119,7 +120,7 @@ function openLeaf(key, preferred = '', run = true) {
     row.querySelector('button').setAttribute('aria-current', String(on));
   }
   refreshChecks();
-  if (run) emit('moex:schedule', 0);
+  if (run) emit(EVENTS.SCHEDULE, 0);
 }
 
 export function findAvailableBranch(preferredKey = '') {
@@ -146,7 +147,7 @@ export function openBranch(key, wanted = '', strategy = '', run = true) {
       row.querySelector('button')?.setAttribute('aria-current', String(on));
     }
     refreshChecks();
-    emit('moex:unavailable', { pair: sorted[0]?.meta || null });
+    emit(EVENTS.UNAVAILABLE, { pair: sorted[0]?.meta || null });
     return false;
   }
   openLeaf(selected.key, strategy, run);

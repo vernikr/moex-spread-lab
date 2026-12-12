@@ -4,6 +4,7 @@ import {
   PROGRESS_PERCENT_MIN,
 } from './constants.js';
 import { $, finishProgress } from './dom.js';
+import { generations } from './generation.js';
 import {
   calendarStrategySupported,
   currentPair,
@@ -180,7 +181,7 @@ export function tuneButton(busy = state.tuning, pctVal = null) {
 
 export function cancelSearch() {
   if (!state.tuning) return;
-  state.searchVersion++;
+  generations.search.next();
   state.searchController?.abort();
   state.searchController = null;
   state.tuning = false;

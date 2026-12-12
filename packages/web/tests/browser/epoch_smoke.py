@@ -33,7 +33,9 @@ def scenario(browser):
         doc["rows"][0]["close"] += 0.01
         source.write_text(json.dumps(doc))
         publish_fixture_mart(root)
-        page.evaluate("document.dispatchEvent(new CustomEvent('moex:schedule', {detail: 0}))")
+        page.evaluate(
+            "import('/static/js/events.js').then(({ EVENTS, emit }) => emit(EVENTS.SCHEDULE, 0))"
+        )
         page.wait_for_function(
             "old => import('/static/js/state.js').then(m => m.state.datasetEpoch !== old)",
             arg=old,

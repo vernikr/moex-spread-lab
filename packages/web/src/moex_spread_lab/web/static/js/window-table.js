@@ -8,7 +8,9 @@ import {
   PROGRESS_WINDOWS_TAU_MS,
   WINDOW_READINGS_DELAY_MS,
 } from './constants.js';
-import { $, FILL_RU, apiStream, cls, el, emit, finishProgress, fmt, signed, startProgress, underwaterDiagnostics, updateProgressChannel } from './dom.js';
+import { $, FILL_RU, apiStream, cls, el, finishProgress, fmt, signed, startProgress, underwaterDiagnostics, updateProgressChannel } from './dom.js';
+import { EVENTS, emit } from './events.js';
+import { generations } from './generation.js';
 import { diagnosticCode, shortReason } from './data-reasons.js';
 import { settingsKey, state, strategyLabel, targetKey } from './state.js';
 import { proofPlanKey } from './strategy-plans.js';
@@ -172,20 +174,20 @@ export function paintWindowReadings() {
 }
 
 export function stopWindowReadings() {
+  const version = generations.windows.next();
   clearTimeout(state.windowReadTimer);
   state.windowReadTimer = null;
-  state.windowReadVersion++;
   state.windowReadController?.abort();
   state.windowReadController = null;
   finishProgress('windows');
   const wl = $('window-label');
   if (wl) wl.textContent = windowHeading();
+  return version;
 }
 
 export function refreshWindowReadings(delay = WINDOW_READINGS_DELAY_MS) {
-  stopWindowReadings();
+  const version = stopWindowReadings();
   paintWindowReadings();
-  const version = state.windowReadVersion;
   const branch = state.branchId;
   state.windowReadTimer = setTimeout(async () => {
     const pending = (state.branches.get(branch)?.children || [])
@@ -208,14 +210,14 @@ export function refreshWindowReadings(delay = WINDOW_READINGS_DELAY_MS) {
     $('window-label').textContent = `${baseLabel} · 0/${pending.length}`;
     try {
       const r = await apiStream('/api/proof/windows', { requests: pending.map(p => p.req), dataset_epoch: state.datasetEpoch }, controller.signal, ev => {
-        if (version !== state.windowReadVersion || branch !== state.branchId) return;
+        if (!generations.windows.isCurrent(version) || branch !== state.branchId) return;
         const pctVal = Math.round(ev.percent || 0);
         updateProgressChannel('windows', ev.percent || 0, ev.label || `Окна: ${ev.done}/${ev.total}`);
         $('window-label').textContent = `${baseLabel} · ${ev.done}/${ev.total} (${pctVal}%)`;
       });
-      if (version !== state.windowReadVersion || branch !== state.branchId) return;
+      if (!generations.windows.isCurrent(version) || branch !== state.branchId) return;
       if (settingsKey(r) !== settingsKey()) {
-        emit('moex:stale-settings');
+        emit(EVENTS.STALE_SETTINGS);
         return;
       }
       for (const reading of r.rows) {
@@ -224,14 +226,14 @@ export function refreshWindowReadings(delay = WINDOW_READINGS_DELAY_MS) {
       }
       paintWindowReadings();
     } catch (e) {
-      if (version === state.windowReadVersion) {
+      if (generations.windows.isCurrent(version)) {
         for (const p of pending) {
           if (state.windowSnapshots.get(p.leaf.key) === p.previous) rememberWindow(p.req, { status: 'unavailable', reason: e.message }, p.common);
         }
         paintWindowReadings();
       }
     } finally {
-      if (version === state.windowReadVersion) {
+      if (generations.windows.isCurrent(version)) {
         state.windowReadController = null;
         finishProgress('windows');
         $('window-label').textContent = windowHeading();

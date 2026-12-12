@@ -9,7 +9,9 @@ import {
   PERCENT_BASE,
 } from './constants.js';
 import { bindDataRefresh, syncRefreshButtonStatus } from './data-refresh.js';
-import { $, api, bindBackdropClose, el, emit, pct, status } from './dom.js';
+import { $, api, bindBackdropClose, el, pct, status } from './dom.js';
+import { EVENTS, emit, on } from './events.js';
+import { generations } from './generation.js';
 import { buildPicker, findAvailableBranch, openBranch } from './picker.js';
 import { refreshGroupProfile, stopProfile } from './plateau-lamps.js';
 import { installStrategyRegistry, pairAvailability, settingsKey, state, supportsCalendar, targetKey } from './state.js';
@@ -33,7 +35,7 @@ function setSegmentedTimeframe(id, silent = false) {
   }
   /* Review gen.1: the header switch is always visible, so a click must persist
    * the interval right away instead of waiting for the settings dialog. */
-  if (changed && !silent) emit('moex:switch-timeframe', valid);
+  if (changed && !silent) emit(EVENTS.SWITCH_TIMEFRAME, valid);
 }
 
 export function installTimeframeOptions(items) {
@@ -184,7 +186,7 @@ async function refreshCatalog() {
     cancelSearch();
     state.windowReadings.clear();
     clearGroup();
-    emit('moex:invalidate');
+    emit(EVENTS.INVALIDATE);
   }
   state.catalog = nextCatalog;
   state.datasetEpoch = nextCatalog.dataset_epoch;
@@ -203,16 +205,16 @@ async function refreshCatalog() {
   }
   state.leafId = '';
   const fallbackMeta = (target?.pair && pairAvailability(target.pair)) || state.catalog?.pair_screen?.pairs?.[0] || null;
-  emit('moex:unavailable', { pair: fallbackMeta });
+  emit(EVENTS.UNAVAILABLE, { pair: fallbackMeta });
   return false;
 }
 
 export async function refreshGlobalSettings(force = false) {
   if (state.savingSettings) return;
-  const rev = ++state.settingRevision;
+  const rev = generations.settings.next();
   try {
     const x = await api('/api/settings');
-    if (rev !== state.settingRevision || state.savingSettings) return;
+    if (!generations.settings.isCurrent(rev) || state.savingSettings) return;
     const changed = setPreferences(x);
     if (force && !changed && state.sharedStrategy) {
       stopProfile();
@@ -220,7 +222,7 @@ export async function refreshGlobalSettings(force = false) {
     }
     if (state.catalog && (changed || force)) {
       const hasAvailable = await refreshCatalog();
-      if (hasAvailable) emit('moex:schedule', 0);
+      if (hasAvailable) emit(EVENTS.SCHEDULE, 0);
     }
   } catch (e) {
     status(e.message);
@@ -246,7 +248,7 @@ export function bindSettings(runShow) {
   const trials = $('global-optuna-trials');
   trials.value = String(state.preferences.optuna_trials ?? DEFAULT_OPTUNA_TRIALS);
   trials.addEventListener('change', () => {
-    emit('moex:switch-optuna-trials', Number(trials.value));
+    emit(EVENTS.SWITCH_OPTUNA_TRIALS, Number(trials.value));
   });
   fill.replaceChildren(
     ...[
@@ -371,12 +373,12 @@ export function bindSettings(runShow) {
       dlg.close();
       return;
     }
-    ++state.settingRevision;
+    generations.settings.next();
     state.savingSettings = true;
     submit.disabled = $('cancel-settings').disabled = true;
     $('settings-error').textContent = '';
     cancelSearch();
-    emit('moex:invalidate');
+    emit(EVENTS.INVALIDATE);
     let saved = false;
     try {
       const x = await api('/api/settings', payload);
@@ -404,10 +406,10 @@ export function bindSettings(runShow) {
   window.addEventListener('storage', e => {
     if (e.key === SETTINGS_EVENT_KEY) void refreshGlobalSettings();
   });
-  document.addEventListener('moex:switch-timeframe', async e => {
+  on(EVENTS.SWITCH_TIMEFRAME, async e => {
     await persistPreferences({ timeframe: e.detail || '1d' }, runShow);
   });
-  document.addEventListener('moex:switch-optuna-trials', async e => {
+  on(EVENTS.SWITCH_OPTUNA_TRIALS, async e => {
     await persistPreferences({ optuna_trials: Number(e.detail) || DEFAULT_OPTUNA_TRIALS }, runShow);
   });
   document.addEventListener('visibilitychange', () => {

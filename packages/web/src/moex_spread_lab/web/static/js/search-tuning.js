@@ -13,7 +13,9 @@ import {
   PROGRESS_SEARCH_START_PCT,
   PROGRESS_SEARCH_STEP_PCT,
 } from './constants.js';
-import { $, apiStream, el, emit, finishProgress, fmt, pp, signed, startProgress, status, updateProgressChannel } from './dom.js';
+import { $, apiStream, el, finishProgress, fmt, pp, signed, startProgress, status, updateProgressChannel } from './dom.js';
+import { EVENTS, emit } from './events.js';
+import { generations } from './generation.js';
 import { refreshChecks } from './picker.js';
 import { paintPlateaus, refreshGroupProfile, showGroupReading, stopProfile } from './plateau-lamps.js';
 import { refreshGlobalSettings } from './settings-modal.js';
@@ -163,9 +165,9 @@ async function startTuning(runShow) {
   if ((!explicit && !state.leaves.get(state.leafId)?.enabled) || state.tuning) return;
   const request = { ...(explicit ? sharedRequest() : currentRequest()), optimize_strategy: true, price_fill: state.preferences.price_fill };
   stopWindowReadings();
-  if (!explicit) emit('moex:invalidate');
-  const id = ++state.searchVersion;
-  const fresh = () => id === state.searchVersion;
+  if (!explicit) emit(EVENTS.INVALIDATE);
+  const id = generations.search.next();
+  const fresh = () => generations.search.isCurrent(id);
   const controller = new AbortController();
   state.searchController = controller;
   state.searchUsesChecks = explicit;

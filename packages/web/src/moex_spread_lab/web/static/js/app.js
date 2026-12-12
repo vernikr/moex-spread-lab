@@ -13,6 +13,8 @@ import {
 import { applyNormHint, buildCharts, destroyCharts, fitChartsToVisibleArea } from './charts.js';
 import { buildShortfallBanner, diagnosticCode, intakeCommandFor } from './data-reasons.js';
 import { $, api, apiStream, bindBackdropClose, el, finishProgress, fmt, signed, startProgress, startWaiting, status, updateProgressChannel } from './dom.js';
+import { EVENTS, emit, on } from './events.js';
+import { generations } from './generation.js';
 import { copyRunId, downloadCsv, renderPeriodResult, renderEvidence, renderSummary, renderTable, toggleSummaryBlock } from './ledger.js';
 import { buildPicker, findAvailableBranch, initColumnResizers, openBranch } from './picker.js';
 import { paintPlateaus } from './plateau-lamps.js';
@@ -56,13 +58,14 @@ function invalidateProof(fromSearch = false) {
   if (state.catalog && state.leafId) paintWindowReadings();
   clearTimeout(state.autoRunTimer);
   state.autoRunTimer = null;
-  state.analysisRequestId++;
+  const generation = generations.analysis.next();
   state.proofController?.abort();
   state.proofController = null;
   finishProgress('chart');
   tuneButton();
   if (!state.tuning) tuneState('');
   paintPlateaus();
+  return generation;
 }
 
 function scheduleShow(delay = SCHEDULE_DELAY_MS) {
@@ -82,8 +85,8 @@ function showShortfallState(pair) {
   destroyCharts();
   const makeBanner = () =>
     buildShortfallBanner(pair, {
-      onSwitchToDaily: () => document.dispatchEvent(new CustomEvent('moex:switch-timeframe', { detail: '1d' })),
-      onHowToLoad: diag => document.dispatchEvent(new CustomEvent('moex:how-to-load', { detail: diag })),
+      onSwitchToDaily: () => emit(EVENTS.SWITCH_TIMEFRAME, '1d'),
+      onHowToLoad: diag => emit(EVENTS.HOW_TO_LOAD, diag),
     });
   const banner = makeBanner();
   banner.id = 'charts-empty';
@@ -131,12 +134,11 @@ function render() {
 }
 
 async function show(fromSearch = false, inspectOnly = false) {
-  invalidateProof(fromSearch);
-  const id = state.analysisRequestId;
+  const id = invalidateProof(fromSearch);
   const plan = chartPlan();
   const request = plan.req;
   const epoch = state.datasetEpoch;
-  const fresh = () => id === state.analysisRequestId && epoch === state.datasetEpoch;
+  const fresh = () => generations.analysis.isCurrent(id) && epoch === state.datasetEpoch;
   state.chartKey = plan.key;
   state.chartWithLamps = !state.checked.size;
   state.inspecting = inspectOnly || (state.leafId && !state.leaves.get(state.leafId)?.enabled);
@@ -147,8 +149,8 @@ async function show(fromSearch = false, inspectOnly = false) {
     const meta = state.leaves.get(state.leafId).meta;
     if (!state.leaves.get(state.leafId)?.enabled && diagnosticCode(meta) !== 'historical_fx_swap_unsupported') {
       $('charts').prepend(buildShortfallBanner(meta, {
-        onSwitchToDaily: () => document.dispatchEvent(new CustomEvent('moex:switch-timeframe', { detail: '1d' })),
-        onHowToLoad: diag => document.dispatchEvent(new CustomEvent('moex:how-to-load', { detail: diag })),
+        onSwitchToDaily: () => emit(EVENTS.SWITCH_TIMEFRAME, '1d'),
+        onHowToLoad: diag => emit(EVENTS.HOW_TO_LOAD, diag),
       }));
     }
     paintPlateaus(null, 'Окно недоступно для финансового расчёта.');
@@ -273,18 +275,18 @@ async function show(fromSearch = false, inspectOnly = false) {
 }
 
 $('inspect-prices').addEventListener('click', () => void show(false, !state.inspecting));
-document.addEventListener('moex:schedule', e => scheduleShow(e.detail));
-document.addEventListener('moex:invalidate', () => invalidateProof());
-document.addEventListener('moex:stale-settings', () => void refreshGlobalSettings(true));
+on(EVENTS.SCHEDULE, e => scheduleShow(e.detail));
+on(EVENTS.INVALIDATE, () => invalidateProof());
+on(EVENTS.STALE_SETTINGS, () => void refreshGlobalSettings(true));
 let recoveringEpoch = false;
-document.addEventListener('moex:stale-epoch', async () => {
+on(EVENTS.STALE_EPOCH, async () => {
   if (recoveringEpoch) return;
   recoveringEpoch = true;
   try { await refreshGlobalSettings(true); }
   finally { recoveringEpoch = false; }
 });
-document.addEventListener('moex:unavailable', e => showShortfallState(e.detail?.pair || null));
-document.addEventListener('moex:how-to-load', e => {
+on(EVENTS.UNAVAILABLE, e => showShortfallState(e.detail?.pair || null));
+on(EVENTS.HOW_TO_LOAD, e => {
   const dlg = $('how-to-load-dialog');
   if (!dlg) return;
   $('how-to-load-cmd').textContent = intakeCommandFor(e.detail);

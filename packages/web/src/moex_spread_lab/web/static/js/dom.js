@@ -14,9 +14,9 @@ import {
   PROGRESS_TICK_FAST_MS,
   PROGRESS_TICK_IDLE_MS,
 } from './constants.js';
-export const $ = id => document.getElementById(id);
+import { EVENTS, emit } from './events.js';
 
-export const emit = (name, detail) => document.dispatchEvent(new CustomEvent(name, { detail }));
+export const $ = id => document.getElementById(id);
 
 export const el = (tag, clsName, text) => {
   const n = document.createElement(tag);
@@ -289,7 +289,7 @@ async function readJson(r) {
   const d = await r.json();
   if (!r.ok) {
     if (r.status === 409 && d.error === 'dataset_epoch mismatch') {
-      emit('moex:stale-epoch');
+      emit(EVENTS.STALE_EPOCH);
       throw Error('Данные обновились. Обновляем каталог…');
     }
     throw Error(d.error || `Request failed (${r.status})`);
@@ -303,7 +303,7 @@ export function api(path, body, signal) {
   return window.fetch(path, init).then(readJson);
 }
 
-export async function apiStream(path, body, signal, onProgress, onPrimary) {
+export async function apiStream(path, body, signal, onProgress) {
   const r = await window.fetch(path, {
     signal,
     method: 'POST',
@@ -327,7 +327,6 @@ export async function apiStream(path, body, signal, onProgress, onPrimary) {
       if (!line) continue;
       const msg = JSON.parse(line);
       if (msg.type === 'progress') onProgress?.(msg);
-      else if (msg.type === 'primary') onPrimary?.(msg.data);
       else if (msg.type === 'error') throw Error(msg.error || 'Request failed');
       else if (msg.type === 'result') result = msg.data;
     }

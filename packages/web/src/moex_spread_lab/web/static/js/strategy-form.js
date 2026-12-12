@@ -3,7 +3,8 @@ import {
   GROUP_EDIT_DELAY_MS,
   STRATEGY_SWITCH_DELAY_MS,
 } from './constants.js';
-import { $, bindBackdropClose, el, emit } from './dom.js';
+import { $, bindBackdropClose, el } from './dom.js';
+import { EVENTS, emit } from './events.js';
 import { bindLamp, hidePlateauTip, paintPlateaus, refreshGroupProfile, stopProfile } from './plateau-lamps.js';
 import {
   calendarStrategySupported,
@@ -292,24 +293,24 @@ function bindFocusInput(input) {
     rememberForm();
     clearGroup();
     dirtyInputs.add(input);
-    emit('moex:invalidate');
+    emit(EVENTS.INVALIDATE);
     paintPlateaus(null, 'Значение изменено. Нажмите Enter или покиньте поле для пересчёта.');
   });
   input.addEventListener('keydown', e => {
     if (e.key === 'Enter') {
       e.preventDefault();
       dirtyInputs.delete(input);
-      emit('moex:schedule', 0);
+      emit(EVENTS.SCHEDULE, 0);
     }
   });
   input.addEventListener('blur', () => {
-    if (dirtyInputs.delete(input)) emit('moex:schedule', GROUP_BLUR_DELAY_MS);
+    if (dirtyInputs.delete(input)) emit(EVENTS.SCHEDULE, GROUP_BLUR_DELAY_MS);
   });
 }
 
 export function syncChartScope(delay = 0) {
   const plan = chartPlan();
-  if (state.chartKey !== plan.key || (!state.checked.size && !state.chartWithLamps)) emit('moex:schedule', delay);
+  if (state.chartKey !== plan.key || (!state.checked.size && !state.chartWithLamps)) emit(EVENTS.SCHEDULE, delay);
   else if (!state.checked.size && state.payload?.plateau) paintPlateaus(state.payload.plateau);
   refreshWindowReadings();
 }
@@ -341,7 +342,7 @@ export function bindStrategyGlobalListeners() {
     syncFn();
     restoreForm();
     clearGroup();
-    emit('moex:schedule', STRATEGY_SWITCH_DELAY_MS);
+    emit(EVENTS.SCHEDULE, STRATEGY_SWITCH_DELAY_MS);
   };
   $('strategy').addEventListener('change', onSoloChange(fillStrategy));
   $('cstrategy').addEventListener('change', onSoloChange(syncCalendarParams));

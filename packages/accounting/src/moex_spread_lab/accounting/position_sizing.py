@@ -6,7 +6,7 @@ from copy import deepcopy
 from typing import Any
 
 from moex_spread_lab.core._fastcore_loader import load_fastcore
-from moex_spread_lab.core.constants import DATE_ISO_LEN, MAX_OPEN_TRADES, SHORTFALL_TOLERANCE
+from moex_spread_lab.core.constants import MAX_OPEN_TRADES, SHORTFALL_TOLERANCE
 
 from .exit_execution import (
     ExitFillInput,
@@ -18,32 +18,38 @@ from .exit_execution import (
     scaled_costs,
     total_cost,
 )
-from .rounding import round2
-from .sizing_fast import (
-    Terms,
-    carry_settlement,
-    hydrate_trade,
-    maximum_quantity,
-    positive,
-    size_proof_fast_c,
+from .replay_context import (
+    BarContext,
+    BarUsage,
+    LedgerRow,
+    MetricsRecorder,
+    ReplayRecorder,
+    RichRecorder,
+    SkipRequest,
 )
-from .sizing_report import AUTO_SIZING, SIZING_POLICY, report_replay
+from .rounding import round2
+from .sizing_fast import Terms, carry_settlement, maximum_quantity, positive, size_proof_fast_c
+from .sizing_report import AUTO_SIZING, SIZING_POLICY
 from .sizing_validation import require_executable_exits, require_lqdt_marks, working_copy
 from .volume_cap import reference_volume_and_source, volume_cap_quantity
 
 
 class _Replay:
-    def __init__(self, terms: Terms, initial: float, *, metrics_only: bool) -> None:
+    def __init__(self, terms: Terms, initial: float, *, recorder: ReplayRecorder) -> None:
         self.terms = terms
+        self.recorder = recorder
         self.initial = self.free = self.wealth = initial
         self.posted = self.cumulative = self.peak = self.drawdown = self.topup_hurdle = 0.0
         self.shortfalls = 0
-        self.metrics_only = metrics_only
         self.open_trades: list[TradeState] = []
         self.accepted: list[dict[str, Any]] = []
         self.states: list[TradeState] = []
         self.rejected: list[dict[str, Any]] = []
         self.ledger: list[dict[str, Any]] = []
+        self.carry = False
+        self.prices: list[float] = []
+        self.date_to_index: dict[str, int] = {}
+        self.last_index = -1
 
     def _move(self, state: TradeState, end_mark: float, point: float) -> float:
         change = round2(state.sign * (end_mark - state.mark) * point * state.remaining)
@@ -57,6 +63,7 @@ class _Replay:
 
     def _record_fill(
         self,
+        bar: BarContext,
         state: TradeState,
         fill: dict[str, Any],
         costs: dict[str, float],
@@ -72,12 +79,12 @@ class _Replay:
                 aggregate_costs=state.exit_costs,
                 quantity=quantity,
                 remaining_quantity=state.remaining,
-                reference_volume=self.reference_volume,
-                reference_volume_source=self.volume_source,
-                volume_cap=self.volume_cap,
+                reference_volume=bar.reference_volume,
+                reference_volume_source=bar.volume_source,
+                volume_cap=bar.volume_cap,
                 terminal=terminal,
             ),
-            self.index,
+            bar.index,
             state.planned_exit_index,
         )
         state.trade["exit_liquidity_delay_bars"] = state.fill_log.delay_bars
@@ -85,6 +92,7 @@ class _Replay:
 
     def _record_exit(
         self,
+        bar: BarContext,
         state: TradeState,
         fill: dict[str, Any],
         quantity: int,
@@ -93,98 +101,80 @@ class _Replay:
     ) -> float:
         trade = state.trade
         old_remaining = state.remaining
-        _, unit_costs = self.terms.at_fill(fill, self.index, at_open=at_open)
+        _, unit_costs = self.terms.at_fill(fill, bar.index, at_open=at_open)
         costs = scaled_costs(unit_costs, quantity)
         add_costs(state.exit_costs, costs)
         state.remaining -= quantity
         state.margin *= state.remaining / old_remaining
         state.exit_reserve = remaining_reserve(state.entry_unit_costs, state.remaining)
-        delayed = self.index > state.planned_exit_index
+        delayed = bar.index > state.planned_exit_index
         partial = state.remaining > 0
         state.had_partial_or_delayed_exit |= partial or delayed
         prior_executions = len(trade["exit_fills"])
-        self._record_fill(state, fill, costs, quantity, terminal=False)
+        self._record_fill(bar, state, fill, costs, quantity, terminal=False)
         trade["closed_quantity"] += quantity
         trade["remaining_quantity"] = state.remaining
         if partial:
-            self.events.append(f"PARTIAL EXIT #{trade['number']}: {quantity}")
+            bar.events.append(f"PARTIAL EXIT #{trade['number']}: {quantity}")
         elif prior_executions or delayed:
-            self.events.append(f"FINAL EXIT #{trade['number']}: {quantity}")
+            bar.events.append(f"FINAL EXIT #{trade['number']}: {quantity}")
         else:
-            self.events.append(f"EXIT #{trade['number']}")
-        self.exit_contracts += quantity
-        self.exit_volume_remaining -= quantity
+            bar.events.append(f"EXIT #{trade['number']}")
+        bar.usage.exit_contracts += quantity
+        bar.usage.exit_volume_remaining -= quantity
         if not state.remaining:
             self.open_trades.remove(state)
         return total_cost(costs)
 
-    def _fill_wealth(self) -> float:
+    def _fill_wealth(self, bar: BarContext) -> float:
         """Value positive free cash at the day's LQDT close under decision #468."""
-        if self.index <= 0 or self.free <= 0:
+        if bar.index <= 0 or self.free <= 0:
             return self.wealth
-        growth = self.prices[self.index] / self.prices[self.index - 1]
+        growth = self.prices[bar.index] / self.prices[bar.index - 1]
         return self.wealth + self.free * (growth - 1.0)
 
-    def _regular_exits(self) -> tuple[float, float]:
+    def _regular_exits(self, bar: BarContext) -> tuple[float, float]:
         daily = cost = 0.0
-        if not self.exit_eligible or self.exit_volume_remaining <= 0:
+        if not bar.exit_eligible or bar.usage.exit_volume_remaining <= 0:
             return daily, cost
         for state in tuple(self.open_trades):
             if (
                 state.original_open_at_end
-                or self.index < state.planned_exit_index
-                or self.exit_volume_remaining <= 0
+                or bar.index < state.planned_exit_index
+                or bar.usage.exit_volume_remaining <= 0
             ):
                 continue
             at_open = self.terms.open_fill
             fill = (
                 deepcopy(state.trade["planned_exit"])
-                if self.index == state.planned_exit_index
-                else self.terms.execution_fill(self.index, at_open=at_open)
+                if bar.index == state.planned_exit_index
+                else self.terms.execution_fill(bar.index, at_open=at_open)
             )
-            point = self.terms.fill_point(self.index, at_open=at_open)
+            point = self.terms.fill_point(bar.index, at_open=at_open)
             daily += self._move(state, fill["spread_fill"], point)
-            quantity = min(state.remaining, self.exit_volume_remaining)
-            cost += self._record_exit(state, fill, quantity, at_open=at_open)
+            quantity = min(state.remaining, bar.usage.exit_volume_remaining)
+            cost += self._record_exit(bar, state, fill, quantity, at_open=at_open)
         return daily, cost
-
-    def _skip_reason(self, available: float, volume_cap: int, capacity: bool) -> str:
-        if volume_cap == 0:
-            return "Лимит объёма исполнения: доступная доля свечи исчерпана."
-        if capacity:
-            return "Достигнут лимит одновременно открытых сделок."
-        if available < -SHORTFALL_TOLERANCE:
-            return "Свободный капитал отрицателен; новые входы временно заблокированы до восстановления баланса."
-        return "Недостаточно средств на один спред, издержки и обязательный резерв."
 
     def _skip(
         self,
+        bar: BarContext,
         candidate: dict[str, Any],
         available: float,
         budget: float,
         margin: float,
-        volume_cap: int,
         *,
         capacity: bool = False,
     ) -> None:
-        if self.metrics_only:
-            return
-        why = self._skip_reason(available, volume_cap, capacity)
-        self.rejected.append(
-            {
-                "date": self.row["date"],
-                "quantity": 0,
-                "reason": why,
-                "available_capital_rub": round2(budget),
-                "margin_per_pair_rub": round2(margin),
-                "volume_cap": volume_cap,
-                "signal": candidate.get("signal"),
-            }
+        self.recorder.skip(
+            self,
+            bar,
+            SkipRequest(candidate, available, budget, margin, capacity),
         )
-        self.events.append("SKIP: " + why)
 
     def _accept(
         self,
+        bar: BarContext,
         candidate: dict[str, Any],
         margin: float,
         costs: dict[str, float],
@@ -206,17 +196,7 @@ class _Replay:
         entry_costs = scaled_costs(costs, quantity)
         candidate["entry"]["costs"] = entry_costs
         entry_cost = total_cost(entry_costs)
-        if not self.metrics_only:
-            candidate["sizing"] = {
-                "mode": AUTO_SIZING,
-                "available_capital_rub": round2(budget),
-                "margin_per_pair_rub": margin,
-                "entry_cost_per_pair_rub": sum(costs.values()),
-                "reference_volume": self.reference_volume,
-                "reference_volume_source": self.volume_source,
-                "volume_cap": self.volume_cap,
-            }
-            candidate["entry"]["margin_rub"] = candidate["margin_rub"]
+        self.recorder.accept(candidate, bar, margin, costs, budget)
         state = TradeState(
             trade=candidate,
             sign=1 if candidate["side"] == "long_spread" else -1,
@@ -232,59 +212,62 @@ class _Replay:
         self.accepted.append(candidate)
         self.states.append(state)
         self.open_trades.append(state)
-        self.event_peak_margin = max(
-            self.event_peak_margin, sum(opened.margin for opened in self.open_trades)
+        bar.usage.event_peak_margin = max(
+            bar.usage.event_peak_margin, sum(opened.margin for opened in self.open_trades)
         )
-        self.events.append(f"ENTRY #{candidate['number']}")
-        self.entry_contracts += quantity
+        bar.events.append(f"ENTRY #{candidate['number']}")
+        bar.usage.entry_contracts += quantity
         return state, entry_cost
 
     def _try_enter(
         self,
+        bar: BarContext,
         candidate: dict[str, Any],
         available: float,
     ) -> tuple[float, float, float]:
         margin, costs = self.terms.at_fill(
-            candidate["entry"], self.index, at_open=self.terms.open_fill
+            candidate["entry"], bar.index, at_open=self.terms.open_fill
         )
         budget = min(self.initial, available) if available > SHORTFALL_TOLERANCE else 0.0
-        quantity = min(maximum_quantity(budget, margin, costs), self.volume_cap)
+        quantity = min(maximum_quantity(budget, margin, costs), bar.volume_cap)
         if not quantity:
-            self._skip(candidate, available, budget, margin, self.volume_cap)
+            self._skip(bar, candidate, available, budget, margin)
             return 0.0, 0.0, available
         if len(self.open_trades) >= MAX_OPEN_TRADES:
-            self._skip(candidate, available, budget, margin, self.volume_cap, capacity=True)
+            self._skip(bar, candidate, available, budget, margin, capacity=True)
             return 0.0, 0.0, available
-        state, entry_cost = self._accept(candidate, margin, costs, quantity, budget)
+        state, entry_cost = self._accept(bar, candidate, margin, costs, quantity, budget)
         available -= state.margin + entry_cost + state.exit_reserve
-        if state.planned_exit_index != self.index:
+        if state.planned_exit_index != bar.index:
             return 0.0, entry_cost, available
-        if not self.exit_eligible or self.exit_volume_remaining <= 0:
+        if not bar.exit_eligible or bar.usage.exit_volume_remaining <= 0:
             return 0.0, entry_cost, available
         old_reservations = state.margin + state.exit_reserve
         fill = deepcopy(state.trade["planned_exit"])
-        daily = self._move(state, fill["spread_fill"], self.terms.point(self.index))
+        daily = self._move(state, fill["spread_fill"], self.terms.point(bar.index))
         exit_cost = self._record_exit(
-            state, fill, min(state.remaining, self.exit_volume_remaining), at_open=False
+            bar, state, fill, min(state.remaining, bar.usage.exit_volume_remaining), at_open=False
         )
         new_reservations = state.margin + state.exit_reserve if state.remaining else 0.0
         available += old_reservations - new_reservations + daily - exit_cost
         return daily, entry_cost + exit_cost, available
 
-    def _entries(self, candidates: list[dict[str, Any]], available: float) -> tuple[float, float]:
-        if not candidates or not self.entry_eligible:
+    def _entries(
+        self, bar: BarContext, candidates: list[dict[str, Any]], available: float
+    ) -> tuple[float, float]:
+        if not candidates or not bar.entry_eligible:
             return 0.0, 0.0
         daily = cost = 0.0
         for candidate in candidates:
-            increment, fees, available = self._try_enter(candidate, available)
+            increment, fees, available = self._try_enter(bar, candidate, available)
             daily += increment
             cost += fees
         return daily, cost
 
-    def _funding(self) -> tuple[float, int]:
-        if not self.row.get("funding_contracts", 0):
+    def _funding(self, bar: BarContext) -> tuple[float, int]:
+        if not bar.row.get("funding_contracts", 0):
             return 0.0, 0
-        unit = float(self.row.get("funding_rub") or 0.0)
+        unit = float(bar.row.get("funding_rub") or 0.0)
         total = 0.0
         quantity = 0
         for state in self.open_trades:
@@ -298,69 +281,69 @@ class _Replay:
             quantity += state.remaining
         return round2(total), quantity
 
-    def _terminal_mark(self, state: TradeState) -> tuple[float, float]:
+    def _terminal_mark(self, bar: BarContext, state: TradeState) -> tuple[float, float]:
         trade = state.trade
         original_terminal = state.original_open_at_end
         fill = (
             deepcopy(trade["planned_exit"])
             if original_terminal
-            else self.terms.execution_fill(self.index, at_open=False)
+            else self.terms.execution_fill(bar.index, at_open=False)
         )
         daily = self._move(
-            state, fill["spread_fill"], self.terms.fill_point(self.index, at_open=False)
+            state, fill["spread_fill"], self.terms.fill_point(bar.index, at_open=False)
         )
         costs: dict[str, float] = {}
         if original_terminal and not self.carry:
-            _, unit_costs = self.terms.at_fill(fill, self.index, at_open=False)
+            _, unit_costs = self.terms.at_fill(fill, bar.index, at_open=False)
             costs = scaled_costs(unit_costs, state.remaining)
             add_costs(state.exit_costs, costs)
-        self._record_fill(state, fill, costs, state.remaining, terminal=True)
+        self._record_fill(bar, state, fill, costs, state.remaining, terminal=True)
         trade["open_at_end"] = True
         trade["remaining_quantity"] = state.remaining
         if not original_terminal:
             state.had_partial_or_delayed_exit = True
             trade["liquidity_unfilled_quantity"] = state.remaining
-        self.events.append(f"TERMINAL MARK #{trade['number']}: {state.remaining}")
+        bar.events.append(f"TERMINAL MARK #{trade['number']}: {state.remaining}")
         self.open_trades.remove(state)
         return daily, total_cost(costs)
 
-    def _marks_and_terminals(self) -> tuple[float, float]:
+    def _marks_and_terminals(self, bar: BarContext) -> tuple[float, float]:
         daily = cost = 0.0
         for state in tuple(self.open_trades):
-            original_terminal = (
-                state.original_open_at_end and self.index == state.planned_exit_index
-            )
+            original_terminal = state.original_open_at_end and bar.index == state.planned_exit_index
             liquidity_terminal = (
                 not state.original_open_at_end
-                and self.index == self.last_index
-                and self.index >= state.planned_exit_index
+                and bar.index == self.last_index
+                and bar.index >= state.planned_exit_index
             )
             if original_terminal or liquidity_terminal:
-                increment, fees = self._terminal_mark(state)
+                increment, fees = self._terminal_mark(bar, state)
                 daily += increment
                 cost += fees
-            elif self.eligible:
-                daily += self._move(state, self.row["spread"], self.terms.point(self.index))
+            elif bar.eligible:
+                daily += self._move(state, bar.row["spread"], self.terms.point(bar.index))
         return daily, cost
 
-    def _revalue_open_margin(self) -> None:
-        if self.eligible or self.entry_eligible:
-            unit_margin = self.terms.posted_margin(self.index, 1)
+    def _revalue_open_margin(self, bar: BarContext) -> None:
+        if bar.eligible or bar.entry_eligible:
+            unit_margin = self.terms.posted_margin(bar.index, 1)
             for state in self.open_trades:
                 state.margin = unit_margin * state.remaining
         self.posted = 0.0
         for state in self.open_trades:
             self.posted += state.margin
-        self.event_peak_margin = max(self.event_peak_margin, self.posted)
+        bar.usage.event_peak_margin = max(bar.usage.event_peak_margin, self.posted)
 
-    def _update_account(self, fill_wealth: float, daily: float, cost: float) -> bool:
-        idx = self.index
+    def _update_account(
+        self, bar: BarContext, fill_wealth: float, daily: float, cost: float
+    ) -> bool:
+        idx = bar.index
         growth = self.prices[idx] / self.prices[idx - 1] if idx else 1.0
         prev_deficit = -self.free if self.free < -SHORTFALL_TOLERANCE else 0.0
         if self.topup_hurdle or prev_deficit:
             self.topup_hurdle = self.topup_hurdle * growth + prev_deficit * (growth - 1.0)
         self.wealth = fill_wealth + daily - cost
-        self._revalue_open_margin()
+        self._revalue_open_margin(bar)
         self.free = self.wealth - self.posted
         shortfall = self.free < -SHORTFALL_TOLERANCE
         self.shortfalls += int(shortfall)
@@ -372,6 +355,7 @@ class _Replay:
 
     def _append_row(
         self,
+        bar: BarContext,
         fill_wealth: float,
         daily: float,
         cost: float,
@@ -380,77 +364,29 @@ class _Replay:
     ) -> None:
         daily, cost = round2(daily), round2(cost)
         self.cumulative = round2(self.cumulative + daily - cost)
-        shortfall = self._update_account(fill_wealth, daily, cost)
+        shortfall = self._update_account(bar, fill_wealth, daily, cost)
         ledger = {
-            "date": self.row["date"],
+            "date": bar.row["date"],
             "cumulative_net_rub": self.cumulative,
             "account_value_rub": self.wealth,
             "cash_shortfall": shortfall,
+            "peak_margin_rub": bar.usage.event_peak_margin,
         }
-        ledger["peak_margin_rub"] = self.event_peak_margin
-        if self.metrics_only:
-            ledger.update(posted_margin_rub=self.posted, free_cash_rub=self.free)
         self.ledger.append(ledger)
-        if not self.metrics_only:
-            self._full_row(ledger, daily, cost, funding, funding_q)
+        self.recorder.append_row(self, LedgerRow(bar, ledger, daily, cost, funding, funding_q))
 
-    def _full_row(
-        self,
-        ledger: dict[str, Any],
-        daily: float,
-        cost: float,
-        funding: float,
-        funding_q: int,
-    ) -> None:
-        row, day = self.row, self.row["date"]
-        quantity = sum(state.remaining for state in self.open_trades)
-        net_quantity = sum(state.sign * state.remaining for state in self.open_trades)
-        position = 1 if net_quantity > 0 else -1 if net_quantity < 0 else 0
-        payment = funding if row.get("funding_rub") is not None else None
-        row.update(quantity=quantity, margin_rub=round2(self.posted), funding_rub=payment)
-        if "funding_contracts" in row:
-            row["funding_contracts"] = funding_q
-        ledger.update(
-            timestamp=row.get("timestamp", day),
-            session_date=row.get("session_date", day[:DATE_ISO_LEN]),
-            benchmark_mark_date=row.get("benchmark_mark_date"),
-            position=position,
-            quantity=quantity,
-            gross_quantity=quantity,
-            net_quantity=net_quantity,
-            open_trades=len(self.open_trades),
-            reference_volume=self.reference_volume,
-            reference_volume_source=self.volume_source,
-            volume_cap=self.volume_cap,
-            entry_contracts=self.entry_contracts,
-            exit_contracts=self.exit_contracts,
-            unused_exit_volume_capacity=self.exit_volume_remaining,
-            mark_pnl_rub=daily,
-            costs_rub=cost,
-            funding_rub=payment,
-            lqdt_on_margin_rub=None,
-            event=" + ".join(self.events) or None,
-            posted_margin_rub=self.posted,
-            free_cash_rub=self.free,
-        )
-
-    def _run_bar(self, candidates: list[dict[str, Any]]) -> None:
-        fill_wealth = self._fill_wealth()
-        cap_percent = float(self.terms.settings.entry_volume_cap_percent)
-        self.reference_volume, self.volume_source = reference_volume_and_source(self.row)
-        self.volume_cap = volume_cap_quantity(self.row, cap_percent)
-        self.exit_volume_remaining = self.volume_cap
-        self.entry_contracts = self.exit_contracts = 0
-        self.event_peak_margin = sum(state.margin for state in self.open_trades)
-        exit_daily, exit_cost = self._regular_exits()
+    def _run_bar(self, bar: BarContext, candidates: list[dict[str, Any]]) -> None:
+        fill_wealth = self._fill_wealth(bar)
+        exit_daily, exit_cost = self._regular_exits(bar)
         reservations = 0.0
         for state in self.open_trades:
             reservations += state.margin + state.exit_reserve
         available = fill_wealth + exit_daily - exit_cost - reservations
-        entry_daily, entry_cost = self._entries(candidates, available)
-        funding, funding_q = self._funding()
-        mark_daily, terminal_cost = self._marks_and_terminals()
+        entry_daily, entry_cost = self._entries(bar, candidates, available)
+        funding, funding_q = self._funding(bar)
+        mark_daily, terminal_cost = self._marks_and_terminals(bar)
         self._append_row(
+            bar,
             fill_wealth,
             exit_daily + entry_daily + funding + mark_daily,
             exit_cost + entry_cost + terminal_cost,
@@ -467,26 +403,33 @@ class _Replay:
         for trade in proof["trades"]:
             by_day.setdefault(trade["entry"]["date"], []).append(trade)
         for index, row in enumerate(self.terms.rows):
-            self.index, self.row = index, row
-            # Due exits share one deterministic FIFO pool (oldest accepted
-            # trade first); entries keep the existing per-signal cap contract.
-            self.eligible = bool(self.row.get("mark_eligible", True))
-            self.entry_eligible = bool(self.row.get("entry_eligible", True))
-            self.exit_eligible = bool(self.row.get("exit_eligible", True))
-            self.events: list[str] = []
-            self._run_bar(by_day.get(self.row["date"], []))
+            cap_percent = float(self.terms.settings.entry_volume_cap_percent)
+            reference_volume, volume_source = reference_volume_and_source(row)
+            volume_cap = volume_cap_quantity(row, cap_percent)
+            context = BarContext(
+                index=index,
+                row=row,
+                eligible=bool(row.get("mark_eligible", True)),
+                entry_eligible=bool(row.get("entry_eligible", True)),
+                exit_eligible=bool(row.get("exit_eligible", True)),
+                reference_volume=reference_volume,
+                volume_source=volume_source,
+                volume_cap=volume_cap,
+                events=[],
+                usage=BarUsage(
+                    exit_volume_remaining=volume_cap,
+                    event_peak_margin=sum(state.margin for state in self.open_trades),
+                ),
+            )
+            # Exits share one FIFO pool; entries keep the per-signal cap contract.
+            self._run_bar(context, by_day.get(row["date"], []))
         for state in self.states:
             trade = state.trade
             trade["gross_rub"] = round2(state.gross)
             if self.terms.native:
                 trade["gross_rub_static"] = round2(state.gross_static)
                 trade["_gross_static_scaled"] = True
-            hydrate_trade(
-                trade,
-                marks,
-                funding=None if self.metrics_only else round2(state.funding),
-                native=self.terms.native,
-            )
+            self.recorder.finish_trade(state, marks, self.terms.native)
         proof.update(trades=self.accepted, ledger=self.ledger)
 
 
@@ -508,6 +451,7 @@ def size_proof(
     require_executable_exits(proof)
     require_lqdt_marks(proof, marks)
     terms = Terms(proof, contracts, settings)
+    recorder: ReplayRecorder = MetricsRecorder() if metrics_only else RichRecorder()
     state = None
     fc = load_fastcore() if metrics_only else None
     if fc is None or not size_proof_fast_c(
@@ -519,13 +463,13 @@ def size_proof(
         scan_cache_pair=(_scan_cache, _scan_key),
         scalar_summary=scalar_summary,
     ):
-        state = _Replay(terms, initial, metrics_only=metrics_only)
+        state = _Replay(terms, initial, recorder=recorder)
         state.run(proof, marks)
     proof["selection"]["sizing"] = AUTO_SIZING
     proof["initial_capital_rub"] = initial
     proof["sizing"] = {"initial_capital_rub": initial}
-    if state is not None and not metrics_only:
-        report_replay(state, proof, unit["run_id"])
+    if state is not None:
+        recorder.report(state, proof, unit)
     return proof
 
 

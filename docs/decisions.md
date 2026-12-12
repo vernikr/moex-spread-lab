@@ -312,3 +312,7 @@ near-equal (0.01 tolerance); the full scope proceeds gradually in waves
 - Carry (funding-only) strategies with a liquid plan raise an explicit error rather than running on full history.
 - `r_min` and `Q_t` are not UI settings. Fake-volume protection is out of scope for v1.
 
+## Per-bar replay context and recorder boundary (#615)
+
+`position_sizing.py` was already at 5,334 tokens before the per-bar context and replay-recorder strategies were introduced. Keeping those cohesive types and mode-specific recording behavior in that module would exceed its 6,000-token hard ceiling. `replay_context.py` now owns the frozen per-iteration `BarContext`, its mutable fill counters, and the rich/metrics recorder strategies; the sizing state machine stays in `position_sizing.py`. This is a structural split only: Python/C sizing, ledger and trade payload parity remain the acceptance contract.
+

@@ -166,7 +166,8 @@ class IssRefreshFetcher:
         self.bounds = _bounds(plan)
         self.contract_catalog: list[dict[str, Any]] | None = None
         self.completed: dict[tuple[str, str], tuple[str, bytes]] = {}
-        self.failed: dict[tuple[str, str], str] = {}
+        self.failed: dict[tuple[str, str], SegmentFetchResult] = {}
+        self.last_failed_key: tuple[str, str] | None = None
         self.failure_detail: str | None = None
 
     def _open(self, request: urllib.request.Request | str, **kwargs: Any) -> Any:
@@ -296,20 +297,28 @@ class IssRefreshFetcher:
             self.root, staging, segments, self._open, self.check_cancelled, _failure, progress
         )
 
+    def retry_exhausted(self, result: SegmentFetchResult) -> None:
+        if self.last_failed_key is not None:
+            self.failed[self.last_failed_key] = result
+
     def __call__(self, seg: dict[str, Any]) -> SegmentFetchResult:
         self.failure_detail = None
+        self.last_failed_key = None
         files: dict[str, bytes] = {}
         for leg in ("near", "far"):
             secid, tf = seg[leg], seg["timeframe"]
             key = (secid, tf)
             if key in self.failed:
-                return SegmentFetchResult(False, self.failed[key])
+                return self.failed[key]
             if key not in self.completed:
                 start, end = self.bounds.get(key, (seg["window_from"], seg["window_till"]))
                 result = self._fetch_leg(secid, tf, start, min(end, date.today().isoformat()))
                 if isinstance(result, str):
-                    self.failed[key] = result
-                    return SegmentFetchResult(False, result, detail=self.failure_detail)
+                    self.last_failed_key = key
+                    failure = SegmentFetchResult(False, result, detail=self.failure_detail)
+                    if result != "retryable":
+                        self.failed[key] = failure
+                    return failure
                 self.completed[key] = result
             rel, raw = self.completed[key]
             files[rel] = raw

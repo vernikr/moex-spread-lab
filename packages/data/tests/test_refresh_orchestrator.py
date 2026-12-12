@@ -332,28 +332,71 @@ def test_refresh_report_is_written_once_with_timings(
     assert written == [refresh_orchestrator.report_path(tmp_path)]
 
 
-def test_failed_leg_is_not_retried_for_later_segments_sharing_it(monkeypatch) -> None:
+def test_transient_leg_failure_recovers_and_success_is_reused(monkeypatch) -> None:
     attempts: list[tuple[str, str]] = []
+    shared_attempts = 0
 
     def fake_leg(_self, secid, tf, _start, _end):
+        nonlocal shared_attempts
         attempts.append((secid, tf))
-        return "retryable"
+        if secid == "CNYRUBF":
+            shared_attempts += 1
+            if shared_attempts == 1:
+                return "retryable"
+            return ("shared.json", b"shared")
+        return (f"{secid}.json", secid.encode())
 
     monkeypatch.setattr(IssRefreshFetcher, "_fetch_leg", fake_leg)
     fetcher = IssRefreshFetcher.__new__(IssRefreshFetcher)
     fetcher.bounds = {}
     fetcher.completed = {}
     fetcher.failed = {}
+    fetcher.last_failed_key = None
     fetcher.failure_detail = None
     fetcher.check_cancelled = lambda: None
+    options = RefreshOptions(max_retries=1, base_delay=0, rate_limit_sec=0, sleep_fn=lambda _: None)
     shared = {
         "near": "CNYRUBF",
         "timeframe": "1d",
         "window_from": "2026-01-01",
         "window_till": "2026-06-01",
     }
-    first = fetcher({**shared, "far": "CRZ6"})
-    second = fetcher({**shared, "far": "CRH7"})
-    assert (first.obtained, second.obtained) == (False, False)
-    assert second.reason_code == "retryable"
-    assert attempts == [("CNYRUBF", "1d")]
+
+    first = refresh_orchestrator._fetch_with_backoff({**shared, "far": "CRZ6"}, fetcher, options)
+    second = refresh_orchestrator._fetch_with_backoff({**shared, "far": "CRH7"}, fetcher, options)
+    assert first.obtained and second.obtained
+    assert first.payload_files["shared.json"] == b"shared"
+    assert second.payload_files["shared.json"] == b"shared"
+    assert attempts == [("CNYRUBF", "1d"), ("CNYRUBF", "1d"), ("CRZ6", "1d"), ("CRH7", "1d")]
+
+
+def test_exhausted_transient_leg_failure_is_cached_with_detail(monkeypatch) -> None:
+    attempts: list[tuple[str, str]] = []
+
+    def failing_leg(fetcher, secid, timeframe, _start, _end):
+        attempts.append((secid, timeframe))
+        fetcher.failure_detail = "HTTP 503: temporary outage"
+        return "retryable"
+
+    monkeypatch.setattr(IssRefreshFetcher, "_fetch_leg", failing_leg)
+    fetcher = IssRefreshFetcher.__new__(IssRefreshFetcher)
+    fetcher.bounds = {}
+    fetcher.completed = {}
+    fetcher.failed = {}
+    fetcher.last_failed_key = None
+    fetcher.failure_detail = None
+    fetcher.check_cancelled = lambda: None
+    options = RefreshOptions(max_retries=1, base_delay=0, rate_limit_sec=0, sleep_fn=lambda _: None)
+    shared = {
+        "near": "CNYRUBF",
+        "timeframe": "1d",
+        "window_from": "2026-01-01",
+        "window_till": "2026-06-01",
+    }
+
+    first = refresh_orchestrator._fetch_with_backoff({**shared, "far": "CRZ6"}, fetcher, options)
+    second = refresh_orchestrator._fetch_with_backoff({**shared, "far": "CRH7"}, fetcher, options)
+    assert not first.obtained and not second.obtained
+    assert (first.reason_code, second.reason_code) == ("retryable", "retryable")
+    assert first.detail == second.detail == "HTTP 503: temporary outage"
+    assert attempts == [("CNYRUBF", "1d"), ("CNYRUBF", "1d")]

@@ -10,7 +10,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Protocol, cast, runtime_checkable
 
 from moex_spread_lab.core.constants import (
     ISS_BACKOFF_BASE_S,
@@ -75,6 +75,13 @@ class RefreshOptions:
 
 SegmentFetcher = Callable[[dict[str, Any]], SegmentFetchResult]
 ProgressCallback = Callable[[dict[str, Any]], None]
+
+
+@runtime_checkable
+class SupportsRetryExhaustion(Protocol):
+    """Optional hook for providers that deduplicate failures after retries."""
+
+    def retry_exhausted(self, result: SegmentFetchResult) -> None: ...
 
 
 def is_offline_only() -> bool:
@@ -150,7 +157,11 @@ def _fetch_with_backoff(
         if options.rate_limit_sec:
             options.sleep_fn(options.rate_limit_sec)
         result = fetcher(segment)
-        if result.obtained or result.reason_code != "retryable" or attempt == options.max_retries:
+        if result.obtained or result.reason_code != "retryable":
+            return result
+        if attempt == options.max_retries:
+            if isinstance(fetcher, SupportsRetryExhaustion):
+                fetcher.retry_exhausted(result)
             return result
         options.sleep_fn(options.base_delay * 2**attempt)
     raise RuntimeError("invalid refresh retry count")

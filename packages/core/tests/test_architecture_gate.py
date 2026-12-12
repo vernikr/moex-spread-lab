@@ -8,6 +8,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -174,6 +175,76 @@ def test_secret_scan_skips_clean_large_and_untracked_files(tmp_path: Path) -> No
     assert scan_secrets(tmp_path, tracked_only=True) == []  # untracked files are ignored
     subprocess.run(["git", "add", "sample.txt"], cwd=tmp_path, check=True)
     assert scan_secrets(tmp_path, tracked_only=True)
+
+
+def _tracked_file(root: Path, name: str, content: bytes) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    path = root / name
+    path.write_bytes(content)
+    subprocess.run(["git", "add", name], cwd=root, check=True)
+    return path
+
+
+def test_secret_scan_cli_fails_closed_for_oversized_tracked_secret(tmp_path, capsys):
+    from moex_spread_lab.core.cli import run as run_core_cli
+
+    root = tmp_path / "repo"
+    _tracked_file(
+        root,
+        "large.bin",
+        b"ghp_" + b"a" * 36 + b"\\n" + b"x" * (5 * 1024 * 1024),
+    )
+    code = run_core_cli(SimpleNamespace(command="secret-scan", root=root, tracked_only=True))
+    report = json.loads(capsys.readouterr().out)
+    assert code == 2
+    assert report["status"] == "incomplete"
+    assert report["findings"] == []
+    assert report["skipped"][0]["reason"] == "file-too-large"
+
+
+@pytest.mark.parametrize("failure", ["stat", "read"])
+def test_secret_scan_cli_fails_closed_when_tracked_file_cannot_be_read(
+    tmp_path, capsys, monkeypatch, failure
+):
+    from moex_spread_lab.core.cli import run as run_core_cli
+
+    root = tmp_path / "repo"
+    target = _tracked_file(root, "unreadable.txt", b"ordinary content\\n")
+    original = Path.stat if failure == "stat" else Path.read_bytes
+
+    def fail_selected(self, *args, **kwargs):
+        if self == target:
+            raise PermissionError("synthetic unreadable tracked file")
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat" if failure == "stat" else "read_bytes", fail_selected)
+    code = run_core_cli(SimpleNamespace(command="secret-scan", root=root, tracked_only=True))
+    report = json.loads(capsys.readouterr().out)
+    assert code == 2
+    assert report["status"] == "incomplete"
+    assert report["findings"] == []
+    assert report["skipped"][0]["path"] == "unreadable.txt"
+    assert report["skipped"][0]["reason"].startswith(
+        "cannot stat:" if failure == "stat" else "cannot read:"
+    )
+
+
+def test_architecture_gate_treats_incomplete_secret_scan_as_failure(monkeypatch):
+    from moex_spread_lab import cli as application_cli
+
+    class PassingRunner:
+        def __init__(self, **_kwargs):
+            pass
+
+        def run(self, _suite):
+            return SimpleNamespace(wasSuccessful=lambda: True)
+
+    monkeypatch.setattr(architecture_gate, "_run_manifest_check", lambda: True)
+    monkeypatch.setattr(architecture_gate.unittest, "TextTestRunner", PassingRunner)
+    monkeypatch.setattr(application_cli, "main", lambda: 2)
+    monkeypatch.setattr(sys, "argv", ["architecture_gate.py"])
+    assert architecture_gate.main() == 1
 
 
 def test_gate_main_reports_manifest_failures_and_fast_mode_skips_cli_checks(

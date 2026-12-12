@@ -26,15 +26,19 @@ def run(args: Any) -> int:
             print(json.dumps({"status": "error", "detail": str(exc)}, sort_keys=True))
             return 2
         findings = report["findings"]
+        skipped = report["skipped"]
+        status = "failed" if findings else "incomplete" if skipped else "passed"
         print(
             json.dumps(
                 {
-                    "status": "failed" if findings else "passed",
+                    "status": status,
                     "findings": findings,
-                    "skipped": report["skipped"],
+                    "skipped": skipped,
                 },
                 sort_keys=True,
             )
         )
-        return 1 if findings else 0
+        # Findings are policy failures (1); a scan that could not inspect every
+        # selected file is an operational failure (2), never a clean result.
+        return 1 if findings else 2 if skipped else 0
     return 2

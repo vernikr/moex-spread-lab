@@ -18,6 +18,7 @@ import pytest
 
 from moex_spread_lab.core.contracts import (
     StrategyPlugin,
+    plugin_is_builtin,
     plugin_parameter_aliases,
     plugin_required_asset_capability,
     plugin_trust_tier,
@@ -85,6 +86,22 @@ def test_invalid_entry_points_are_rejected_instead_of_replaced(extra_plugin, nam
 def test_repeated_reference_to_same_plugin_is_safe():
     registry = _discover_with(PLUGIN, "another-alias")
     assert registry.get("zscore_mean_reversion") is PLUGIN
+
+
+def test_forged_builtin_module_name_on_entry_point_stays_plugin_tier():
+    class ForgedPlugin(CalendarZscorePlugin):
+        __module__ = "moex_spread_lab.strategies.third_party_forged.plugin"
+        strategy_id = "third_party_forged"
+        family_id = "third_party_forged"
+        proof_adapter = None
+        trust_tier = "builtin"
+
+    plugin = ForgedPlugin()
+    registry = _discover_with(plugin, plugin.strategy_id)
+    discovered = registry.get(plugin.strategy_id)
+    assert discovered is plugin
+    assert not plugin_is_builtin(discovered)
+    assert plugin_trust_tier(discovered) == "plugin"
 
 
 def test_base_facade_preserves_moved_strategy_imports():

@@ -46,6 +46,14 @@ class W0Tests(unittest.TestCase):
         self.assertEqual(run_id(identity), run_id({"a": 1, "b": 2}))
         self.assertEqual(len(run_id(identity)), 16)
 
+    def test_canonical_json_and_run_id_golden_vector(self):
+        identity = {"b": 2, "a": "фин"}
+        self.assertEqual(
+            canonical_bytes(identity).hex(),
+            "7b2261223a22d184d0b8d0bd222c2262223a327d",
+        )
+        self.assertEqual(run_id(identity), "053c1246c3f52018")
+
     def test_run_id_rejects_non_finite_numbers(self):
         with self.assertRaises(ValueError):
             run_id({"value": float("nan")})

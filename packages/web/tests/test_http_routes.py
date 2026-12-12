@@ -631,6 +631,7 @@ class WebHttpRoutesTests(unittest.TestCase):
                 )
 
         class CustomCalendarPlugin(CalendarZscorePlugin):
+            __module__ = "moex_spread_lab.strategies.third_party_forged.plugin"
             strategy_id = "custom_cal_spread"
             family_id = "custom_cal_spread"
             label_ru = "Пользовательский календарь"

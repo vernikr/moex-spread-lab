@@ -55,6 +55,32 @@ def test_effective_settings_epochs_endpoints_and_environment_key_the_cache(
     assert len(calls) == 7
 
 
+def test_forged_builtin_module_name_cannot_enable_catalog_or_persistent_cache(
+    tmp_path: Path, snapshots: dict[str, Any]
+) -> None:
+    from moex_spread_lab.core.contracts import plugin_is_builtin, plugin_trust_tier
+    from moex_spread_lab.proof.strategy_catalog import get_proof_adapter_ids
+    from moex_spread_lab.strategies.base import StrategyRegistry
+    from moex_spread_lab.strategies.calendar_zscore.plugin import CalendarZscorePlugin
+
+    class ForgedPlugin(CalendarZscorePlugin):
+        __module__ = "moex_spread_lab.strategies.third_party_forged.plugin"
+        strategy_id = "forged_cache_plugin"
+        family_id = "forged_cache_plugin"
+        proof_adapter = None
+        trust_tier = "builtin"
+
+    plugin = ForgedPlugin()
+    registry = StrategyRegistry({plugin.strategy_id: plugin})
+    snapshots["registry"] = [plugin]
+    assert not plugin_is_builtin(plugin)
+    assert plugin_trust_tier(plugin) == "plugin"
+    assert plugin.strategy_id not in get_proof_adapter_ids(registry)
+
+    execution.execute_cached(tmp_path, "windows", {}, lambda _: {"rows": []}, lambda: None)
+    assert not (tmp_path / "data/analytics/proof-cache.sqlite").exists()
+
+
 def test_bypass_external_plugins_and_unavailable_results(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, snapshots: dict[str, Any]
 ) -> None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, Protocol, cast, runtime_checkable
@@ -40,7 +41,12 @@ def _shape_errors(spec: ParameterSpec) -> list[str]:
 def _finite_number(value: object) -> bool:
     if type(value) not in (int, float):
         return False
-    return math.isfinite(cast(float, value))
+    try:
+        return math.isfinite(cast(float, value))
+    except OverflowError:
+        # An arbitrary-precision int may not be representable as float64. Keep
+        # the public declaration error typed instead of leaking OverflowError.
+        return False
 
 
 def _bounded_errors(spec: ParameterSpec) -> list[str]:
@@ -279,12 +285,49 @@ def plugin_required_asset_capability(plugin: StrategyPlugin) -> str | None:
 _BUILTIN_PLUGIN_MODULE_PREFIX = "moex_spread_lab.strategies"
 
 
+def _builtin_strategies_root() -> Any | None:
+    """Return the installed strategies package's source directory, if importable."""
+    package = sys.modules.get(_BUILTIN_PLUGIN_MODULE_PREFIX)
+    spec = getattr(package, "__spec__", None)
+    origin = getattr(spec, "origin", None)
+    if not isinstance(origin, str) or origin in {"built-in", "frozen"}:
+        return None
+    try:
+        from pathlib import Path
+
+        return Path(origin).resolve().parent
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
 def plugin_is_builtin(plugin: StrategyPlugin) -> bool:
-    """True for engines shipped inside the strategies package."""
-    module = type(plugin).__module__
-    return module == _BUILTIN_PLUGIN_MODULE_PREFIX or module.startswith(
-        _BUILTIN_PLUGIN_MODULE_PREFIX + "."
-    )
+    """True only when the class is actually defined by a module in shipped strategies.
+
+    ``type(plugin).__module__`` is user-controlled metadata. Require a loaded module
+    whose origin is inside the strategies package and whose namespace binds this exact
+    class object; a third-party entry point cannot become builtin by setting that string.
+    This is provenance classification, not a sandbox for executable plugins.
+    """
+    cls = type(plugin)
+    module_name = type.__getattribute__(cls, "__module__")
+    if not isinstance(module_name, str) or not (
+        module_name == _BUILTIN_PLUGIN_MODULE_PREFIX
+        or module_name.startswith(_BUILTIN_PLUGIN_MODULE_PREFIX + ".")
+    ):
+        return False
+    module = sys.modules.get(module_name)
+    if module is None or vars(module).get(cls.__name__) is not cls:
+        return False
+    root = _builtin_strategies_root()
+    origin = getattr(getattr(module, "__spec__", None), "origin", None)
+    if root is None or not isinstance(origin, str) or origin in {"built-in", "frozen"}:
+        return False
+    try:
+        from pathlib import Path
+
+        return Path(origin).resolve().is_relative_to(root)
+    except (OSError, RuntimeError, ValueError):
+        return False
 
 
 def plugin_trust_tier(plugin: StrategyPlugin) -> Literal["builtin", "plugin"]:

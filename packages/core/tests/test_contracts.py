@@ -35,6 +35,33 @@ class CoreContractsTests(unittest.TestCase):
         spec = ParameterSpec("a", "a", "int", 10, 1, 100, 1)
         self.assertFalse(spec.contains(10**400))
 
+    def test_parameter_spec_rejects_unrepresentable_integer_fields(self) -> None:
+        huge = 10**400
+        cases = (
+            ("min_value", {"min_value": huge}),
+            ("max_value", {"max_value": huge}),
+            ("default", {"default": huge}),
+            ("step", {"step": huge}),
+        )
+        for field_name, overrides in cases:
+            kwargs: dict[str, Any] = {
+                "name": "a",
+                "label_ru": "a",
+                "kind": "int",
+                "default": 5,
+                "min_value": 0,
+                "max_value": 10,
+                "step": 1,
+            }
+            kwargs.update(overrides)
+            with (
+                self.subTest(field=field_name),
+                self.assertRaisesRegex(
+                    ValueError, f"Invalid ParameterSpec: {field_name} must be a finite number"
+                ),
+            ):
+                ParameterSpec(**kwargs)
+
     def test_parameter_spec_rejects_degenerate_declarations(self) -> None:
         bad: tuple[tuple[str, object], ...] = (
             ("inverted_bounds", {"min_value": 10, "max_value": 0}),
@@ -218,7 +245,8 @@ class CoreContractsTests(unittest.TestCase):
         class DropIn:
             trust_tier = "builtin"
 
-        self.assertTrue(plugin_is_builtin(cast(StrategyPlugin, Shipped())))
+        # A forged module marker is not enough without the shipped module binding.
+        self.assertFalse(plugin_is_builtin(cast(StrategyPlugin, Shipped())))
         self.assertFalse(plugin_is_builtin(cast(StrategyPlugin, Lookalike())))
         # The declared tier alone cannot identify the engine: a drop-in may inherit it.
         self.assertFalse(plugin_is_builtin(cast(StrategyPlugin, DropIn())))

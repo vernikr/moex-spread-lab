@@ -31,12 +31,36 @@ class BarSeries:
     metadata: dict[str, Any]
 
 
-def _h1_candidate_paths(root: Path, secid: str) -> tuple[tuple[str, Path], ...]:
-    return (
-        ("candles_screen", root / "data/w1/candles-screen" / f"{secid}_1h.json"),
-        ("candles", root / "data/w1/candles" / f"{secid}_1h.json"),
-        ("candles_1h", root / "data/w1/candles/1h" / f"{secid}_1h.json"),
+CANDLE_SOURCE_LAYOUT = (
+    ("candles_screen", "candles-screen"),
+    ("candles", "candles"),
+    ("candles_1h", "candles/1h"),
+)
+
+
+def candle_source_directories(timeframe: str) -> tuple[tuple[str, str], ...]:
+    """Return the one canonical source order shared by legacy and mart readers."""
+    return CANDLE_SOURCE_LAYOUT if timeframe == "1h" else CANDLE_SOURCE_LAYOUT[:2]
+
+
+def candle_source_candidates(
+    root: Path, secid: str, timeframe: str
+) -> tuple[tuple[str, Path], ...]:
+    return tuple(
+        (name, root / "data/w1" / folder / f"{secid}_{timeframe}.json")
+        for name, folder in candle_source_directories(timeframe)
     )
+
+
+def candle_paths_for_timeframes(root: Path, timeframes: tuple[str, ...]) -> list[Path]:
+    """Choose one physical file per series, using the reader's source precedence."""
+    selected: dict[str, Path] = {}
+    for timeframe in timeframes:
+        for _, folder in candle_source_directories(timeframe):
+            directory = root / "data/w1" / folder
+            for path in directory.glob(f"*_{timeframe}.json"):
+                selected.setdefault(path.name, path)
+    return sorted(selected.values())
 
 
 def resolve_h1_source(
@@ -45,7 +69,7 @@ def resolve_h1_source(
 ) -> tuple[Path | None, dict[str, Any]]:
     """Single offline H1 source resolver shared by screener, calendar, and intake."""
     resolved_root = root.resolve()
-    candidates = _h1_candidate_paths(resolved_root, secid)
+    candidates = candle_source_candidates(resolved_root, secid, "1h")
     expected_paths = [p.relative_to(resolved_root).as_posix() for _, p in candidates]
     for source_name, path in candidates:
         if path.is_file():
@@ -61,3 +85,13 @@ def resolve_h1_source(
         "found_at": None,
         "code": "no_local_file",
     }
+
+
+def resolve_candle_source(root: Path, secid: str, timeframe: str) -> Path | None:
+    """Resolve the first existing source without changing timeframe precedence."""
+    if timeframe == "1h":
+        return resolve_h1_source(root, secid)[0]
+    for _, path in candle_source_candidates(root, secid, timeframe):
+        if path.is_file():
+            return path
+    return None

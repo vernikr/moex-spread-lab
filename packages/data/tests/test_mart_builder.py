@@ -165,3 +165,66 @@ def test_candle_paths_keep_one_copy_per_series_in_reader_precedence(tmp_path):
         assert resolve_h1_source(tmp_path, secid)[0] in paths
     for secid in "AB":
         assert resolve_candle_source(tmp_path, secid, "1d") in paths
+
+
+@pytest.mark.parametrize(
+    "available",
+    [
+        (),
+        ("candles-screen",),
+        ("candles",),
+        ("candles/1h",),
+        ("candles-screen", "candles"),
+        ("candles-screen", "candles/1h"),
+        ("candles", "candles/1h"),
+        ("candles-screen", "candles", "candles/1h"),
+    ],
+)
+def test_h1_source_resolution_parity_for_every_available_layout(tmp_path, available):
+    from moex_spread_lab.data.lake.bar_types import resolve_h1_source
+    from moex_spread_lab.data.lake.inputs_manifest import resolve_candle_source
+    from moex_spread_lab.data.lake.mart_builder import _candle_paths
+    from moex_spread_lab.data.lake.mart_reader import MartReader
+
+    _fixture(tmp_path)
+    secid = "H1TEST"
+    for folder in available:
+        atomic_write_json(
+            tmp_path / f"data/w1/{folder}/{secid}_1h.json",
+            {
+                "schema_version": "iss-candles.v1",
+                "secid": secid,
+                "interval": 60,
+                "timeframe": "1h",
+                "rows": [
+                    {
+                        "begin": "2026-01-01 10:00:00",
+                        "end": "2026-01-01 10:59:59",
+                        "open": 10,
+                        "close": 11,
+                        "volume": 2,
+                    }
+                ],
+            },
+        )
+    expected_folder = next(
+        (folder for folder in ("candles-screen", "candles", "candles/1h") if folder in available),
+        None,
+    )
+    expected_path = (
+        tmp_path.resolve() / f"data/w1/{expected_folder}/{secid}_1h.json"
+        if expected_folder is not None
+        else None
+    )
+
+    legacy_path, legacy_provenance = resolve_h1_source(tmp_path, secid)
+    assert legacy_path == expected_path
+    assert resolve_candle_source(tmp_path, secid, "1h") == expected_path
+    selected = [path for path in _candle_paths(tmp_path) if path.name == f"{secid}_1h.json"]
+    assert selected == ([expected_path] if expected_path is not None else [])
+
+    mart_path = tmp_path / "mart"
+    build_mart(tmp_path, mart_path)
+    reader_path, mart_provenance = MartReader(tmp_path, mart_path).resolve_h1(secid)
+    assert reader_path == expected_path
+    assert mart_provenance == legacy_provenance

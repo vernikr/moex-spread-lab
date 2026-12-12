@@ -15,7 +15,7 @@ from moex_spread_lab.core.w0 import (
 )
 from moex_spread_lab.data import universe as _universe
 
-from .bar_types import DataLakeError, resolve_h1_source
+from .bar_types import DataLakeError, resolve_candle_source
 from .candle_verification import CandleProof, prove_candle_file
 from .contract_refresh import read_terms
 from .io import atomic_write_json
@@ -91,17 +91,6 @@ def classify_segment(
     ):
         return "not_applicable"
     return "applicable"
-
-
-def resolve_candle_source(root: Path, secid: str, timeframe: str) -> Path | None:
-    if timeframe == "1h":
-        path, _ = resolve_h1_source(root, secid)
-        return path
-    for folder in ("data/w1/candles-screen", "data/w1/candles"):
-        candidate = root / folder / f"{secid}_{timeframe}.json"
-        if candidate.is_file():
-            return candidate
-    return None
 
 
 def _candle_dates(payload: object) -> set[str]:

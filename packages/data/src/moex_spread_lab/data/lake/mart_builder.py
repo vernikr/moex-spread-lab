@@ -21,7 +21,7 @@ from moex_spread_lab.core.w0 import (
     validate_contract_terms,
 )
 
-from .bar_types import DataLakeError
+from .bar_types import DataLakeError, candle_paths_for_timeframes
 from .contract_refresh import CURRENT, HISTORICAL, read_terms
 from .history_refresh import (
     HISTORY_GENERATION,
@@ -97,23 +97,13 @@ def _all_valid_terms(
     return [result[secid] for secid in sorted(result)]
 
 
-# Reader precedence (`resolve_candle_source`, `resolve_h1_source`, `MartReader.resolve_h1`).
-CANDLE_FOLDERS = ("candles-screen", "candles", "candles/1h")
-
-
 def _candle_paths(root: Path) -> list[Path]:
-    """One file per `{secid}_{timeframe}` series: the copy every reader would select.
+    """One file per `{secid}_{timeframe}` series, selected by the shared resolver.
 
     A series mirrored in several folders is ingested once (#462); shadowed copies
     are unreachable through the readers and only inflated the mart.
     """
-    chosen: dict[str, Path] = {}
-    for folder in CANDLE_FOLDERS:
-        directory = root / "data/w1" / folder
-        for tf in ("1d", "1h"):
-            for path in directory.glob(f"*_{tf}.json"):
-                chosen.setdefault(path.name, path)
-    return sorted(chosen.values())
+    return candle_paths_for_timeframes(root, ("1d", "1h"))
 
 
 def _verify_pair_source(root: Path, entry: dict[str, Any], by_path: dict[str, str]) -> None:

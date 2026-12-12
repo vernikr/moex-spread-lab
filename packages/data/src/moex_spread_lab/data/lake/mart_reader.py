@@ -18,7 +18,7 @@ from moex_spread_lab.core.constants import (
 )
 from moex_spread_lab.core.w0 import sha256_bytes
 
-from .bar_types import BarSeries, DataLakeError
+from .bar_types import BarSeries, DataLakeError, candle_source_candidates
 from .contract_refresh import CURRENT, HISTORICAL
 from .history_reuse import query_key
 from .io import dataset_lock
@@ -182,12 +182,8 @@ class MartReader:
 
     def resolve_h1(self, secid: str) -> tuple[Path | None, dict[str, Any]]:
         """Resolve hourly source precedence inside this already verified generation."""
-        candidates = (
-            ("candles_screen", "data/w1/candles-screen"),
-            ("candles", "data/w1/candles"),
-            ("candles_1h", "data/w1/candles/1h"),
-        )
-        paths = [(name, f"{folder}/{secid}_1h.json") for name, folder in candidates]
+        candidates = candle_source_candidates(self.root, secid, "1h")
+        paths = [(name, path.relative_to(self.root).as_posix()) for name, path in candidates]
         expected = [path for _, path in paths]
         for name, relative in paths:
             if self.has_path(Path(relative)):

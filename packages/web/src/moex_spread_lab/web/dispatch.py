@@ -1,9 +1,9 @@
-"""GET/POST dispatch for the loopback server and the settings/timeframe routes.
+"""GET/POST dispatch for the loopback server's API routes and static assets.
 
 `dispatch_get` answers API reads and static assets; `dispatch_post` validates the body
-and hands requests to settings, diagnostics or proof handlers. The global-settings and
-timeframe routes live here; the proof routes stay in `routes_proof` and the loopback
-diagnostics in `routes_dev`.
+and hands requests to settings, data, diagnostics or proof handlers. Settings and
+timeframe routes live here; bootstrap, schemas, coverage and global refresh live in
+`routes_data`, proof execution in `routes_proof`, and loopback diagnostics in `routes_dev`.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from moex_spread_lab.proof.search_configuration import validate_search_settings
 from moex_spread_lab.strategies.pair_screener import ScreenerError
 
 from .api_responses import _UNEXPECTED_API_ERRORS, respond, respond_error
+from .routes_data import DATA_POST_ROUTES, handle_get_data, handle_post_data
 from .routes_dev import health, probe
 from .routes_proof import (
     LARGE_PROOF_POST_ROUTES,
@@ -28,7 +29,9 @@ from .routes_proof import (
     handle_post_proof,
 )
 
-ALL_POST_ROUTES = frozenset({"/api/settings", "/api/dev/probe"}) | PROOF_POST_ROUTES
+ALL_POST_ROUTES = (
+    frozenset({"/api/settings", "/api/dev/probe"}) | DATA_POST_ROUTES | PROOF_POST_ROUTES
+)
 
 
 def handle_get_settings(path: str, store: Any) -> tuple[bool, Any]:
@@ -60,6 +63,7 @@ def dispatch_get(handler: Any, store: Any, path: str) -> None:
     try:
         for reader in (
             lambda: handle_get_settings(path, store),
+            lambda: handle_get_data(path, store),
             lambda: handle_get_proof(path, store),
         ):
             handled, payload = reader()
@@ -116,6 +120,8 @@ def dispatch_post(handler: Any, store: Any, path: str) -> None:
             return
         if path == "/api/settings":
             respond(handler, lambda _progress: handle_post_settings(path, selection, store)[1])
+            return
+        if handle_post_data(path, selection, store, handler):
             return
         if not handle_post_proof(path, selection, store, handler):
             handler.send_json(404, {"error": "not found"})

@@ -3,8 +3,10 @@
 Layer 4 provides the private research workbench. Under `src/moex_spread_lab/web/`,
 `server.py` owns `ScreenerStore`, its lazy `ProofService`, request locks and search
 history. `http_handler.py` owns framing, asset resolution and Host/Origin guards;
-`dispatch.py` routes requests to `routes_proof.py` / `routes_dev.py` and handles
-settings/timeframes. Strategy evaluation, accounting and matched LQDT results
+`dispatch.py` routes requests to `routes_data.py`, `routes_proof.py` and
+`routes_dev.py`, and handles settings/timeframes. Bootstrap, strategy schemas,
+coverage and global refresh live in `routes_data.py`; proof catalog and execution
+live in `routes_proof.py`. Strategy evaluation, accounting and matched LQDT results
 belong to downstream packages, not the UI.
 
 ## Run and public surface

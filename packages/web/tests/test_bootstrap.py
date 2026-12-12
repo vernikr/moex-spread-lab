@@ -10,7 +10,7 @@ from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.data.lake.inputs_manifest import coverage_health, manifest_path
 from moex_spread_lab.data.lake.refresh_publication import publish_mart
 from moex_spread_lab.strategies.pair_screener import ScreenerInputs
-from moex_spread_lab.web.routes_proof import bootstrap_payload
+from moex_spread_lab.web.routes_data import bootstrap_payload
 from moex_spread_lab.web.server import ScreenerStore
 
 _REPO = Path(__file__).resolve().parents[3]

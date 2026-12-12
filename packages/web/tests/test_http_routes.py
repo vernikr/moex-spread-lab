@@ -26,6 +26,7 @@ for _extra in (_REPO_ROOT / "packages/proof/tests", _REPO_ROOT / "tests"):
         sys.path.insert(0, str(_extra))
 
 import moex_spread_lab.web.http_handler as http_handler  # noqa: E402
+import moex_spread_lab.web.routes_data as routes_data  # noqa: E402
 import moex_spread_lab.web.routes_dev as routes_dev  # noqa: E402
 import moex_spread_lab.web.routes_proof as strategy_registry  # noqa: E402
 import moex_spread_lab.web.server as web_server  # noqa: E402
@@ -91,7 +92,11 @@ class WebPackageArchitectureTests(unittest.TestCase):
         self.assertIs(dispatch.respond, strategy_registry.respond)
         self.assertIs(dispatch.respond_error, strategy_registry.respond_error)
         self.assertIs(routes_dev.acquire_request_lock, strategy_registry.acquire_request_lock)
+        self.assertIs(dispatch.handle_get_data, routes_data.handle_get_data)
+        self.assertIs(dispatch.handle_post_data, routes_data.handle_post_data)
+        self.assertNotIn("/api/data/refresh", strategy_registry.PROOF_POST_ROUTES)
         self.assertIs(web_server._pair_screener, pair_screener)
+        self.assertIn("/api/data/refresh", dispatch.ALL_POST_ROUTES)
         self.assertEqual(
             dispatch.ALL_POST_ROUTES & {"/api/run", "/api/screen", "/api/optimize"}, set()
         )
@@ -753,11 +758,11 @@ class WebHttpRoutesTests(unittest.TestCase):
                     ),
                 )
 
-        merged = strategy_registry.get_strategy_registry().as_dict()
+        merged = routes_data.get_strategy_registry().as_dict()
         merged["custom_pair_alpha"] = cast(StrategyPlugin, CustomPairPlugin())
         merged["custom_cal_spread"] = cast(StrategyPlugin, CustomCalendarPlugin())
         with mock.patch.object(
-            strategy_registry, "get_strategy_registry", return_value=StrategyRegistry(merged)
+            routes_data, "get_strategy_registry", return_value=StrategyRegistry(merged)
         ):
             status, _, raw = self._request("GET", "/api/strategies")
             self.assertEqual(status, 200)

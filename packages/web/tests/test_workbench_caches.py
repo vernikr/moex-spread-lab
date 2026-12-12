@@ -10,8 +10,8 @@ from typing import Any
 
 import pytest
 
+import moex_spread_lab.web.routes_data as routes_data
 import moex_spread_lab.web.routes_dev as routes_dev
-import moex_spread_lab.web.routes_proof as routes_proof
 import moex_spread_lab.web.server as web_server
 from moex_spread_lab.strategies.base import StrategyRegistry
 from moex_spread_lab.strategies.pair_screener import ScreenerInputs
@@ -21,27 +21,27 @@ def test_registry_payload_is_built_once_per_registry_and_timeframe(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     builds: list[str] = []
-    original = routes_proof._build_registry_payload
+    original = routes_data._build_registry_payload
 
     def counting(registry: Any, timeframe: str) -> dict[str, Any]:
         builds.append(timeframe)
         return original(registry, timeframe)
 
-    monkeypatch.setattr(routes_proof, "_build_registry_payload", counting)
-    monkeypatch.setattr(routes_proof, "_REGISTRY_PAYLOADS", {})
-    daily = routes_proof.strategy_registry_payload(timeframe="1d")
-    assert routes_proof.strategy_registry_payload(timeframe="1d") is daily
-    hourly = routes_proof.strategy_registry_payload(timeframe="1h")
-    assert routes_proof.strategy_registry_payload(timeframe="1h") is hourly
+    monkeypatch.setattr(routes_data, "_build_registry_payload", counting)
+    monkeypatch.setattr(routes_data, "_REGISTRY_PAYLOADS", {})
+    daily = routes_data.strategy_registry_payload(timeframe="1d")
+    assert routes_data.strategy_registry_payload(timeframe="1d") is daily
+    hourly = routes_data.strategy_registry_payload(timeframe="1h")
+    assert routes_data.strategy_registry_payload(timeframe="1h") is hourly
     assert builds == ["1d", "1h"]
     assert {e["id"]: e["timeframe_supported"] for e in hourly["strategies"]}[
         "funding_only"
     ] is False
 
     # A refreshed (new) registry object invalidates the cached payload.
-    fresh = StrategyRegistry(routes_proof.get_strategy_registry().as_dict())
-    monkeypatch.setattr(routes_proof, "get_strategy_registry", lambda: fresh)
-    rebuilt = routes_proof.strategy_registry_payload(timeframe="1d")
+    fresh = StrategyRegistry(routes_data.get_strategy_registry().as_dict())
+    monkeypatch.setattr(routes_data, "get_strategy_registry", lambda: fresh)
+    rebuilt = routes_data.strategy_registry_payload(timeframe="1d")
     assert rebuilt is not daily
     assert rebuilt == daily
     assert builds == ["1d", "1h", "1d"]

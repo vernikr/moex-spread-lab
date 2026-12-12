@@ -74,7 +74,6 @@ def _step_open_position(
     row: dict[str, Any],
     day: str,
     pts: tuple[float, float, bool],
-    vol_ok: bool,
     ext_ok: bool,
 ) -> tuple[float, float]:
     close_pt, open_pt, open_fill = pts
@@ -92,16 +91,17 @@ def _step_open_position(
             daily += b
             cost += e
             continue
-        if vol_ok:
-            c = float(row["spread_price"])
-            b = _record_mark(sim, num, pos["sign"] * (c - pos["mark"]) * close_pt)
-            pos["mark"] = c
-            daily += b
+        # Open positions are marked to the bar's price whenever the bar has one; its volume
+        # does not change the price (owner decision, #658).
+        c = float(row["spread_price"])
+        b = _record_mark(sim, num, pos["sign"] * (c - pos["mark"]) * close_pt)
+        pos["mark"] = c
+        daily += b
     return daily, cost
 
 
 def _step_entry_position(
-    sim: _LedgerSim, row: dict[str, Any], day: str, point: float, vol_ok: bool, ent_ok: bool
+    sim: _LedgerSim, row: dict[str, Any], day: str, point: float, ent_ok: bool
 ) -> tuple[float, float]:
     candidates = sim.by_entry.get(day) if ent_ok else None
     if not candidates:
@@ -113,19 +113,16 @@ def _step_entry_position(
         g = sum(a["entry"]["costs"].values())
         d = float(a["entry"]["spread_fill"])
         if a["exit"]["date"] == day and (
-            bool(row.get("exit_eligible", vol_ok)) or a["reason"] == "end_of_window"
+            bool(row.get("exit_eligible", True)) or a["reason"] == "end_of_window"
         ):
             end = float(a["exit"]["spread_fill"])
             b = _record_mark(sim, num, c * (end - d) * point)
             daily += b
             cost += g + sum(a["exit"]["costs"].values())
             continue
-        if vol_ok:
-            e = float(row["spread_price"])
-            b = _record_mark(sim, num, c * (e - d) * point)
-            f = e
-        else:
-            b, f = 0.0, d
+        e = float(row["spread_price"])
+        b = _record_mark(sim, num, c * (e - d) * point)
+        f = e
         sim.open_trades.append({"sign": c, "mark": f, "number": num})
         daily += b
         cost += g
@@ -159,8 +156,8 @@ def simulate_marked_ledger(
         open_pt = raw_open_mult
         ent_ok = bool(row.get("entry_eligible", True))
         ext_ok = bool(row.get("exit_eligible", True))
-        c, d = _step_open_position(sim, row, day, (close_pt, open_pt, open_fill), True, ext_ok)
-        e, f = _step_entry_position(sim, row, day, close_pt, True, ent_ok)
+        c, d = _step_open_position(sim, row, day, (close_pt, open_pt, open_fill), ext_ok)
+        e, f = _step_entry_position(sim, row, day, close_pt, ent_ok)
         a, b = c + e, d + f
         sim.cumulative += a - b
         sim.ledger.append(

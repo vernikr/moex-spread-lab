@@ -1,3 +1,4 @@
+import argparse
 import json
 
 import pytest
@@ -15,6 +16,23 @@ def test_budget_empty_read_only(tmp_path):
     assert result["total"]["file_count"] == 0
     assert result["ttl_dry_run"]["raw_default_lake"]["status"] == "dry_run"
     assert not list(tmp_path.iterdir())
+
+
+def test_storage_budget_cli_exits_two_when_over_budget(tmp_path, capsys):
+    from moex_spread_lab.data.cli import register, run
+
+    parser = argparse.ArgumentParser()
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    register(subparsers)
+    report = tmp_path / "data/w1/candles/input.json"
+    report.parent.mkdir(parents=True)
+    report.write_bytes(b"budget")
+    args = parser.parse_args(
+        ["storage-budget", "--root", str(tmp_path), "--max-allocated-bytes", "0"]
+    )
+
+    assert run(args) == 2
+    assert json.loads(capsys.readouterr().out)["status"] == "over_budget"
 
 
 def test_budget_partition_and_limit(tmp_path):
@@ -50,6 +68,24 @@ def test_budget_rejects_links_overlap_negative(tmp_path):
         storage_budget(tmp_path, max_allocated_bytes=-1)
     (tmp_path / "data").symlink_to(tmp_path, target_is_directory=True)
     with pytest.raises(W0Error):
+        storage_budget(tmp_path)
+
+
+def test_budget_allows_only_canonical_mart_alias_without_double_counting(tmp_path):
+    mart = tmp_path / "data/w1/mart"
+    mart.mkdir(parents=True)
+    (mart / "table.parquet").write_bytes(b"one-copy")
+    (tmp_path / "data/mart").symlink_to("w1/mart", target_is_directory=True)
+
+    result = storage_budget(tmp_path)
+    assert result["total"]["file_count"] == 1
+    assert result["total"]["logical_bytes"] == len(b"one-copy")
+
+    other = tmp_path / "other"
+    other.mkdir()
+    (tmp_path / "data/mart").unlink()
+    (tmp_path / "data/mart").symlink_to(other, target_is_directory=True)
+    with pytest.raises(W0Error, match="symbolic storage path refused"):
         storage_budget(tmp_path)
 
 

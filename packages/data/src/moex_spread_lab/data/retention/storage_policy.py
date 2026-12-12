@@ -22,6 +22,33 @@ def _validate_walk_entry(path: Path, is_file_entry: bool) -> None:
         raise W0Error(f"nonregular storage path refused: {path}")
 
 
+def _is_canonical_mart_alias(path: Path, folder: Path) -> bool:
+    """Allow only ``data/mart -> w1/mart``; its target is walked under ``data`` once."""
+    if path != folder / "mart" or not path.is_symlink():
+        return False
+    try:
+        target = os.readlink(path)
+        resolved_target = (path.parent / target).resolve(strict=True)
+        canonical_target = (folder / "w1/mart").resolve(strict=True)
+    except OSError:
+        return False
+    return target == "w1/mart" and resolved_target == canonical_target and canonical_target.is_dir()
+
+
+def _walk_entry_is_file(
+    path: Path, folder: Path, entry_name: str, dirs: list[str], file_names: set[str]
+) -> bool:
+    if path.is_symlink():
+        if not _is_canonical_mart_alias(path, folder):
+            raise W0Error(f"symbolic storage path refused: {path}")
+        if entry_name in dirs:
+            dirs.remove(entry_name)
+        return False  # The target is already included through data/w1/mart.
+    is_file_entry = entry_name in file_names
+    _validate_walk_entry(path, is_file_entry)
+    return is_file_entry
+
+
 def _files(folder: Path) -> Iterator[Path]:
     if folder.is_symlink():
         raise W0Error(f"symbolic storage root refused: {folder}")
@@ -30,12 +57,10 @@ def _files(folder: Path) -> Iterator[Path]:
     if not folder.is_dir():
         raise W0Error(f"storage root is not a directory: {folder}")
     for base, dirs, names in os.walk(folder, followlinks=False):
-        name_set = set(names)
+        file_names = set(names)
         for entry_name in sorted(dirs + names):
             path = Path(base) / entry_name
-            is_file_entry = entry_name in name_set
-            _validate_walk_entry(path, is_file_entry)
-            if is_file_entry:
+            if _walk_entry_is_file(path, folder, entry_name, dirs, file_names):
                 yield path
 
 

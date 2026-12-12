@@ -191,7 +191,7 @@ def _run_storage_policy(args: Any) -> int:
     except (OSError, KeyError, TypeError, ValueError) as exc:
         raise W0Error(f"storage policy report failed: {exc}") from exc
     _emit(result)
-    return 0
+    return 2 if result["status"] == "over_budget" else 0
 
 
 _ARCHIVE_KEYS = (

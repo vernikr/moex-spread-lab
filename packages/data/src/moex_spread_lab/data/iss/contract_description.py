@@ -9,12 +9,16 @@ from typing import Any
 from .iss_http import IssIntakeError
 
 
+def _terms_missing(detail: str) -> IssIntakeError:
+    return IssIntakeError(f"contract_terms_missing: {detail}", reason_code="contract_terms_missing")
+
+
 def description(payload: dict[str, Any], secid: str) -> dict[str, str]:
     block = payload.get("description", {})
     rows = [dict(zip(block.get("columns", []), r, strict=True)) for r in block.get("data", [])]
     fields = {r["name"]: r["value"] for r in rows}
     if fields.get("SECID") != secid:
-        raise IssIntakeError("contract_terms_missing: description identity mismatch")
+        raise _terms_missing("description identity mismatch")
     return fields
 
 
@@ -24,7 +28,7 @@ def positive(value: Any) -> float:
     except (ValueError, TypeError):
         number = 0.0
     if not math.isfinite(number) or number <= 0:
-        raise IssIntakeError("contract_terms_missing: invalid lot/tick economics")
+        raise _terms_missing("invalid lot/tick economics")
     return number
 
 
@@ -37,14 +41,14 @@ def contract_record(
     secid = fields["SECID"]
     lot = positive(fields.get("LOTSIZE"))
     if not lot.is_integer():
-        raise IssIntakeError("contract_terms_missing: fractional lot")
+        raise _terms_missing("fractional lot")
     expiry = fields.get("LSTDELDATE") or fields.get("LSTTRADE")
     if not expiry:
-        raise IssIntakeError("contract_terms_missing: expiry")
+        raise _terms_missing("expiry")
     date.fromisoformat(expiry)
     tick_source = exact if exact and exact.get("tick_size") else donor
     if tick_source is None:
-        raise IssIntakeError("contract_terms_missing: no tick-size evidence")
+        raise _terms_missing("no tick-size evidence")
     tick = positive(tick_source.get("tick_size"))
     fallback = tick_source is donor
     if fallback and (
@@ -53,7 +57,7 @@ def contract_record(
         or positive(donor.get("lot_size")) != lot
         or str(donor.get("expiry", "")) < date.today().isoformat()
     ):
-        raise IssIntakeError("contract_terms_missing: incompatible tick donor")
+        raise _terms_missing("incompatible tick donor")
     tick_value = _tick_value(fields, tick, lot, fallback, exact)
     return {
         **(exact or {}),
@@ -94,4 +98,4 @@ def _tick_value(
         return tick * lot
     if not fallback and exact is not None:
         return positive(exact.get("tick_value"))
-    raise IssIntakeError("contract_terms_missing: unsupported quote unit for RUB multiplier")
+    raise _terms_missing("unsupported quote unit for RUB multiplier")

@@ -23,7 +23,12 @@ from ..iss.candle_sessions import reconcile_daily_candles
 from ..iss.catalog import normalize_iss_payload
 from ..iss.contract_description import contract_record, description
 from ..iss.iss_candles import fetch_candle_series
-from ..iss.iss_http import IssIntakeError, cache_page_is_eligible, fetch_json_with_raw
+from ..iss.iss_http import (
+    IssHistoryError,
+    IssIntakeError,
+    cache_page_is_eligible,
+    fetch_json_with_raw,
+)
 from .bar_types import DataLakeError
 from .candle_verification import prove_candle_file
 from .contract_refresh import prepare_contracts
@@ -31,6 +36,7 @@ from .history_refresh import prepare_history
 from .inputs_manifest import resolve_candle_source
 from .legacy_series import read_legacy_series
 from .refresh_orchestrator import (
+    FAILURE_REASONS,
     ProgressCallback,
     RefreshOptions,
     SegmentFetcher,
@@ -124,19 +130,9 @@ def _merge(
 
 
 def _failure(exc: W0Error) -> str:
-    text = str(exc).lower()
-    code = text.split(":", 1)[0]
-    if code in {"candle_history_unverified", "candle_retrieval_gap", "candle_source_inconsistent"}:
-        return code
-    if "certificate_verify_failed" in text or "certificate verify failed" in text:
-        return "tls_error"
-    if "404" in text:
-        return "not_exists"
-    if any(code in text for code in ("401", "403")):
-        return "source_refused"
-    if any(word in text for word in ("request failed", "429", "500", "502", "503", "504")):
-        return "retryable"
-    return "invalid_data"
+    """Return a machine reason code; diagnostic text never controls retry policy."""
+    code = getattr(exc, "reason_code", "invalid_data")
+    return code if isinstance(code, str) and code in FAILURE_REASONS else "invalid_data"
 
 
 _DEFAULT_OPTIONS = RefreshOptions()
@@ -194,7 +190,7 @@ class IssRefreshFetcher:
                 fetched["daily_sessions"] = reconcile_daily_candles(
                     fetched, timeout=ISS_TIMEOUT_S, opener=self._open
                 )
-        except IssIntakeError as exc:
+        except (IssIntakeError, IssHistoryError) as exc:
             self.failure_detail = str(exc)
             return _failure(exc)
         self.check_cancelled()
@@ -252,7 +248,7 @@ class IssRefreshFetcher:
             try:
                 rows = self._contract_rows(f"/{secid}")
             except IssIntakeError as exc:
-                if "404" not in str(exc):
+                if exc.reason_code != "not_exists":
                     raise
                 rows = []
             exact = next((r for r in rows if r["secid"] == secid), None)
@@ -268,9 +264,7 @@ class IssRefreshFetcher:
                 },
             )
         except IssIntakeError as exc:
-            return (
-                "contract_terms_missing" if "contract_terms_missing" in str(exc) else _failure(exc)
-            )
+            return _failure(exc)
 
     def prepare_contracts(
         self, staging: Path, segments: list[dict[str, Any]]

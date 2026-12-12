@@ -328,24 +328,26 @@ def test_successful_exchange_replaces_both_legs_and_manifest(tmp_path, options):
 
 
 @pytest.mark.parametrize(
-    "message,code",
+    "message,reason_code,expected_code",
     [
-        ("ISS request failed: CERTIFICATE_VERIFY_FAILED", "tls_error"),
-        ("ISS request returned HTTP 404", "not_exists"),
-        ("ISS request returned HTTP 403", "source_refused"),
-        ("ISS request returned HTTP 429", "retryable"),
+        ("certificate verify failed in text only", "retryable", "retryable"),
+        ("HTTP 404 is only diagnostic text", "retryable", "retryable"),
+        ("HTTP 403 is only diagnostic text", "invalid_data", "invalid_data"),
+        ("HTTP 429 is only diagnostic text", "not_exists", "not_exists"),
     ],
 )
-def test_source_failure_classification(tmp_path, options, message, code):
+def test_source_failure_classification_uses_structured_code(
+    tmp_path, options, message, reason_code, expected_code
+):
     from moex_spread_lab.data.iss.iss_http import IssIntakeError
 
     def fail(*_args, **_kwargs):
-        raise IssIntakeError(message)
+        raise IssIntakeError(message, reason_code=reason_code)
 
     fetch = make_iss_fetcher(tmp_path, options=options, opener=fail)
     opts = replace(options, max_retries=0)
     result = run_refresh(tmp_path, fetch, options=opts)
-    assert result["segments"][0]["reason_code"] == code
+    assert result["segments"][0]["reason_code"] == expected_code
     assert not (tmp_path / "data/w1/candles").exists()
 
 

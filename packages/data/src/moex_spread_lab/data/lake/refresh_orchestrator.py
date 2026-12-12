@@ -48,6 +48,7 @@ FAILURE_REASONS = frozenset(
         "candle_history_unverified",
         "candle_retrieval_gap",
         "candle_source_inconsistent",
+        "contract_terms_missing",
         "invalid_window",
     }
 )

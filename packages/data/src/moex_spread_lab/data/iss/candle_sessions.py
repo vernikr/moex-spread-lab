@@ -17,6 +17,12 @@ FIELDS = ("TRADEDATE", "SECID", "BOARDID", "NUMTRADES", "VOLUME", "SETTLEPRICE")
 SCHEMA = "iss-daily-candle-sessions.v1"
 
 
+def _history_unverified(
+    detail: str, *, reason_code: str = "candle_history_unverified"
+) -> IssIntakeError:
+    return IssIntakeError(f"{reason_code}: {detail}", reason_code=reason_code)
+
+
 def session_url(query: dict[str, Any], start: int) -> str:
     stem = f"https://iss.moex.com/iss/history/engines/futures/markets/forts/boards/{query['board']}/securities/{query['secid']}.json"
     return (
@@ -46,19 +52,25 @@ def _receipt(url: str, received: str, digest: str, raw: bytes) -> dict[str, Any]
 def _page(
     payload: dict[str, Any], query: dict[str, Any], start: int, previous_total: int | None
 ) -> tuple[list[dict[str, Any]], int]:
-    total = parse_history_total(payload, IssIntakeError, start)
+    try:
+        total = parse_history_total(payload, IssIntakeError, start)
+    except IssIntakeError as exc:
+        raise _history_unverified(str(exc)) from exc
     if previous_total is not None and total != previous_total:
-        raise IssIntakeError("candle_history_unverified: history total changed")
+        raise _history_unverified("history total changed")
     block = payload.get("history")
     if not isinstance(block, dict):
-        raise IssIntakeError("candle_history_unverified: history block missing")
+        raise _history_unverified("history block missing")
     block = cast(dict[str, Any], block)
     columns = block.get("columns")
     if not isinstance(columns, list) or not all(key in columns for key in FIELDS):
-        raise IssIntakeError("candle_history_unverified: history columns missing")
-    page = rows(block, "history")
+        raise _history_unverified("history columns missing")
+    try:
+        page = rows(block, "history")
+    except IssIntakeError as exc:
+        raise _history_unverified(str(exc)) from exc
     if start + len(page) > total or (not page and start < total):
-        raise IssIntakeError("candle_history_unverified: incomplete history page")
+        raise _history_unverified("incomplete history page")
     for row in page:
         _validate_row(row, query)
     return page, total
@@ -68,17 +80,17 @@ def _validate_row(row: dict[str, Any], query: dict[str, Any]) -> None:
     day = row["TRADEDATE"]
     count = row["NUMTRADES"]
     if row["SECID"] != query["secid"] or row["BOARDID"] != query["board"]:
-        raise IssIntakeError("candle_history_unverified: instrument or board mismatch")
+        raise _history_unverified("instrument or board mismatch")
     if not isinstance(day, str) or not query["from"] <= day <= query["till"]:
-        raise IssIntakeError("candle_history_unverified: date outside query")
+        raise _history_unverified("date outside query")
     if count is not None and (type(count) is not int or count < 0):
-        raise IssIntakeError("candle_history_unverified: invalid trade count")
+        raise _history_unverified("invalid trade count")
 
 
 def _ordered(values: list[dict[str, Any]]) -> None:
     days = [row["TRADEDATE"] for row in values]
     if days != sorted(set(days)):
-        raise IssIntakeError("candle_history_unverified: duplicate or unordered dates")
+        raise _history_unverified("duplicate or unordered dates")
 
 
 def _classify(payload: dict[str, Any], history: list[dict[str, Any]]) -> dict[str, Any]:
@@ -137,8 +149,9 @@ def reconcile_daily_candles(
             opener=opener,
         )
         code = "candle_retrieval_gap" if probe["rows"] else "candle_source_inconsistent"
-        raise IssIntakeError(
-            f"{code}: {query['secid']} {day}; daily history reports trades but the original candle inventory has no bar"
+        raise _history_unverified(
+            f"{query['secid']} {day}; daily history reports trades but the original candle inventory has no bar",
+            reason_code=code,
         )
     return {
         "schema_version": SCHEMA,

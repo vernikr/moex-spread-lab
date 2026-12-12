@@ -123,6 +123,26 @@ ISS_HISTORY_PAGE_SIZE = 100  # why: rows ISS returns per reference/history page;
 RUSFAR_PAGE_SIZE = 500  # why: rows the RUONIA/RUSFAR reference endpoint returns per page; its practical max before truncation.
 ISS_BACKOFF_CAP_S = 2.0  # why: ceiling on the ISS retry backoff so a stuck endpoint can never sleep for an unbounded time.
 HTTP_CACHE_ENTRIES = 4096  # why: in-memory cap for de-duplicated JSON responses; bounds memory while covering a working set of recent pulls.
+HTTP_STATUS_UNAUTHORIZED = 401  # why: HTTP authentication is not supplied to the public ISS API; this response is a permanent source refusal.
+HTTP_STATUS_FORBIDDEN = (
+    403  # why: a public ISS endpoint denied the request; do not retry as a transient outage.
+)
+HTTP_STATUS_NOT_FOUND = (
+    404  # why: ISS has no resource for the requested instrument/query; classify as not existing.
+)
+HTTP_STATUS_CLIENT_TIMEOUT = (
+    408  # why: an HTTP request timeout may clear on retry, unlike other permanent client errors.
+)
+HTTP_STATUS_TOO_EARLY = (
+    425  # why: the endpoint temporarily refuses an early request; retry after the standard backoff.
+)
+HTTP_STATUS_RATE_LIMITED = (
+    429  # why: ISS rate limiting is transient; retry under the bounded backoff policy.
+)
+HTTP_STATUS_SERVER_ERROR_MIN = 500  # why: the first HTTP status in the server-error class; transient source failures may be retried.
+HTTP_STATUS_SERVER_ERROR_MAX = (
+    599  # why: the last HTTP status in the server-error class used by the transient retry policy.
+)
 READ_CHUNK_BYTES = (
     1024 * 1024
 )  # why: 1 MiB stream read granularity for archives/exports; balances syscall count against memory.

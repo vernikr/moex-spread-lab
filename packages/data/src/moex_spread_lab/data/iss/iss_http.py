@@ -9,6 +9,7 @@ import os
 import re
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -30,6 +31,8 @@ from moex_spread_lab.core.constants import (
 )
 from moex_spread_lab.core.derived_cache import HashedJSONCache as _HashedJSONCache
 from moex_spread_lab.core.w0 import W0Error
+
+from .iss_errors import http_failure_code, transport_failure_code
 
 ISS_MODULE_SCHEMA = "iss-intake.v1"
 DEFAULT_ISS_BASE_URL = "https://iss.moex.com"
@@ -87,7 +90,15 @@ MARKETDATA_FIELDS = (
 
 
 class IssIntakeError(W0Error):
-    """Raised when an ISS response cannot pass the W1 intake contract."""
+    """Raised when an ISS response cannot pass the W1 intake contract.
+
+    ``reason_code`` is structured control-flow data for refresh/retry policy;
+    human-readable messages are for diagnostics only.
+    """
+
+    def __init__(self, message: str, *, reason_code: str = "invalid_data") -> None:
+        super().__init__(message)
+        self.reason_code = reason_code
 
 
 def is_safe_component(value: Any) -> bool:
@@ -260,10 +271,22 @@ def fetch_json_with_raw(
     received_at = datetime.now(UTC).isoformat(timespec="seconds")
     try:
         raw, status, content_type = read_response(request, timeout=timeout, opener=opener)
+    except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+        # The web/CLI cancellation signal must pass through the transport boundary.
+        raise
+    except urllib.error.HTTPError as exc:
+        raise IssIntakeError(
+            f"ISS request returned HTTP {exc.code}",
+            reason_code=http_failure_code(exc.code),
+        ) from exc
     except (OSError, http.client.HTTPException) as exc:
-        raise IssIntakeError(f"ISS request failed: {exc}") from exc
+        raise IssIntakeError(
+            f"ISS request failed: {exc}", reason_code=transport_failure_code(exc)
+        ) from exc
     if status != 200:
-        raise IssIntakeError(f"ISS request returned HTTP {status}")
+        raise IssIntakeError(
+            f"ISS request returned HTTP {status}", reason_code=http_failure_code(status)
+        )
     if b"<html" in raw[:1024].lower() or "json" not in content_type.lower():
         raise IssIntakeError("ISS response is not JSON; possible access/error page")
     payload = decode_json(
@@ -311,12 +334,19 @@ HISTORY_FIELDS = (
 class IssHistoryError(W0Error):
     """Raised when an ISS EOD history request or response fails validation."""
 
+    def __init__(self, message: str, *, reason_code: str = "invalid_data") -> None:
+        super().__init__(message)
+        self.reason_code = reason_code
+
 
 class IssHistoryStructureError(IssHistoryError):
     """A history response arrived but is malformed or incomplete; its pages are not reusable.
 
     Transport failures stay plain `IssHistoryError`: retained good pages survive them.
     """
+
+    def __init__(self, message: str, *, reason_code: str = "candle_history_unverified") -> None:
+        super().__init__(message, reason_code=reason_code)
 
 
 def _structural(error: type[W0Error]) -> type[W0Error]:
@@ -344,6 +374,76 @@ class _HistoryFetchConfig:
     error: type[W0Error]
 
 
+def _raise_history_failure(
+    error: type[W0Error],
+    message: str,
+    reason_code: str,
+    cause: BaseException | None = None,
+) -> None:
+    raised = (
+        error(message, reason_code=reason_code)
+        if issubclass(error, IssHistoryError)
+        else error(message)
+    )
+    if cause is None:
+        raise raised
+    raise raised from cause
+
+
+def _retry_history_request(
+    error: type[W0Error],
+    message: str,
+    reason_code: str,
+    attempt: int,
+    cause: BaseException | None = None,
+) -> None:
+    if reason_code != "retryable" or attempt == 3:
+        _raise_history_failure(error, message, reason_code, cause)
+    time.sleep(min(ISS_BACKOFF_CAP_S, ISS_BACKOFF_BASE_S * (attempt + 1)))
+
+
+def _read_history_response(
+    url: str,
+    *,
+    timeout: float,
+    opener: Callable[..., Any],
+    error: type[W0Error],
+) -> bytes:
+    for attempt in range(4):
+        try:
+            raw, status, _ = read_response(url, timeout=timeout, opener=opener)
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+            raise
+        except urllib.error.HTTPError as exc:
+            _retry_history_request(
+                error,
+                f"history request returned HTTP {exc.code}: {url}",
+                http_failure_code(exc.code),
+                attempt,
+                exc,
+            )
+            continue
+        except (OSError, http.client.HTTPException) as exc:
+            _retry_history_request(
+                error,
+                f"history request failed: {url}: {exc}",
+                transport_failure_code(exc),
+                attempt,
+                exc,
+            )
+            continue
+        if status != 200:
+            _retry_history_request(
+                error,
+                f"history request returned HTTP {status}: {url}",
+                http_failure_code(status),
+                attempt,
+            )
+            continue
+        return raw
+    raise RuntimeError("history retry loop exhausted without a result")
+
+
 def fetch_history_json(
     url: str,
     *,
@@ -351,18 +451,7 @@ def fetch_history_json(
     opener: Callable[..., Any] = urllib.request.urlopen,
     error: type[W0Error] = IssHistoryError,
 ) -> tuple[dict[str, Any], str]:
-    attempt = 0
-    while True:
-        try:
-            raw, _, _ = read_response(url, timeout=timeout, opener=opener)
-            break
-        except ConnectionAbortedError:
-            raise
-        except (OSError, http.client.HTTPException) as exc:
-            if attempt == 3:
-                raise error(f"history request failed: {url}: {exc}") from exc
-            attempt += 1
-            time.sleep(min(ISS_BACKOFF_CAP_S, ISS_BACKOFF_BASE_S * attempt))
+    raw = _read_history_response(url, timeout=timeout, opener=opener, error=error)
     value = decode_json(
         raw,
         error=_structural(error),

@@ -155,8 +155,11 @@ def _fetch_network_candle_page(
             return payload, received_at, raw_sha256, raw
         except IssIntakeError as exc:
             last_error = exc
-            if attempt < req.retries:
-                time.sleep(min(ISS_BACKOFF_CAP_S, ISS_BACKOFF_BASE_S * (attempt + 1)))
+            # Each layer owns only one retry policy: the global refresh sets retries=0
+            # and lets its orchestrator handle `retryable` results.
+            if exc.reason_code != "retryable" or attempt >= req.retries:
+                raise
+            time.sleep(min(ISS_BACKOFF_CAP_S, ISS_BACKOFF_BASE_S * (attempt + 1)))
     assert last_error is not None
     raise last_error
 

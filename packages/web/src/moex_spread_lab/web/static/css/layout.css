@@ -59,7 +59,7 @@ body.is-resizing-row,body.is-resizing-row *{cursor:row-resize!important;user-sel
 .plateau-tip{position:fixed;z-index:90;pointer-events:none;width:max-content;max-width:min(340px,calc(100vw - 16px));padding:10px 12px;border:1px solid #496379;border-radius:9px;background:#101d2b;color:#c6d4e0;box-shadow:0 6px 24px #0008;font-size:11px;line-height:1.45;font-variant-numeric:tabular-nums}
 .plateau-tip strong{display:block;color:#f0f5f9;margin-bottom:3px}
 .plateau-tip .tip-row{white-space:pre-line}
-.plateau-tip .tip-current{color:#7fe3bd;font-weight:700}
+.plateau-tip .tip-current{color:#7fe3bd}
 .tune-tool{flex:none;display:grid;gap:4px;padding-top:6px;border-top:1px solid #293b4e}
 .tune-button{position:relative;overflow:hidden;width:100%;display:flex;align-items:center;justify-content:center;min-height:32px;padding:4px 7px;border:1px solid #539f8b;border-radius:7px;background:linear-gradient(90deg,#21574c var(--tune-pct,0%),#173a36 var(--tune-pct,0%));color:#acedd4;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
 .tune-button:not(:disabled):hover,.tune-button:focus-visible{background:#214c44;border-color:#78e0b4}

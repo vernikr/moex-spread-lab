@@ -311,9 +311,8 @@ def apply_settings(page: Any, *, rerun: bool = True, **values: Any) -> dict[str,
 def tune(page: Any, button: str = "#auto-tune") -> dict[str, Any]:
     with expect_api_json(page, "/api/proof/optimize") as result:
         page.locator(button).click()
-    page.wait_for_function(
-        "() => document.getElementById('tune-state').textContent === ''", timeout=120_000
-    )
+    expect(page.locator("#auto-tune")).to_have_attribute("aria-busy", "false", timeout=120_000)
+    expect(page.locator("#tune-state")).to_be_empty()
     ready(page)
     idle(page)
     return result["data"]

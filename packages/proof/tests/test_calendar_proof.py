@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from moex_spread_lab.accounting.position_sizing import SIZING_POLICY
+from moex_spread_lab.accounting.volume_cap import volume_cap_quantity
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.proof.proof_search import research_run
 from moex_spread_lab.proof.service import ProofService
@@ -292,6 +293,31 @@ class CalendarProofTests(unittest.TestCase):
         proof = self.data.proof(_zscore_request())
         json.dumps(proof, allow_nan=False)
         assert_ledger_reconciliation(self, proof)
+
+    def test_each_calendar_trade_is_capped_by_its_own_entry_bar_volume(self):
+        service = ProofService(self.root)
+        try:
+            proof = research_run(
+                service,
+                {
+                    "universe": "calendar_native",
+                    "asset": "SR",
+                    "pair": "SRH3/SRM3",
+                    "strategy": "zscore_mean_reversion",
+                    "fill": "next_open",
+                    "parameters": {"entry_z": 1.5, "exit_z": 0.5, "window": 20},
+                },
+                optimize=False,
+            )
+        finally:
+            service.close()
+        trades = proof["trades"]
+        self.assertTrue(trades)
+        for trade in trades:
+            cap = volume_cap_quantity(trade["entry"], 5.0)
+            self.assertEqual(trade["sizing"]["volume_cap"], cap)
+            self.assertLessEqual(trade["quantity"], cap)
+        self.assertEqual(proof["summary"]["ledger_reconciliation_rub"], 0.0)
 
     def test_invalid_selections_are_rejected(self):
         base = {"asset": "SR", "pair": "SRH3/SRM3"}

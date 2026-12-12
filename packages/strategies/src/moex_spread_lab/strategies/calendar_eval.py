@@ -260,7 +260,7 @@ def _fill_point(
 
 
 def trade_costs(
-    profile: dict[str, Any] | None,
+    profile: Mapping[str, Any] | None,
     row: dict[str, Any],
     quantity: int,
     native_spread: bool,
@@ -304,7 +304,7 @@ def _benchmark_price_at(
 def _account_single_trade(
     pair: str,
     item: dict[str, Any],
-    ctx: tuple[str, int, bool, dict[str, Any] | None, dict[str, float], list[str]],
+    ctx: tuple[str, int, bool, Mapping[str, Any] | None, dict[str, float], list[str]],
     terms_cfg: tuple[float | None, float, float | None],
     win_ctx: tuple[Sequence[dict[str, Any]] | None, dict[str, int]],
 ) -> tuple[dict[str, Any], float, float, float]:
@@ -364,7 +364,7 @@ def account_trades(
     label: str,
     per_pair: dict[str, list[dict[str, Any]]],
     benchmark: dict[str, float],
-    profile: dict[str, Any] | None,
+    profile: Mapping[str, Any] | None,
     **options: Any,
 ) -> dict[str, Any]:
     reject_unknown_options(options, _ACCOUNT_OPTS)
@@ -454,7 +454,7 @@ def strategy_runner(
 def evaluate_variants(
     pairs: dict[str, list[dict[str, Any]]],
     benchmark: dict[str, float],
-    profile: dict[str, Any],
+    profile: Mapping[str, Any],
     **options: Any,
 ) -> list[dict[str, Any]]:
     reject_unknown_options(options, _EVAL_OPTS)

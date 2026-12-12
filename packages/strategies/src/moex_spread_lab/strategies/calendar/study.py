@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import itertools
+from collections.abc import Mapping
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -173,7 +174,7 @@ def _evaluate_asset_study(
     asset: str,
     windows: list[dict[str, Any]],
     benchmark: dict[str, float],
-    profile: dict[str, Any],
+    profile: Mapping[str, Any],
     asset_terms: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if not windows:

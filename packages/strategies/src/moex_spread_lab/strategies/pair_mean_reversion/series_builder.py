@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_left
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import date
@@ -75,15 +76,15 @@ def _round(value: float) -> float:
     return round(float(value), 8)
 
 
-def _validate_cost_profile(profile: dict[str, Any]) -> dict[str, Any]:
+def _validate_cost_profile(profile: Mapping[str, Any]) -> dict[str, Any]:
     if profile.get("schema_version") == COST_SCHEMA:
-        return deepcopy(profile)
+        return deepcopy(dict(profile))
     if profile.get("schema_version") != "cost-profile.v1":
         raise AnalyticsError("unsupported cost profile schema")
     components = profile.get("components")
     if not isinstance(components, dict):
         raise AnalyticsError("cost profile components are required")
-    normalized = deepcopy(profile)
+    normalized = deepcopy(dict(profile))
     for component in REQUIRED_COST_COMPONENTS:
         item = normalized["components"].get(component)
         if not isinstance(item, dict):

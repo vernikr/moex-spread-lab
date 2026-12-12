@@ -7,6 +7,7 @@ import unittest
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from moex_spread_lab.accounting.position_sizing import maximum_quantity, size_proof
 from moex_spread_lab.core import _fastcore_loader as loader
@@ -129,6 +130,24 @@ class FundedSizingTests(unittest.TestCase):
         self.assertIsNot(five, ten)
         self.assertEqual(list(five[8]), [5, 5])
         self.assertEqual(list(ten[8]), [10, 10])
+
+    def test_terms_validates_tariff_inputs_once_for_repeated_fill_pricing(self):
+        from moex_spread_lab.accounting import costs
+        from moex_spread_lab.accounting.sizing_fast import Terms
+
+        proof, _, contracts = unit_proof()
+        with (
+            patch.object(costs, "_taker_rates", wraps=costs._taker_rates) as validate_rates,
+            patch.object(costs, "_fee_segments", wraps=costs._fee_segments) as validate_fees,
+        ):
+            terms = Terms(proof, contracts, ResearchSettings())
+            self.assertEqual(validate_rates.call_count, 1)
+            self.assertEqual(validate_fees.call_count, 1)
+            for index in range(len(terms.rows)):
+                fill = terms.execution_fill(index, at_open=False)
+                terms.at_fill(fill, index, at_open=False)
+            self.assertEqual(validate_rates.call_count, 1)
+            self.assertEqual(validate_fees.call_count, 1)
 
     def test_a_native_contract_without_a_known_tariff_group_fails_closed(self):
         cases = (

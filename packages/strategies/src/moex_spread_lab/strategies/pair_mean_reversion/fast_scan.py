@@ -150,7 +150,7 @@ class BaselineParams:
     quantity: int = 1
     decision_delay_bars: int = 1
     analysis_role: str = "primary_baseline"
-    cost_profile: dict[str, Any] | None = None
+    cost_profile: Mapping[str, Any] | None = None
     fill: str = "close"
     cash_in_lqdt: bool = False
     funding_swaprates: dict[str, float] = field(default_factory=dict)

@@ -11,8 +11,11 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
 from datetime import date
 from itertools import pairwise
+from types import MappingProxyType
 from typing import Any, NamedTuple, cast
 
 from moex_spread_lab.core.constants import (
@@ -51,6 +54,75 @@ TAKER_RATE_PERCENT = {
     "digital": TAKER_RATE_DIGITAL,
 }
 _EXPIRY_CODE = re.compile(r"[FGHJKMNQUVXZ]\d{1,2}$")
+
+
+_PROFILE_KEYS = (
+    "schema_version",
+    "scenario",
+    "status",
+    "slippage_ticks",
+    "broker_fee_unit",
+    "broker_fee_schedule",
+    "taker_rate_percent",
+    "source",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class CompiledTariffProfile(Mapping[str, Any]):
+    """Immutable validated tariff inputs with a read-only legacy mapping view."""
+
+    slippage_ticks: float
+    taker_rates: Mapping[str, float]
+    fee_segments: tuple[tuple[date | None, date | None, float], ...]
+    _schedule_view: tuple[tuple[str | None, str | None, int | float], ...]
+    schema_version: str = COST_SCHEMA
+    scenario: str = "moex_taker_tariff_vtb_broker_schedule"
+    status: str = "published_tariff_group_assignment_partly_assumed"
+    broker_fee_unit: str = "rub_per_contract_per_side"
+    source: str = TARIFF_SOURCE
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "taker_rates", MappingProxyType(dict(self.taker_rates)))
+        object.__setattr__(
+            self,
+            "fee_segments",
+            tuple((start, till, fee) for start, till, fee in self.fee_segments),
+        )
+        object.__setattr__(
+            self,
+            "_schedule_view",
+            tuple((start, till, fee) for start, till, fee in self._schedule_view),
+        )
+
+    def __getitem__(self, key: str) -> Any:
+        if key == "taker_rate_percent":
+            return dict(self.taker_rates)
+        if key == "broker_fee_schedule":
+            return [
+                {"from": start, "till": till, "rub_per_contract_per_side": fee}
+                for start, till, fee in self._schedule_view
+            ]
+        if key in (
+            "schema_version",
+            "scenario",
+            "status",
+            "slippage_ticks",
+            "broker_fee_unit",
+            "source",
+        ):
+            return getattr(self, key)
+        raise KeyError(key)
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(_PROFILE_KEYS)
+
+    def __len__(self) -> int:
+        return len(_PROFILE_KEYS)
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> CompiledTariffProfile:
+        memo[id(self)] = self
+        return self
 
 
 def tariff_group(secid: str) -> str | None:
@@ -111,7 +183,7 @@ def _fee_amount(value: object) -> float:
     )
 
 
-def _fee_segments(raw: object) -> list[tuple[date | None, date | None, float]]:
+def _fee_segments(raw: object) -> tuple[tuple[date | None, date | None, float], ...]:
     """Validated `(from, till, fee)` segments in date order; they must not overlap."""
     if not isinstance(raw, list) or not raw:
         raise W0Error("cost profile is missing the broker fee schedule")
@@ -127,7 +199,7 @@ def _fee_segments(raw: object) -> list[tuple[date | None, date | None, float]]:
     for (_, prev_till, _), (start, _, _) in pairwise(segments):
         if prev_till is None or start is None or start <= prev_till:
             raise W0Error("broker fee schedule segments must be ordered and must not overlap")
-    return segments
+    return tuple(segments)
 
 
 def tariff_profile(
@@ -135,7 +207,7 @@ def tariff_profile(
     *,
     broker_fee: object = None,
     broker_fee_effective_to: object = None,
-) -> dict[str, Any]:
+) -> CompiledTariffProfile:
     """Default: the evidenced VTB schedule. An explicit fee/window gives one closed segment."""
     slippage = _finite_number(
         slippage_ticks,
@@ -152,22 +224,25 @@ def tariff_profile(
         )
         fee = 0.0 if broker_fee is None else broker_fee
         schedule = [{"from": None, "till": till, "rub_per_contract_per_side": fee}]
-    _fee_segments(schedule)
-    # Copy the rate table: a profile handed to a caller must not alias the
-    # module constant, or one mutated profile would retariff every later one.
-    return {
-        "schema_version": COST_SCHEMA,
-        "scenario": "moex_taker_tariff_vtb_broker_schedule",
-        "status": "published_tariff_group_assignment_partly_assumed",
-        "slippage_ticks": slippage,
-        "broker_fee_unit": "rub_per_contract_per_side",
-        "broker_fee_schedule": schedule,
-        "taker_rate_percent": dict(TAKER_RATE_PERCENT),
-        "source": TARIFF_SOURCE,
-    }
+    fee_segments = _fee_segments(schedule)
+    rates = MappingProxyType(_taker_rates({"taker_rate_percent": TAKER_RATE_PERCENT}))
+    schedule_view = tuple(
+        (
+            cast(str | None, entry.get("from")),
+            cast(str | None, entry.get("till")),
+            cast(int | float, entry["rub_per_contract_per_side"]),
+        )
+        for entry in schedule
+    )
+    return CompiledTariffProfile(
+        slippage_ticks=slippage,
+        taker_rates=rates,
+        fee_segments=fee_segments,
+        _schedule_view=schedule_view,
+    )
 
 
-def _taker_rates(profile: dict[str, Any]) -> dict[str, float]:
+def _taker_rates(profile: Mapping[str, Any]) -> dict[str, float]:
     raw = profile.get("taker_rate_percent")
     if not isinstance(raw, dict) or not raw:
         raise W0Error("cost profile is missing taker_rate_percent")
@@ -179,8 +254,7 @@ def _taker_rates(profile: dict[str, Any]) -> dict[str, float]:
     return rates
 
 
-def _broker_fee(profile: dict[str, Any], as_of: date) -> float:
-    segments = _fee_segments(profile.get("broker_fee_schedule"))
+def _broker_fee(segments: tuple[tuple[date | None, date | None, float], ...], as_of: date) -> float:
     for start, till, fee in segments:
         if (start is None or start <= as_of) and (till is None or as_of <= till):
             return fee
@@ -218,7 +292,7 @@ def _positive(value: object, name: str) -> float:
 
 
 def side_cost(
-    profile: dict[str, Any],
+    profile: Mapping[str, Any],
     legs: list[tuple[dict[str, Any], float]],
     quantity: int,
     *,
@@ -233,13 +307,19 @@ def side_cost(
         trade_date = date.fromisoformat(str(as_of)[:10])
     except ValueError as exc:
         raise W0Error("side cost requires an ISO trade date") from exc
-    rates = _taker_rates(profile)
-    broker_fee = _broker_fee(profile, trade_date)
-    slippage_ticks = _finite_number(
-        profile.get("slippage_ticks"),
-        "slippage ticks must be a finite non-negative number",
-        minimum=0.0,
-    )
+    if isinstance(profile, CompiledTariffProfile):
+        rates = profile.taker_rates
+        broker_fee = _broker_fee(profile.fee_segments, trade_date)
+        slippage_ticks = profile.slippage_ticks
+    else:
+        rates = _taker_rates(profile)
+        segments = _fee_segments(profile.get("broker_fee_schedule"))
+        broker_fee = _broker_fee(segments, trade_date)
+        slippage_ticks = _finite_number(
+            profile.get("slippage_ticks"),
+            "slippage ticks must be a finite non-negative number",
+            minimum=0.0,
+        )
     exchange = slippage = 0.0
     for position, (contract, price) in enumerate(legs):
         secid, tick_value, tick_size, leg_price = _leg_values(contract, price)

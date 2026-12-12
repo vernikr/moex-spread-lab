@@ -1,6 +1,9 @@
 import importlib
 import json
+from collections.abc import Mapping
+from dataclasses import FrozenInstanceError
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import pytest
@@ -71,8 +74,10 @@ def test_costs_tariff_native_spread_and_totals() -> None:
 
 
 def test_costs_honour_the_profile_rates_and_broker_fee() -> None:
-    profile = tariff_profile(1.0, broker_fee=5.0, broker_fee_effective_to="2027-06-30")
-    profile["taker_rate_percent"] = {"currency": 99.0}
+    profile = {
+        **tariff_profile(1.0, broker_fee=5.0, broker_fee_effective_to="2027-06-30"),
+        "taker_rate_percent": {"currency": 99.0},
+    }
     cost = side_cost(
         profile,
         [({"secid": "SiZ6", "tick_value": 1.0, "tick_size": 1.0}, 100000.0)],
@@ -246,6 +251,42 @@ def test_side_cost_rejects_invalid_legs_and_quantities(
 )
 def test_tariff_group_covers_current_and_next_quarter_series(secid: str, group: str | None) -> None:
     assert tariff_group(secid) == group
+
+
+def test_tariff_profile_is_compiled_immutable_and_keeps_legacy_mapping_view() -> None:
+    profile = tariff_profile(2.0)
+    assert isinstance(profile, Mapping)
+    assert isinstance(profile.taker_rates, MappingProxyType)
+    assert profile["broker_fee_schedule"][0] == {
+        "from": None,
+        "till": "2026-12-31",
+        "rub_per_contract_per_side": 0.0,
+    }
+    with pytest.raises(FrozenInstanceError):
+        profile.__setattr__("slippage_ticks", 0.0)
+    profile["taker_rate_percent"]["index"] = 0.0
+    assert profile.taker_rates["index"] == TAKER_RATE_PERCENT["index"]
+    assert dict(profile)["taker_rate_percent"] == dict(profile.taker_rates)
+
+
+def test_side_cost_compiled_and_legacy_profiles_are_conformant() -> None:
+    profile = tariff_profile(2.0, broker_fee=5.0, broker_fee_effective_to="2027-06-30")
+    legacy = dict(profile)
+    legs = [(NEAR, 300.0), (FAR, 305.0)]
+    for native_spread in (False, True):
+        assert side_cost(profile, legs, 3, as_of="2026-11-02", native_spread=native_spread) == (
+            side_cost(legacy, legs, 3, as_of="2026-11-02", native_spread=native_spread)
+        )
+
+
+def test_side_cost_compiled_and_legacy_profiles_keep_identical_errors() -> None:
+    profile = tariff_profile(1.0, broker_fee=0.0, broker_fee_effective_to="2026-12-31")
+    messages = []
+    for candidate in (profile, dict(profile)):
+        with pytest.raises(W0Error) as error:
+            side_cost(candidate, [(NEAR, 300.0)], 1, as_of="2027-01-01")
+        messages.append(str(error.value))
+    assert messages[0] == messages[1]
 
 
 def test_tariff_profile_returns_an_independent_rate_table() -> None:

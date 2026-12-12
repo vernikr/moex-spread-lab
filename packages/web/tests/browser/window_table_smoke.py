@@ -13,6 +13,7 @@ from _harness import (
     expect,
     expect_api_json,
     hold_response,
+    lamp_matches_field,
     page_session,
     post,
     ready,
@@ -342,13 +343,10 @@ def run_shortfall(page, url, root):
     assert_free_pane_and_underwater_tooltip(page, checks)
     apply_settings(page, validation_percent=25)
     page.locator("#lookback + .plateau-dot").hover()
-    # Review gen.1: the train/test period block and the neighbours heading are
-    # gone; the current value heads the neighbours list and is highlighted.
     tip = page.locator("#plateau-tip")
     expect(tip).not_to_contain_text("Проверка:")
     expect(tip).not_to_contain_text("Соседи на обучении")
-    expect(tip).to_contain_text("Текущее значение")
-    expect(page.locator("#plateau-tip .tip-current")).to_have_count(1)
+    lamp_matches_field(page, page.evaluate("payload.plateau.fields.lookback"))
 
 
 def pane_paths(pane):

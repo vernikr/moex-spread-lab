@@ -327,6 +327,23 @@ def edit_parameters(page: Any, **values: Any) -> None:
     ready(page)
 
 
+def lamp_matches_field(page: Any, field: dict[str, Any]) -> None:
+    tip = page.locator("#plateau-tip")
+    expect(tip).to_be_visible()
+    for label in ("Текущее значение:", "Среднее в центре:", "Центр на обучении:"):
+        expect(tip).not_to_contain_text(label)
+    current = f"{field['value']:g}".replace(".", ",")
+    utility = (field.get("center") or {}).get("utility")
+    if utility is not None:
+        current += f" → {page.evaluate('x => signed(x)', utility)} п.п./год"
+    expect(tip.locator(".tip-current")).to_have_count(1)
+    expect(tip.locator(".tip-current")).to_have_text(current)
+    rows = tip.locator(".tip-row").all_text_contents()
+    labels = [line.partition(" → ")[0] for line in rows if line == current or " → " in line]
+    values = [field["value"], *(n["value"] for n in field["neighbors"])]
+    assert labels == [f"{v:g}".replace(".", ",") for v in sorted(values)]
+
+
 def table_matches_chart(page: Any) -> None:
     expect(page.locator("#window-list [data-reading=pending]")).to_have_count(0)
     row = page.locator("#window-list tr.current")

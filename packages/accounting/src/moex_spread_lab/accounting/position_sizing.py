@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import dataclass
 from typing import Any
 
 from moex_spread_lab.core._fastcore_loader import load_fastcore
@@ -32,6 +33,15 @@ from .sizing_fast import Terms, carry_settlement, maximum_quantity, positive, si
 from .sizing_report import AUTO_SIZING, SIZING_POLICY
 from .sizing_validation import require_executable_exits, require_lqdt_marks, working_copy
 from .volume_cap import reference_volume_and_source, volume_cap_quantity
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SizingOptions:
+    metrics_only: bool = False
+    copy_unit: bool = True
+    scan_cache: dict[Any, tuple[Any, ...]] | None = None
+    scan_key: Any = None
+    scalar_summary: tuple[str, str] | None = None
 
 
 class _Replay:
@@ -433,35 +443,53 @@ class _Replay:
         proof.update(trades=self.accepted, ledger=self.ledger)
 
 
+def _resolve_sizing_options(
+    options: SizingOptions | None, legacy_options: dict[str, Any]
+) -> SizingOptions:
+    if options is not None:
+        if legacy_options:
+            raise TypeError("pass replay settings through options or legacy keywords, not both")
+        return options
+    supported = {"metrics_only", "copy_unit", "_scan_cache", "_scan_key", "scalar_summary"}
+    unexpected = legacy_options.keys() - supported
+    if unexpected:
+        raise TypeError(f"unexpected sizing option: {sorted(unexpected)[0]}")
+    return SizingOptions(
+        metrics_only=legacy_options.get("metrics_only", False),
+        copy_unit=legacy_options.get("copy_unit", True),
+        scan_cache=legacy_options.get("_scan_cache"),
+        scan_key=legacy_options.get("_scan_key"),
+        scalar_summary=legacy_options.get("scalar_summary"),
+    )
+
+
 def size_proof(
     unit: dict[str, Any],
     marks: dict[str, float],
     settings: Any,
     contracts: dict[str, Any],
     *,
-    metrics_only: bool = False,
-    copy_unit: bool = True,
-    _scan_cache: dict[Any, Any] | None = None,
-    _scan_key: Any = None,
-    scalar_summary: tuple[str, str] | None = None,
+    options: SizingOptions | None = None,
+    **legacy_options: Any,
 ) -> dict[str, Any]:
     """Replay independent signal intents; all account observations are prefix-causal."""
+    options = _resolve_sizing_options(options, legacy_options)
     initial = positive(settings.initial_capital_rub, "начальный капитал")
-    proof = working_copy(unit, metrics_only=metrics_only, copy_unit=copy_unit)
+    proof = working_copy(unit, metrics_only=options.metrics_only, copy_unit=options.copy_unit)
     require_executable_exits(proof)
     require_lqdt_marks(proof, marks)
     terms = Terms(proof, contracts, settings)
-    recorder: ReplayRecorder = MetricsRecorder() if metrics_only else RichRecorder()
+    recorder: ReplayRecorder = MetricsRecorder() if options.metrics_only else RichRecorder()
     state = None
-    fc = load_fastcore() if metrics_only else None
+    fc = load_fastcore() if options.metrics_only else None
     if fc is None or not size_proof_fast_c(
         fc,
         proof,
         terms,
         marks,
         initial,
-        scan_cache_pair=(_scan_cache, _scan_key),
-        scalar_summary=scalar_summary,
+        scan_cache_pair=(options.scan_cache, options.scan_key),
+        scalar_summary=options.scalar_summary,
     ):
         state = _Replay(terms, initial, recorder=recorder)
         state.run(proof, marks)
@@ -476,6 +504,7 @@ def size_proof(
 __all__ = [
     "AUTO_SIZING",
     "SIZING_POLICY",
+    "SizingOptions",
     "maximum_quantity",
     "size_proof",
 ]

@@ -1,5 +1,6 @@
 """Automatic proof sizing: finite cash, causality, costs, ledger quantities, settings."""
 
+import inspect
 import math
 import tempfile
 import time
@@ -9,7 +10,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from moex_spread_lab.accounting.position_sizing import maximum_quantity, size_proof
+from moex_spread_lab.accounting.position_sizing import SizingOptions, maximum_quantity, size_proof
 from moex_spread_lab.accounting.rounding import round2
 from moex_spread_lab.core import _fastcore_loader as loader
 from moex_spread_lab.core.settings import (
@@ -73,6 +74,26 @@ class MaximumQuantityTests(unittest.TestCase):
 
                     self.assertLessEqual(required(q), budget + 1e-9)
                     self.assertGreater(required(q + 1), budget + 1e-9)
+
+
+class SizingOptionsContractTests(unittest.TestCase):
+    def test_keyword_only_options_match_the_existing_metrics_call_shape(self):
+        unit, marks, contracts = unit_proof()
+        self.assertTrue(
+            all(
+                parameter.kind is inspect.Parameter.KEYWORD_ONLY
+                for parameter in inspect.signature(SizingOptions).parameters.values()
+            )
+        )
+        legacy = size_proof(deepcopy(unit), marks, ResearchSettings(), contracts, metrics_only=True)
+        configured = size_proof(
+            deepcopy(unit),
+            marks,
+            ResearchSettings(),
+            contracts,
+            options=SizingOptions(metrics_only=True),
+        )
+        self.assertEqual(configured, legacy)
 
 
 class FundedSizingTests(unittest.TestCase):

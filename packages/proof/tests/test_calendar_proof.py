@@ -295,6 +295,21 @@ class CalendarProofTests(unittest.TestCase):
         assert_ledger_reconciliation(self, proof)
 
     def test_each_calendar_trade_is_capped_by_its_own_entry_bar_volume(self):
+        # Thin the entry bar of one trade on both sources of the reference volume,
+        # max(native spread, min(near, far)), so its 5% cap binds below the capital
+        # size and the trades end up with different sizes.
+        thin_day = "2023-01-20"
+        cache = self.root / "data/spread-history-cache"
+        for pattern in ("SRM3-*-0.json", "SRH3SRM3-*-0.json"):
+            path = next(cache.glob(pattern))
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            block = payload["payload"]["history"]
+            volume_index = block["columns"].index("VOLUME")
+            date_index = block["columns"].index("TRADEDATE")
+            row = next(r for r in block["data"] if str(r[date_index])[:10] == thin_day)
+            row[volume_index] = 100
+            path.write_text(json.dumps(payload), encoding="utf-8")
+        self.data._loaded = None
         service = ProofService(self.root)
         try:
             proof = research_run(
@@ -313,10 +328,15 @@ class CalendarProofTests(unittest.TestCase):
             service.close()
         trades = proof["trades"]
         self.assertTrue(trades)
+        thin = [trade for trade in trades if trade["entry"]["date"] == thin_day]
+        self.assertEqual(len(thin), 1, "the thinned day must be a real entry")
         for trade in trades:
             cap = volume_cap_quantity(trade["entry"], 5.0)
             self.assertEqual(trade["sizing"]["volume_cap"], cap)
             self.assertLessEqual(trade["quantity"], cap)
+        self.assertEqual(thin[0]["quantity"], volume_cap_quantity(thin[0]["entry"], 5.0))
+        self.assertLess(thin[0]["quantity"], max(t["quantity"] for t in trades))
+        self.assertGreaterEqual(len({trade["quantity"] for trade in trades}), 2)
         self.assertEqual(proof["summary"]["ledger_reconciliation_rub"], 0.0)
 
     def test_invalid_selections_are_rejected(self):

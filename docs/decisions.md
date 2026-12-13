@@ -312,6 +312,11 @@ near-equal (0.01 tolerance); the full scope proceeds gradually in waves
 - The liquidity timeframe may differ from the strategy's timeframe in either direction. `[L,R]` is mapped by session date, inclusive at both ends. Missing liquidity-timeframe data is `unavailable`, never a fallback to `global`.
 - Carry (funding-only) strategies with a liquid plan raise an explicit error rather than running on full history.
 - `r_min` and `Q_t` are not UI settings. Fake-volume protection is out of scope for v1.
+- Implementation of the #640 follow-ups (2026-12-13, not owner decisions):
+  - `Q_t = 0` scores `-1` in both variants. The log variant used `-inf`, which cut the Kadane segment at that bar and was not comparable with the discrete variant.
+  - Cohort landscape and seed use the same search box as the tuner: `search_parameter_bounds` restrict the axes in `prepare_cohort`, not only in `run_tuning`.
+  - The chart z-score runs over the warmup before L, as the plugin does. The chart shows bars from L on, with values from the first bar at L.
+  - `browser-smoke.yml` also runs on a push to `main` when `packages/web`, `proof`, `strategies` or `core` change. The weekly schedule stays.
 
 ## Per-bar replay context and recorder boundary (#615)
 

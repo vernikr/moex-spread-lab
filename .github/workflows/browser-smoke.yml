@@ -4,10 +4,20 @@ on:
   workflow_dispatch:
   schedule:
     - cron: "33 5 * * 3"  # weekly, Wednesday 05:33 UTC
+  # Pushes to main run the smokes only when the code they exercise changes (issue #640).
+  push:
+    branches: [main]
+    paths:
+      - "packages/web/**"
+      - "packages/proof/**"
+      - "packages/strategies/**"
+      - "packages/core/**"
+      - ".github/workflows/browser-smoke.yml"
 
 # Playwright Chromium suites over synthetic data (packages/web/tests/browser/*_smoke.py).
-# Kept out of per-push CI on purpose: they are slower than package unit tests.
-# The architecture/manifest/secret gate runs before the browser installation.
+# Not run on every push: they are slower than package unit tests, so a push runs them only
+# when the paths above change. The architecture/manifest/secret gate runs before the browser
+# installation.
 
 permissions:
   contents: read

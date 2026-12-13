@@ -54,7 +54,7 @@ class CandleSummary(TypedDict):
     """Timestamps, close map, and per-session volumes read once per leg series."""
 
     timestamps: frozenset[str]
-    volumes: dict[str, float | None]
+    volumes: dict[str, float]
     closes: dict[str, Any]
 
 
@@ -221,7 +221,7 @@ def _leg_summaries(
 
 def _session_volumes(
     inputs: ScreenerInputs, pair: dict[str, str], timeframe: str = DEFAULT_TIMEFRAME
-) -> dict[str, dict[str, float | None]] | None:
+) -> dict[str, dict[str, float]] | None:
     summaries = _leg_summaries(inputs, pair, timeframe)
     if summaries is None:
         return None

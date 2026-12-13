@@ -25,7 +25,7 @@ from .mart_sources import (
 HISTORY_WINDOWS: dict[str, tuple[str, str]] = _catalog.HISTORY_WINDOWS
 PAIRS: tuple[dict[str, str], ...] = _catalog.PAIRS
 
-VolumeMap = dict[str, float | None]
+VolumeMap = dict[str, float]
 
 
 def _offline_only(*_args: Any, **_kwargs: Any) -> Any:
@@ -37,15 +37,15 @@ def candle_timestamp_key(begin: str) -> str:
     return begin[:19].replace(" ", "T") if len(begin) >= 19 else begin[:10]
 
 
-def candle_volume(value: Any) -> float | None:
-    """A candle's own volume as a finite non-negative number, or None (the bar is void)."""
+def candle_volume(value: Any) -> float:
+    """A candle's own volume; missing, non-numeric, non-finite or negative counts as zero."""
     if value is None or isinstance(value, bool):
-        return None
+        return 0.0
     try:
         number = float(value)
     except (TypeError, ValueError, OverflowError):
-        return None
-    return number if math.isfinite(number) and number >= 0 else None
+        return 0.0
+    return number if math.isfinite(number) and number >= 0 else 0.0
 
 
 def candle_volumes(begins: Iterable[Any], volumes: Iterable[Any]) -> VolumeMap:

@@ -302,6 +302,7 @@ near-equal (0.01 tolerance); the full scope proceeds gradually in waves
 - Liquidity per bar is `r_t = min(V_A, V_B) / Q_t`, with `Q_t = floor(initial_capital_rub / margin_t)` and the default capital of 30,000 RUB. The margin comes from the existing constant-10% method at one contract.
 - `r_min = 100 / entry_volume_cap_percent`. Changing the cap changes the selected sub-period; this coupling is documented in the dialog and in `execution-proof.md`.
 - Zero or invalid bar volume counts as zero. The log variant floors pair volume at one contract. `Q_t = 0` fails the bar.
+  - Implemented on every path (#640, 2026-12-13): pair candles and H1 candles parse missing, non-numeric, non-finite or negative volume to `0`. No path voids a bar any more; a zero-volume bar cannot enter a trade, and the liquidity search counts it as zero.
 - Kadane with no positive sum is `unavailable`. It never falls back to full history and never simulates one bar.
 - Warmup is a hard cut: `W` bars before `L` feed signals only. They do not enter trades, the account, metrics, LQDT or funding. Missing warmup or a too-short `[L,R]` is a hard error. This supersedes the earlier "hard cut for v1" reading in favour of the signal-only warmup.
 

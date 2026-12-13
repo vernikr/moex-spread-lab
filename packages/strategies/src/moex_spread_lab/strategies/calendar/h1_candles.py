@@ -49,7 +49,7 @@ def asof_before(
 
 
 def _parse_candle_values(
-    values: Iterable[tuple[Any, Any, Any, Any]], *, non_negative_vol: bool = True
+    values: Iterable[tuple[Any, Any, Any, Any]],
 ) -> dict[str, dict[str, Any]]:
     rows: dict[str, dict[str, Any]] = {}
     for begin, open_, close, volume in values:
@@ -64,17 +64,15 @@ def _parse_candle_values(
             "begin": c,
             "open": finite_num(open_),
             "close": d,
-            "volume": ((b if b is not None and b >= 0 else None) if non_negative_vol else b),
+            # Missing, non-finite or negative volume counts as zero (one rule on every path).
+            "volume": b if b is not None and b >= 0 else 0.0,
         }
     return rows
 
 
-def _parse_candle_rows(
-    raw_rows: list[dict[str, Any]], *, non_negative_vol: bool = True
-) -> dict[str, dict[str, Any]]:
+def _parse_candle_rows(raw_rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return _parse_candle_values(
-        ((a.get("begin"), a.get("open"), a.get("close"), a.get("volume")) for a in raw_rows),
-        non_negative_vol=non_negative_vol,
+        (a.get("begin"), a.get("open"), a.get("close"), a.get("volume")) for a in raw_rows
     )
 
 
@@ -91,7 +89,7 @@ def _decode_bar_series(source: BarSeries, secid: str) -> tuple[dict[str, Any] | 
         return None, "secid_mismatch"
     if not source.rows:
         return None, "empty_h1_series"
-    rows = _parse_candle_rows(list(source.rows), non_negative_vol=True)
+    rows = _parse_candle_rows(list(source.rows))
     if not rows:
         return None, "no_valid_h1_rows"
     return _h1_source(secid, source.source_path, source.source_sha256, rows)
@@ -114,7 +112,6 @@ def _decode_mart_h1(mart: Any, path: Path, secid: str) -> tuple[dict[str, Any] |
             columns["volume"],
             strict=True,
         ),
-        non_negative_vol=True,
     )
     if not rows:
         return None, "no_valid_h1_rows"

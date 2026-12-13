@@ -443,7 +443,7 @@ def test_mean_reversion_screener_keeps_zero_volume_signal_history_and_requires_o
     assert res["metrics"]["closed_trades"] == 1
 
 
-def test_candle_volumes_void_only_the_bad_candle() -> None:
+def test_candle_volumes_zero_only_the_bad_candle() -> None:
     from moex_spread_lab.strategies.pair_data import candle_volumes
 
     vols = candle_volumes(
@@ -457,8 +457,8 @@ def test_candle_volumes_void_only_the_bad_candle() -> None:
     )
     assert vols == {
         "2026-06-01T10:00:00": 100.0,
-        "2026-06-01T11:00:00": None,
-        "2026-06-02T10:00:00": None,
+        "2026-06-01T11:00:00": 0.0,
+        "2026-06-02T10:00:00": 0.0,
         "2026-06-03T10:00:00": 50.0,
     }
 

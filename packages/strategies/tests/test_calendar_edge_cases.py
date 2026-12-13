@@ -35,11 +35,11 @@ class CalendarEdgeCasesTests(unittest.TestCase):
             self.assertIsNone(bands[idx].buy_level)
         self.assertIsNotNone(bands[7].buy_level)
 
-    def test_h1_parser_nulls_negative_volume(self) -> None:
+    def test_h1_parser_zeroes_negative_volume(self) -> None:
         rows = _parse_candle_rows(
             [{"begin": "2026-01-10 10:00:00", "open": 10, "close": 11, "volume": -5}]
         )
-        self.assertIsNone(rows["2026-01-10T10:00:00"]["volume"])
+        self.assertEqual(rows["2026-01-10T10:00:00"]["volume"], 0.0)
 
     def test_missing_h1_series_is_reported_without_network_or_writes(self) -> None:
         """#462: runtime readers never fetch or write data/w1/candles/1h."""

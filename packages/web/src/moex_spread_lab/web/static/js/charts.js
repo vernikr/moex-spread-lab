@@ -88,7 +88,10 @@ export function buildCharts() {
   const S = state.payload.series;
   const L = ledgerIndex();
   const normMode = $('norm')?.value || 'raw';
-  const specs = buildPaneSpecs(S, normMode);
+  const hasLast = S.some(r => r.spread_last_trade_rel != null);
+  const showLast = normMode === 'raw' && hasLast;
+  const calendarProxy = state.universe === 'calendar_native' && state.payload.window?.price_source === 'synthetic_leg_proxy';
+  const specs = buildPaneSpecs(S, normMode, { hasLast, showLast, calendarProxy });
   if (!specs.some(s => state.expandedPanes.has(s.key))) state.expandedPanes.add('h-spread');
 
   const stage = el('div', 'chart-stage');
@@ -126,8 +129,6 @@ export function buildCharts() {
   });
 
   indexUnderwaterEpisodes();
-  const hasLast = S.some(r => r.spread_last_trade_rel != null);
-  const calendarProxy = state.universe === 'calendar_native' && state.payload.window?.price_source === 'synthetic_leg_proxy';
   const built = buildSeries({
     LWC,
     S,
@@ -141,7 +142,7 @@ export function buildCharts() {
     cumPane: byKey.get('h-cum').pane,
     drawdownPane: byKey.get('h-drawdown').pane,
     hasLast,
-    showLast: normMode === 'raw' && hasLast,
+    showLast,
     calendarProxy,
   });
   signalLevels = built.signalLevels;
@@ -204,12 +205,9 @@ function indexEventsByDate() {
   return eventsByDate;
 }
 
-function buildPaneSpecs(S, normMode) {
+function buildPaneSpecs(S, normMode, { hasLast, showLast, calendarProxy }) {
   const nearName = state.payload.instrument?.near ?? state.payload.window?.near ?? '';
   const farName = state.payload.instrument?.far ?? state.payload.window?.far ?? '';
-  const hasLast = S.some(r => r.spread_last_trade_rel != null);
-  const showLast = normMode === 'raw' && hasLast;
-  const calendarProxy = state.universe === 'calendar_native' && state.payload.window?.price_source === 'synthetic_leg_proxy';
   const volTagline =
     state.universe === 'pair_screen' || calendarProxy
       ? 'min(ближняя, дальняя) — синхронные ноги / proxy'

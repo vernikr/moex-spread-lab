@@ -80,49 +80,41 @@ function scheduleShow(delay = SCHEDULE_DELAY_MS) {
   }, delay);
 }
 
-function showShortfallState(pair) {
-  invalidateProof();
+function renderEmptyProof(chartContent, ledgerContent) {
   $('period-result').hidden = true;
   $('chart-scope').textContent = 'Вся история';
   state.payload = null;
   state.selectedTrade = null;
   destroyCharts();
-  const makeBanner = () =>
-    buildShortfallBanner(pair, {
-      onSwitchToDaily: () => emit(EVENTS.SWITCH_TIMEFRAME, '1d'),
-      onHowToLoad: diag => emit(EVENTS.HOW_TO_LOAD, diag),
-    });
-  const banner = makeBanner();
-  banner.id = 'charts-empty';
   const chartTip = $('tip');
   chartTip.style.display = 'none';
-  $('charts').replaceChildren(banner, chartTip);
+  $('charts').replaceChildren(chartContent, chartTip);
   const notes = $('notes');
   notes.textContent = '';
-  $('ledger-table').replaceChildren(makeBanner(), notes);
+  $('ledger-table').replaceChildren(ledgerContent, notes);
   $('evidence').classList.remove('show');
   $('flags').replaceChildren();
   $('tiles').replaceChildren();
   applyNormHint();
 }
 
+function showShortfallState(pair) {
+  invalidateProof();
+  const makeBanner = () =>
+    buildShortfallBanner(pair, {
+      onSwitchToDaily: () => emit(EVENTS.SWITCH_TIMEFRAME, '1d'),
+      onHowToLoad: diag => emit(EVENTS.HOW_TO_LOAD, diag),
+    });
+  const chartBanner = makeBanner();
+  chartBanner.id = 'charts-empty';
+  renderEmptyProof(chartBanner, makeBanner());
+}
+
 function emptyProof(message) {
-  $('period-result').hidden = true;
-  $('chart-scope').textContent = 'Вся история';
-  state.payload = null;
-  state.selectedTrade = null;
-  destroyCharts();
-  const empty = Object.assign(el('div', 'empty', message), { id: 'charts-empty' });
-  const chartTip = $('tip');
-  chartTip.style.display = 'none';
-  $('charts').replaceChildren(empty, chartTip);
-  const notes = $('notes');
-  notes.textContent = '';
-  $('ledger-table').replaceChildren(el('div', 'empty', message), notes);
-  $('evidence').classList.remove('show');
-  $('flags').replaceChildren();
-  $('tiles').replaceChildren();
-  applyNormHint();
+  const createEmpty = () => el('div', 'empty', message);
+  const chartEmpty = createEmpty();
+  chartEmpty.id = 'charts-empty';
+  renderEmptyProof(chartEmpty, createEmpty());
 }
 
 function render() {
@@ -137,55 +129,61 @@ function render() {
   return fit;
 }
 
-async function show(fromSearch = false, inspectOnly = false) {
-  const id = invalidateProof(fromSearch);
+function resolvePlan(fromSearch, inspectOnly) {
+  const generation = invalidateProof(fromSearch);
   const plan = chartPlan();
   const request = plan.req;
   const epoch = state.datasetEpoch;
-  const fresh = () => generations.analysis.isCurrent(id) && epoch === state.datasetEpoch;
+  const fresh = () => generations.analysis.isCurrent(generation) && epoch === state.datasetEpoch;
   state.chartKey = plan.key;
   state.chartWithLamps = !state.checked.size;
   state.inspecting = inspectOnly || (state.leafId && !state.leaves.get(state.leafId)?.enabled);
   $('inspect-prices').hidden = !state.leafId || !state.leaves.get(state.leafId)?.enabled;
   $('inspect-prices').textContent = state.inspecting ? 'Вернуться к расчёту' : 'Вся ценовая история';
-  if (state.leafId && state.inspecting) {
-    emptyProof('Загрузка доступных цен и сведений…');
-    const meta = state.leaves.get(state.leafId).meta;
-    if (!state.leaves.get(state.leafId)?.enabled && diagnosticCode(meta) !== 'historical_fx_swap_unsupported') {
-      $('charts').prepend(buildShortfallBanner(meta, {
-        onSwitchToDaily: () => emit(EVENTS.SWITCH_TIMEFRAME, '1d'),
-        onHowToLoad: diag => emit(EVENTS.HOW_TO_LOAD, diag),
-      }));
-    }
-    paintPlateaus(null, 'Окно недоступно для финансового расчёта.');
-    status('');
-    try {
-      await showWindowContext(state.leaves.get(state.leafId).target, fresh);
-    } catch (error) {
-      if (fresh()) emptyProof(error.message);
-    }
-    return;
-  }
-  const message = plan.common
+  const inspectingLeaf = Boolean(state.leafId && state.inspecting);
+  const selected = inspectingLeaf ? false : hasSelection();
+  const message = inspectingLeaf || plan.common
     ? ''
-    : !hasSelection()
+    : !selected
       ? `Для выбранного инструмента: ${pairUnavailable(pairAvailability(currentPair()), activeStrategyName())}.`
       : invalidForm();
-  if (message) {
-    status(hasSelection() ? '' : message);
-    paintPlateaus(null, message);
-    if (hasSelection() && state.payload &&
-        targetKey(state.payload.selection) === targetKey(request) &&
-        settingsKey(state.payload.evaluation) === settingsKey()) {
-      $('chart-scope').textContent = 'Последний корректный расчёт этого окна · параметры содержат ошибку';
-    } else {
-      emptyProof(message);
-    }
-    refreshWindowReadings();
-    return;
+  return { plan, request, epoch, fresh, message, selected, leafId: state.leafId, inspecting: state.inspecting };
+}
+
+function inspectWindow(context) {
+  const leaf = state.leaves.get(context.leafId);
+  emptyProof('Загрузка доступных цен и сведений…');
+  if (!leaf.enabled && diagnosticCode(leaf.meta) !== 'historical_fx_swap_unsupported') {
+    $('charts').prepend(buildShortfallBanner(leaf.meta, {
+      onSwitchToDaily: () => emit(EVENTS.SWITCH_TIMEFRAME, '1d'),
+      onHowToLoad: diag => emit(EVENTS.HOW_TO_LOAD, diag),
+    }));
   }
-  const controller = new AbortController();
-  state.proofController = controller;
+  paintPlateaus(null, 'Окно недоступно для финансового расчёта.');
+  status('');
+  return showWindowContext(leaf.target, context.fresh).catch(error => {
+    if (context.fresh()) emptyProof(error.message);
+  });
+}
+
+function handleInvalidPlan(context) {
+  if (!context.message) return false;
+  status(context.selected ? '' : context.message);
+  paintPlateaus(null, context.message);
+  if (context.selected && state.payload &&
+      targetKey(state.payload.selection) === targetKey(context.request) &&
+      settingsKey(state.payload.evaluation) === settingsKey()) {
+    $('chart-scope').textContent = 'Последний корректный расчёт этого окна · параметры содержат ошибку';
+  } else {
+    emptyProof(context.message);
+  }
+  refreshWindowReadings();
+  return true;
+}
+
+function beginProof(context) {
+  context.controller = new AbortController();
+  state.proofController = context.controller;
   $('period-result').hidden = true;
   startProgress(
     'chart',
@@ -196,85 +194,126 @@ async function show(fromSearch = false, inspectOnly = false) {
   );
   status('');
   paintPlateaus(null, 'Выполняется расчёт…');
-  let primaryShown = false;
-  const showPrimary = next => {
-    if (!fresh()) return false;
-    if (settingsKey(next.evaluation) !== settingsKey()) {
-      controller.abort();
-      void refreshGlobalSettings(true);
-      return false;
-    }
-    state.payload = next;
-    cacheWindowProof(request, next, plan.common);
-    state.selectedTrade = null;
-    state.dayClick = { day: null, index: 0 };
-    switchTab('charts');
-    void render();
-    primaryShown = true;
-    status('');
-    return true;
-  };
-  try {
-    const next = await apiStream('/api/proof/run', { ...request, include_plateau: false, dataset_epoch: epoch }, controller.signal, ev => {
-      if (!fresh()) return;
-      // Preparation may only claim its own share of the bar; the fit stage owns the rest,
-      // which is why the ceiling switches by stage instead of following the raw percentage.
-      const ceil = ev.stage === 'prepare' ? PROGRESS_CHART_PREPARE_CEIL_PCT : PROGRESS_CHART_RUN_CEIL_PCT;
+}
+
+function updateProofProgress(context, event) {
+  if (!context.fresh()) return;
+  const ceiling = event.stage === 'prepare' ? PROGRESS_CHART_PREPARE_CEIL_PCT : PROGRESS_CHART_RUN_CEIL_PCT;
+  updateProgressChannel(
+    'chart',
+    event.percent || 0,
+    event.label || 'Расчёт окна…',
+    ceiling,
+    event.stage === 'run' ? PROGRESS_CHART_TAU_MS : PROGRESS_PLATEAU_IDLE_TAU_MS,
+  );
+}
+
+function paintPrimaryProof(context, proof) {
+  if (!context.fresh()) return false;
+  if (settingsKey(proof.evaluation) !== settingsKey()) {
+    context.controller.abort();
+    void refreshGlobalSettings(true);
+    return false;
+  }
+  state.payload = proof;
+  cacheWindowProof(context.request, proof, context.plan.common);
+  state.selectedTrade = null;
+  state.dayClick = { day: null, index: 0 };
+  switchTab('charts');
+  void render();
+  context.primaryShown = true;
+  status('');
+  return true;
+}
+
+async function runProof(context) {
+  const proof = await apiStream(
+    '/api/proof/run',
+    { ...context.request, include_plateau: false, dataset_epoch: context.epoch },
+    context.controller.signal,
+    event => updateProofProgress(context, event),
+  );
+  return paintPrimaryProof(context, proof) ? proof : null;
+}
+
+async function runPlateau(context, proof) {
+  if (!state.chartWithLamps) return { profile: null };
+  paintPlateaus(null, 'Оценка устойчивости…');
+  const profile = await apiStream(
+    '/api/proof/plateau',
+    { ...context.request, scope: 'single', dataset_epoch: context.epoch },
+    context.controller.signal,
+    event => {
+      if (!context.fresh()) return;
       updateProgressChannel(
         'chart',
-        ev.percent || 0,
-        ev.label || 'Расчёт окна…',
-        ceil,
-        ev.stage === 'run' ? PROGRESS_CHART_TAU_MS : PROGRESS_PLATEAU_IDLE_TAU_MS,
+        event.percent || 0,
+        event.label || 'Оценка устойчивости…',
+        PROGRESS_CHART_PLATEAU_CEIL_PCT,
+        PROGRESS_PLATEAU_IDLE_TAU_MS,
       );
-    });
-    if (!fresh() || !showPrimary(next)) return;
-    if (state.chartWithLamps) {
-      paintPlateaus(null, 'Оценка устойчивости…');
-      const profile = await apiStream('/api/proof/plateau', { ...request, scope: 'single', dataset_epoch: epoch }, controller.signal, ev => {
-        if (!fresh()) return;
-        updateProgressChannel(
-          'chart',
-          ev.percent || 0,
-          ev.label || 'Оценка устойчивости…',
-          PROGRESS_CHART_PLATEAU_CEIL_PCT,
-          PROGRESS_PLATEAU_IDLE_TAU_MS,
-        );
-        paintPlateaus(null, `${ev.label || 'Оценка устойчивости…'} (${Math.round(ev.percent || 0)}%)`);
-      });
-      if (!fresh() || state.payload?.run_id !== next.run_id) return;
-      if (settingsKey(profile) !== settingsKey()) {
-        void refreshGlobalSettings(true);
-        return;
-      }
-      state.payload = { ...state.payload, plateau: profile.plateau };
-      paintPlateaus(profile.plateau);
-    } else {
-      paintPlateaus();
-    }
-    if (fresh()) status('');
-  } catch (e) {
-    if (fresh()) {
-      status(e.message);
-      paintPlateaus(null, e.message);
-      if (!primaryShown) {
-        emptyProof('Финансовый расчёт недоступен. Загружаются доступные цены…');
-        try {
-          const target = state.leaves.get(state.leafId)?.target;
-          if (!target) throw new Error('window left the catalog');
-          await showWindowContext(target, fresh);
-        } catch (contextError) {
-          if (fresh()) emptyProof('Финансовый расчёт и локальные цены недоступны.');
-        }
-      }
-    }
+      paintPlateaus(null, `${event.label || 'Оценка устойчивости…'} (${Math.round(event.percent || 0)}%)`);
+    },
+  );
+  if (!context.fresh() || state.payload?.run_id !== proof.run_id) return null;
+  if (settingsKey(profile) !== settingsKey()) {
+    void refreshGlobalSettings(true);
+    return null;
+  }
+  return { profile };
+}
+
+function paint(context, result) {
+  if (result.profile) {
+    state.payload = { ...state.payload, plateau: result.profile.plateau };
+    paintPlateaus(result.profile.plateau);
+  } else {
+    paintPlateaus();
+  }
+  if (context.fresh()) status('');
+}
+
+async function handleProofError(context, error) {
+  if (!context.fresh()) return;
+  status(error.message);
+  paintPlateaus(null, error.message);
+  if (context.primaryShown) return;
+  emptyProof('Финансовый расчёт недоступен. Загружаются доступные цены…');
+  try {
+    const target = state.leaves.get(context.leafId)?.target;
+    if (!target) throw new Error('window left the catalog');
+    await showWindowContext(target, context.fresh);
+  } catch (contextError) {
+    if (context.fresh()) emptyProof('Финансовый расчёт и локальные цены недоступны.');
+  }
+}
+
+function finishProof(context) {
+  if (!context.fresh()) return;
+  state.proofController = null;
+  finishProgress('chart');
+  tuneButton();
+  refreshWindowReadings();
+}
+
+async function show(fromSearch = false, inspectOnly = false) {
+  const context = resolvePlan(fromSearch, inspectOnly);
+  if (context.leafId && context.inspecting) {
+    await inspectWindow(context);
+    return;
+  }
+  if (handleInvalidPlan(context)) return;
+  beginProof(context);
+  try {
+    const proof = await runProof(context);
+    if (!proof || !context.fresh()) return;
+    const plateau = await runPlateau(context, proof);
+    if (!plateau || !context.fresh()) return;
+    paint(context, plateau);
+  } catch (error) {
+    await handleProofError(context, error);
   } finally {
-    if (fresh()) {
-      state.proofController = null;
-      finishProgress('chart');
-      tuneButton();
-      refreshWindowReadings();
-    }
+    finishProof(context);
   }
 }
 

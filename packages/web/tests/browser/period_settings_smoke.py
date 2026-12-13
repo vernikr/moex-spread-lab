@@ -232,8 +232,7 @@ def verify_preferences(page, original, requests):
     expect(page.locator("#open-settings")).to_have_text("Настройки")
     bodies = [body for request in requests for body in request.get("requests", [request])]
     assert bodies and all(
-        r["sizing"] == "max_affordable" and "slippage_ticks" not in r
-        for r in bodies
+        r["sizing"] == "max_affordable" and "slippage_ticks" not in r for r in bodies
     )
 
 

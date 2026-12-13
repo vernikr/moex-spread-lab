@@ -250,7 +250,6 @@ def run_calendar_data_proof(
             "through": through,
             "initial_capital": opts["initial_capital"],
             "metrics_only": opts["metrics_only"],
-            "sizing_intents": opts["sizing_intents"],
             "cache": cache,
         },
     )

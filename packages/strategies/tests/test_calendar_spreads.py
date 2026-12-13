@@ -251,15 +251,7 @@ class ProofPayloadTests(unittest.TestCase):
 
     def test_metrics_only_variants(self):
         window, meta = _proof_window(self.ROWS), _proof_meta()
-        metrics = build_proof_payload(window, _proof_account(self.ROWS), meta, metrics_only=True)
-        self.assertEqual(
-            {frozenset(entry) for entry in metrics["ledger"]},
-            {frozenset({"date", "cumulative_net_rub"})},
-        )
-        self.assertIn("winners", metrics["summary"])
-        sizing = build_proof_payload(
-            window, _proof_account(self.ROWS), meta, metrics_only=True, sizing_intents=True
-        )
+        sizing = build_proof_payload(window, _proof_account(self.ROWS), meta, metrics_only=True)
         self.assertEqual(sizing["ledger"], [])
         self.assertEqual(sizing["summary"], {})
         self.assertIn("far_price", sizing["trades"][0]["entry"])
@@ -267,9 +259,7 @@ class ProofPayloadTests(unittest.TestCase):
 
         forced_account = _proof_account(self.ROWS)
         forced_account["trade_list"][0]["reason"] = "end_of_window"
-        forced_sizing = build_proof_payload(
-            window, forced_account, meta, metrics_only=True, sizing_intents=True
-        )
+        forced_sizing = build_proof_payload(window, forced_account, meta, metrics_only=True)
         self.assertTrue(forced_sizing["trades"][0]["open_at_end"])
 
     def test_same_bar_terminal_trade_reconciles_and_stays_flat_on_trailing_bars(self):
@@ -558,8 +548,7 @@ class ProofPayloadTests(unittest.TestCase):
         class _FakeCalendar:
             """Records the GUI replay requests; an empty replay yields no sized trades."""
 
-            def proof(self, selection, *, sizing_intents):
-                assert sizing_intents is True
+            def proof(self, selection):
                 replayed.append(selection["pair"])
                 return {"series": []}
 

@@ -204,7 +204,6 @@ def _sized_pair_replay(
             "timeframe": "1d",
             "slippage_ticks": settings.slippage_ticks,
         },
-        sizing_intents=True,
     )
     if not unit.get("series"):
         return None

@@ -218,7 +218,6 @@ def execute_calendar_proof(
     through: str | None = req.get("through")
     initial_capital: float = req.get("initial_capital", DEFAULT_INITIAL_CAPITAL_RUB)
     metrics_only: bool = bool(req.get("metrics_only", False))
-    sizing_intents: bool = bool(req.get("sizing_intents", False))
     cache: dict[str, Any] | None = req.get("cache")
 
     fill = next(f for label, _delay, f in FILLS if label == fill_label)
@@ -253,7 +252,7 @@ def execute_calendar_proof(
     if not verdict.compatible:
         raise W0Error(verdict.reason or "Плагин несовместим с выбранным окном.")
     per_pair = {pair: calendar_intent_trades(plugin, snapshot, plugin_params, fill_label)}
-    if metrics_only and sizing_intents:
+    if metrics_only:
         account: dict[str, Any] = {
             "trade_list": [
                 {
@@ -293,7 +292,6 @@ def execute_calendar_proof(
             "initial_capital": initial_capital,
         },
         metrics_only=metrics_only,
-        sizing_intents=sizing_intents,
         series_cache=series_cache,
         series_key=series_key,
     )

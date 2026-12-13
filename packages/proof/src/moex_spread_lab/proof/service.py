@@ -146,7 +146,6 @@ def prepare_replay(
             initial_capital=settings.initial_capital_rub,
             timeframe=settings.timeframe,
             metrics_only=metrics_only,
-            sizing_intents=True,
             _cache=cal_cache,
         )
         # The search only needs trades, daily marks and admissions from partial replays.

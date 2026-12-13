@@ -97,15 +97,7 @@ def _payload_shell(
     }
 
 
-def _compact_event(row: dict[str, Any], costs: dict[str, float], is_open: bool) -> dict[str, Any]:
-    return {
-        "date": row["date"],
-        "spread_fill": row["spread_open_price"] if is_open else row["spread_price"],
-        "costs": costs,
-    }
-
-
-def _trade_seeds(ctx: _ProofEnvelopeCtx, full: bool) -> list[dict[str, Any]]:
+def _trade_seeds(ctx: _ProofEnvelopeCtx) -> list[dict[str, Any]]:
     """Per-trade rows before the marked ledger replaces gross/net with mark-to-market values."""
     is_open = ctx.fill_label == "next_open"
     trades: list[dict[str, Any]] = []
@@ -118,12 +110,8 @@ def _trade_seeds(ctx: _ProofEnvelopeCtx, full: bool) -> list[dict[str, Any]]:
             "side": "short_spread" if direction < 0 else "long_spread",
             "quantity": UNIT_SPREADS,
             "signal": trade["signal"],
-            "entry": _compact_event(trade["entry_row"], trade["entry_costs"], is_open)
-            if not full
-            else full_event_dict(trade["entry_row"], trade["entry_costs"], is_open),
-            "exit": _compact_event(trade["exit_row"], trade["exit_costs"], exit_open)
-            if not full
-            else full_event_dict(trade["exit_row"], trade["exit_costs"], exit_open),
+            "entry": full_event_dict(trade["entry_row"], trade["entry_costs"], is_open),
+            "exit": full_event_dict(trade["exit_row"], trade["exit_costs"], exit_open),
             "reason": trade["reason"],
             "open_at_end": forced,
             "margin_rub": trade["margin_rub"],
@@ -131,23 +119,22 @@ def _trade_seeds(ctx: _ProofEnvelopeCtx, full: bool) -> list[dict[str, Any]]:
             "costs_rub": float(trade["costs_rub"]),
             "lqdt_on_margin_rub": float(trade["lqdt_on_margin_rub"]),
         }
-        if full:
-            seed["legs"] = "sell far, buy near" if direction < 0 else "buy far, sell near"
-            seed["days_held"] = elapsed_days(
-                str(trade["entry_row"]["date"]), str(trade["exit_row"]["date"])
-            )
+        seed["legs"] = "sell far, buy near" if direction < 0 else "buy far, sell near"
+        seed["days_held"] = elapsed_days(
+            str(trade["entry_row"]["date"]), str(trade["exit_row"]["date"])
+        )
         trades.append(seed)
     return trades
 
 
 def _accumulate_trades(
-    ctx: _ProofEnvelopeCtx, trades: list[dict[str, Any]], *, compact: bool
+    ctx: _ProofEnvelopeCtx, trades: list[dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Mark every trade against the daily ledger and return it with the payload summary."""
     ledger, marked, cumulative = simulate_marked_ledger(
         ctx.window["rows"],
         trades,
-        compact=compact,
+        compact=False,
         open_fill=ctx.fill_label == "next_open",
         reference_point=float(ctx.terms["mult"]),
     )
@@ -171,34 +158,27 @@ def _accumulate_trades(
         "excess_over_lqdt_rub": round(net - lqdt_m, 2),
         "winners": sum(1 for trade in trades if float(trade["net_rub"]) > 0),
     }
-    if not compact:
-        summary["ledger_reconciliation_rub"] = round(net - cumulative, 2)
-        summary["fx_point_value_drift_rub"] = round(fx_drift, 2)
+    summary["ledger_reconciliation_rub"] = round(net - cumulative, 2)
+    summary["fx_point_value_drift_rub"] = round(fx_drift, 2)
     return ledger, summary
 
 
 def _metrics_only_payload(
     ctx: _ProofEnvelopeCtx,
     envelopes: tuple[dict[str, Any], dict[str, Any], dict[str, Any]],
-    sizing_intents: bool,
     series_cache: dict[Any, Any] | None,
     series_key: Any,
 ) -> dict[str, Any]:
     payload = _payload_shell(
         ctx, envelopes, compact_series(ctx.window["rows"], series_cache, series_key)
     )
-    if sizing_intents:
-        payload.update(
-            {
-                "trades": sizing_intents_trades(ctx.account, ctx.fill_label == "next_open"),
-                "ledger": [],
-                "summary": {},
-            }
-        )
-        return payload
-    trades = _trade_seeds(ctx, full=False)
-    ledger, summary = _accumulate_trades(ctx, trades, compact=True)
-    payload.update({"trades": trades, "ledger": ledger, "summary": summary})
+    payload.update(
+        {
+            "trades": sizing_intents_trades(ctx.account, ctx.fill_label == "next_open"),
+            "ledger": [],
+            "summary": {},
+        }
+    )
     return payload
 
 
@@ -225,15 +205,14 @@ def build_proof_payload(
         return _metrics_only_payload(
             ctx,
             envelopes,
-            bool(flags.get("sizing_intents", False)),
             flags.get("series_cache"),
             flags.get("series_key"),
         )
     rows = window["rows"]
     tf = window.get("timeframe", "1d")
     payload = _payload_shell(ctx, envelopes, [full_series_row(r, tf) for r in rows])
-    trades = _trade_seeds(ctx, full=True)
-    ledger, summary = _accumulate_trades(ctx, trades, compact=False)
+    trades = _trade_seeds(ctx)
+    ledger, summary = _accumulate_trades(ctx, trades)
     payload["window"].update(
         {
             "excluded_volume_observations": sum(

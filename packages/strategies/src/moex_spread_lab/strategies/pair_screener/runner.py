@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from moex_spread_lab.accounting.costs import tariff_profile
-from moex_spread_lab.core.constants import DEFAULT_INITIAL_CAPITAL_RUB, UNIT_SPREADS
+from moex_spread_lab.core.constants import DEFAULT_INITIAL_CAPITAL_RUB
 from moex_spread_lab.core.settings import EvaluationSplit, read_settings
 from moex_spread_lab.core.timeframes import TimeframeSpec, get_timeframe
 from moex_spread_lab.core.w0 import W0Error
@@ -109,7 +109,6 @@ def _run_mean_reversion_branch(req: _BranchReq) -> StrategyRunOutcome:
                 <= req.through
             ],
         }
-    qty = UNIT_SPREADS
 
     funding_swaprates: dict[str, float] = {}
     funding_source = None
@@ -130,7 +129,6 @@ def _run_mean_reversion_branch(req: _BranchReq) -> StrategyRunOutcome:
         lookback=int(req.params["lookback"]),
         entry_z=float(req.params["entry_z"]),
         exit_z=float(req.params["exit_z"]),
-        quantity=qty,
         analysis_role="diagnostic_only",
         cost_profile=tariff_profile(float(req.execution["slippage_ticks"])),
         fill="open",
@@ -176,7 +174,6 @@ def _run_funding_only_branch(req: _BranchReq) -> StrategyRunOutcome:
         no_clearing_dates=window.book.no_clearing_dates,
         through=req.through,
     )
-    qty = UNIT_SPREADS
     report = build_carry_strategy(
         study,
         req.inputs.benchmark,
@@ -185,7 +182,6 @@ def _run_funding_only_branch(req: _BranchReq) -> StrategyRunOutcome:
         initial_capital=req.initial_capital,
         warmup_observations=int(req.params["lookback"]),
         strategy_variant="funding_only",
-        quantity=qty,
         execution_delay_rows=0,
         cash_in_lqdt=True,
         slippage_ticks=float(req.execution["slippage_ticks"]),

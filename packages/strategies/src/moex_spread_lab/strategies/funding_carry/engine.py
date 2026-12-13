@@ -14,6 +14,7 @@ from typing import Any, cast
 from moex_spread_lab.core.constants import (
     CARRY_BENCHMARK_CACHE_CAP,
     DEFAULT_INITIAL_CAPITAL_RUB,
+    UNIT_SPREADS,
 )
 from moex_spread_lab.core.derived_cache import HashedJSONCache
 from moex_spread_lab.core.w0 import W0Error, load_contracts, read_hashed_json
@@ -107,7 +108,6 @@ class _Cfg:
     buf_days: int
     assign_days: int
     variant: str
-    qty: int
     delay: int
     cash_in_lqdt: bool
     slip_ticks: float
@@ -122,7 +122,6 @@ _CFG_KEYS = frozenset(
         "expiry_buffer_days",
         "assignment_window_trading_days",
         "strategy_variant",
-        "quantity",
         "execution_delay_rows",
         "cash_in_lqdt",
         "slippage_ticks",
@@ -154,7 +153,6 @@ def _parse_cfg(opts: dict[str, Any]) -> _Cfg:
         _cfg_as(opts.get("expiry_buffer_days", 5), int),
         _cfg_as(opts.get("assignment_window_trading_days", 10), int),
         _cfg_as(opts.get("strategy_variant", "basis_median"), str),
-        _cfg_as(opts.get("quantity", 1), int),
         _cfg_as(opts.get("execution_delay_rows", 1), int),
         _cfg_as(opts.get("cash_in_lqdt", False), bool),
         _cfg_as(opts.get("slippage_ticks", 1.0), float),
@@ -167,7 +165,6 @@ def _parse_cfg(opts: dict[str, Any]) -> _Cfg:
         or cfg.buf_days < 0
         or cfg.assign_days < 1
         or cfg.variant not in {"basis_median", "funding_only"}
-        or cfg.qty < 1
         or cfg.delay not in (0, 1)
         or (cfg.delay == 0 and cfg.variant != "funding_only")
     ):
@@ -296,7 +293,7 @@ def _step_signal(
             return inc, fund
         avail = exec_idx < len(s.rows) and s.exec_ok[exec_idx]
         if avail and s.cfg.delay == 0:
-            lost = s.cfg.qty * s.funding[idx]
+            lost = UNIT_SPREADS * s.funding[idx]
             inc, fund = inc - lost, 0.0
             s.cum_gross -= lost
             s.trade_gross -= lost
@@ -427,8 +424,8 @@ def _append_repeated_carry_daily(
 def _accrue_repeated_carry(
     s: _Sim, open_intents: list[_OpenCarryIntent], idx: int, row: dict[str, Any]
 ) -> tuple[float, float]:
-    unit_increment = s.cfg.qty * float(row["daily_gross_carry_pnl"])
-    unit_funding = s.cfg.qty * s.funding[idx]
+    unit_increment = UNIT_SPREADS * float(row["daily_gross_carry_pnl"])
+    unit_funding = UNIT_SPREADS * s.funding[idx]
     increment = funding = 0.0
     for opened in open_intents:
         if idx > opened.entry_idx:
@@ -457,7 +454,7 @@ def _try_close_repeated_carry(
     _append_repeated_signal(s, day, "exit", reason, available)
     if not available:
         return pnl
-    unit_funding = s.cfg.qty * s.funding[idx]
+    unit_funding = UNIT_SPREADS * s.funding[idx]
     open_count = len(open_intents)
     lost_funding = unit_funding * open_count
     for opened in open_intents:
@@ -543,8 +540,8 @@ def _run_sim(
     for idx, row in enumerate(s.rows):
         d, inc, fund = str(row["date"]), 0.0, 0.0
         if s.pos and s.entry_idx is not None and idx > s.entry_idx:
-            inc = s.cfg.qty * float(row["daily_gross_carry_pnl"])
-            fund = s.cfg.qty * s.funding[idx]
+            inc = UNIT_SPREADS * float(row["daily_gross_carry_pnl"])
+            fund = UNIT_SPREADS * s.funding[idx]
             s.cum_gross += inc
             s.trade_gross += inc
         if s.pending is not None and s.pending["execute_index"] == idx:
@@ -598,8 +595,8 @@ def _simulate_carry(
     sim = _Sim(
         cfg=cfg,
         rows=rows,
-        entry_fees=[entry * cfg.qty for entry, _ in row_fees],
-        exit_fees=[exit_ * cfg.qty for _, exit_ in row_fees],
+        entry_fees=[entry * UNIT_SPREADS for entry, _ in row_fees],
+        exit_fees=[exit_ * UNIT_SPREADS for _, exit_ in row_fees],
         cutoff=cutoff,
         assign_start=assign_start,
         funding=[float(row["daily_funding_received_short_near"]) for row in rows],

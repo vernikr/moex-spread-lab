@@ -76,7 +76,6 @@ class FundingCarryPlugin(PairPluginBase):
             warmup_observations=int(validated["lookback"]),
             strategy_variant="funding_only",
             initial_capital=window.initial_capital_rub,
-            quantity=1,
             execution_delay_rows=0,
             cash_in_lqdt=True,
             slippage_ticks=float(window.slippage_ticks),

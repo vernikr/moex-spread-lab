@@ -29,7 +29,6 @@ def test_funding_matches_existing_baseline(side, z, terminal, fill):
         lookback=2,
         entry_z=1.5,
         exit_z=0.5,
-        quantity=3,
         fill=fill,
         funding_swaprates=RATES,
         precomputed_z=[None, None, None, z, z if terminal else 0],
@@ -39,8 +38,10 @@ def test_funding_matches_existing_baseline(side, z, terminal, fill):
     )
     assert len(report["trades"]) == 1
     funding = known_funding(replay)
-    assert [round(value, 8) for value in funding] == [row["funding_rub"] for row in report["daily"]]
-    assert round(sum(funding), 8) == report["trades"][0]["funding_rub"]
+    assert [round(value, 8) for value in funding] == [
+        round(row["funding_rub"] * 3, 8) for row in report["daily"]
+    ]
+    assert round(sum(funding), 8) == round(report["trades"][0]["funding_rub"] * 3, 8)
     assert replay[-1]["position_at_clearing"] == (
         (1 if side == "long_spread" else -1) if terminal else 0
     )
@@ -223,7 +224,6 @@ def test_resolved_evidence_reconciles_with_baseline_including_nonclearing():
         lookback=2,
         entry_z=1.5,
         exit_z=0.5,
-        quantity=2,
         fill="open",
         funding_swaprates=window.resolve().rates,
         precomputed_z=[None, None, None, -2, -2, -2, -2],
@@ -236,8 +236,10 @@ def test_resolved_evidence_reconciles_with_baseline_including_nonclearing():
     }
     replay = replay_daily_pair_funding(days, [intent], window, near_lot_size=10, quantity=2)
     funding = known_funding(replay["daily"])
-    assert [round(value, 8) for value in funding] == [r["funding_rub"] for r in baseline["daily"]]
-    assert round(sum(funding), 8) == baseline["summary"]["funding_rub"]
+    assert [round(value, 8) for value in funding] == [
+        round(r["funding_rub"] * 2, 8) for r in baseline["daily"]
+    ]
+    assert round(sum(funding), 8) == round(baseline["summary"]["funding_rub"] * 2, 8)
     assert baseline["trades"][0]["funding_rub"] == baseline["summary"]["funding_rub"]
 
 
@@ -286,7 +288,6 @@ def test_held_position_funding_ignores_turnover(leg, z, turnover):
         "lookback": 2,
         "entry_z": 1.5,
         "exit_z": 0.5,
-        "quantity": 3,
         "fill": "open",
         "funding_swaprates": RATES,
         "precomputed_z": [None, None, None, z, z],

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from moex_spread_lab.accounting.costs import COST_COMPONENTS, COST_SCHEMA
+from moex_spread_lab.core.constants import UNIT_SPREADS
 from moex_spread_lab.core.margin import contracts_margin
 from moex_spread_lab.core.w0 import W0Error, read_hashed_json
 from moex_spread_lab.core.w0 import load_contracts as _load_w0_contracts
@@ -157,9 +158,9 @@ def build_sim_context(series: dict[str, Any], params: Any) -> SimContext:
     margin_per_pair = contracts_margin(
         near_contract, far_contract, rows[0]["near_close"], rows[0]["far_close"]
     )
-    if not params.sizing_intents and margin_per_pair * params.quantity > params.initial_capital:
+    if not params.sizing_intents and margin_per_pair * UNIT_SPREADS > params.initial_capital:
         raise AnalyticsError(
-            f"ГО для выбранного размера ({margin_per_pair * params.quantity:.2f} ₽) превышает "
+            f"ГО для выбранного размера ({margin_per_pair * UNIT_SPREADS:.2f} ₽) превышает "
             f"стартовый капитал ({params.initial_capital:.2f} ₽). Допуск по стресс-тесту не пополняет счёт."
         )
     if params.fill == "open" and not any(

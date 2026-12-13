@@ -41,11 +41,12 @@ class CarryEdgeCasesTests(unittest.TestCase):
             {"initial_capital": float("nan")},
             {"slippage_ticks": float("inf")},
             {"execution_delay_rows": 0.9, "strategy_variant": "funding_only"},
-            {"quantity": 1.9},
             {"cash_in_lqdt": "false"},
         ):
             with self.assertRaises(CarryStrategyError):
                 _parse_cfg(bad)
+        with self.assertRaises(TypeError):
+            _parse_cfg({"quantity": 1})
 
     def test_funding_regime_returns_none_before_first_effective_date(self) -> None:
         self.assertIsNone(_funding_regime("2023-01-01", FUNDING_REGIMES))

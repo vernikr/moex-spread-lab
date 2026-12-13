@@ -12,7 +12,7 @@ from moex_spread_lab.accounting.costs import (
     side_cost,
     tariff_profile,
 )
-from moex_spread_lab.core.constants import PERPETUAL_EXECUTION_PAYMENT_RATE
+from moex_spread_lab.core.constants import PERPETUAL_EXECUTION_PAYMENT_RATE, UNIT_SPREADS
 from moex_spread_lab.core.margin import contracts_margin, margin_metadata
 
 from .study import CARRY_SCHEMA, STRATEGY_SCHEMA, CarryStrategyError, _round
@@ -133,7 +133,7 @@ def _finalize_daily(
             s.cfg.capital,
             [r["cumulative_gross_pnl"] - r["cumulative_transaction_costs"] for r in s.daily],
             [
-                margin * s.cfg.qty * int(r.get("open_trades", r["position"]))
+                margin * UNIT_SPREADS * int(r.get("open_trades", r["position"]))
                 for margin, r in zip(margins, s.daily, strict=True)
             ],
             [float(mark_fn(r["date"])["price"]) for r in s.daily],
@@ -188,7 +188,7 @@ def build_carry_report(
             "accounting": "free_cash_in_lqdt_margin_cash_idle"
             if cfg.cash_in_lqdt
             else "idle_cash_no_yield",
-            "quantity_per_leg": cfg.qty,
+            "quantity_per_leg": UNIT_SPREADS,
             "expiry": far_exp,
             "expiry_buffer_days": cfg.buf_days,
             "assignment_window_trading_days": cfg.assign_days,

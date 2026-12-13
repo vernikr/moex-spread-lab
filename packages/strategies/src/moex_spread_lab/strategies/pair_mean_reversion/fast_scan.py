@@ -12,6 +12,7 @@ from moex_spread_lab.core.constants import (
     DEFAULT_INITIAL_CAPITAL_RUB,
     ROLLING_Z_O1_PRODUCT,
     ROLLING_Z_RECOMPUTE_PERIOD,
+    UNIT_SPREADS,
 )
 
 from ..parameter_validation import reject_unknown_options
@@ -147,7 +148,6 @@ class BaselineParams:
     lookback: int = 20
     entry_z: float = 2.0
     exit_z: float = 0.5
-    quantity: int = 1
     decision_delay_bars: int = 1
     analysis_role: str = "primary_baseline"
     cost_profile: Mapping[str, Any] | None = None
@@ -209,7 +209,6 @@ def parse_baseline_params(options: dict[str, Any]) -> BaselineParams:
         lookback=_strict_int(options.get("lookback", 20)),
         entry_z=_strict_float(options.get("entry_z", 2.0)),
         exit_z=_strict_float(options.get("exit_z", 0.5)),
-        quantity=_strict_int(options.get("quantity", 1)),
         decision_delay_bars=_strict_int(options.get("decision_delay_bars", 1)),
         analysis_role=_strict_str(options.get("analysis_role", "primary_baseline")),
         cost_profile=options.get("cost_profile"),
@@ -226,7 +225,6 @@ def parse_baseline_params(options: dict[str, Any]) -> BaselineParams:
         or params.lookback < 2
         or params.entry_z <= 0
         or params.exit_z < 0
-        or params.quantity <= 0
         or params.decision_delay_bars < 0
         or (
             params.decision_delay_bars == 0
@@ -234,10 +232,7 @@ def parse_baseline_params(options: dict[str, Any]) -> BaselineParams:
         )
         or params.analysis_role not in {"primary_baseline", "diagnostic_only"}
         or params.fill not in {"close", "open"}
-        or (
-            params.sizing_intents
-            and (params.analysis_role != "diagnostic_only" or params.quantity != 1)
-        )
+        or (params.sizing_intents and params.analysis_role != "diagnostic_only")
     ):
         raise AnalyticsError("invalid baseline parameters")
     return params
@@ -265,7 +260,7 @@ def _fast_trade_row(
         "entry_date": entry_row.get("timestamp", entry_row["date"]),
         "exit_date": exit_row.get("timestamp", exit_row["date"]),
         "direction": "long_near_short_far" if pos_val > 0 else "short_near_long_far",
-        "quantity": params.quantity,
+        "quantity": UNIT_SPREADS,
         "entry_near_fill": e_near,
         "entry_far_fill": e_far,
         "exit_near_fill": x_near,
@@ -371,7 +366,7 @@ def repeated_intents_scan(
     ]
     daily: list[dict[str, Any]] = []
     if params.funding_swaprates:
-        lot_q = lot_size * params.quantity
+        lot_q = lot_size * UNIT_SPREADS
         daily = [
             _fast_daily_row(row, action, position, params.funding_swaprates, lot_q)
             for row, (action, position) in zip(rows, action_pairs, strict=True)
@@ -415,7 +410,7 @@ def try_fast_intents_scan(
     ]
     daily: list[dict[str, Any]] = []
     if params.funding_swaprates and action_pairs is not None:
-        lot_q = lot_size * params.quantity
+        lot_q = lot_size * UNIT_SPREADS
         daily = [
             _fast_daily_row(row, act, pos_val, params.funding_swaprates, lot_q)
             for row, (act, pos_val) in zip(

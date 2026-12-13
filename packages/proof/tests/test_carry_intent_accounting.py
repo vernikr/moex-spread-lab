@@ -108,10 +108,9 @@ def test_nonfinite_inputs_fail_closed():
         replay_carry_intents(bad, [T], quantity=1, side_cost=1, far_expiry="2026-03-01")
 
 
-@pytest.mark.parametrize("quantity", [1, 3])
 @pytest.mark.parametrize("prefix", [None, 35])
 @pytest.mark.parametrize("negative_late", [False, True])
-def test_replay_matches_native_cash_flows_on_real_study(tmp_path, quantity, prefix, negative_late):
+def test_replay_matches_native_cash_flows_on_real_study(tmp_path, prefix, negative_late):
     from funding_fixtures import PAIR, change, fixture
     from moex_spread_lab.accounting.costs import side_cost, tariff_profile
     from moex_spread_lab.core.margin import contracts_margin
@@ -135,11 +134,11 @@ def test_replay_matches_native_cash_flows_on_real_study(tmp_path, quantity, pref
         "warmup_observations": 5,
         "strategy_variant": "funding_only",
         "initial_capital": 30000,
-        "quantity": quantity,
         "execution_delay_rows": 0,
         "cash_in_lqdt": True,
         "slippage_ticks": 1,
     }
+    quantity = 1  # the engine trades one spread; N>1 sizing is covered at proof level
     native = build_carry_strategy(
         study, inputs.benchmark, inputs.contracts, **options, metrics_only=True
     )

@@ -200,7 +200,7 @@ class CarryTests(unittest.TestCase):
         self.assertNotIn("account_risk", result)
         self.assertNotIn("account_risk_gate_current_snapshot", result["summary"])
 
-    def test_funding_only_same_row_fill_forgoes_exit_day_funding_and_scales_quantity(self):
+    def test_funding_only_same_row_fill_forgoes_exit_day_funding(self):
         dates = [f"2026-01-{day:02d}" for day in range(1, 7)]
         carry = _carry_study(
             dates,
@@ -214,7 +214,6 @@ class CarryTests(unittest.TestCase):
             "cash_in_lqdt": True,
         }
         one = self._strategy(carry, dates, **kwargs)
-        two = self._strategy(carry, dates, quantity=2, **kwargs)
         with self.assertRaises(CarryStrategyError):
             self._strategy(carry, dates, **{**kwargs, "strategy_variant": "basis_median"})
 
@@ -223,7 +222,8 @@ class CarryTests(unittest.TestCase):
             (trade["entry_execution_date"], trade["exit_execution_date"]), (dates[2], dates[5])
         )
         self.assertEqual(trade["gross_pnl"], 7.0 + 8.0 + (9.0 - 3.0))
-        self.assertEqual(two["trades"][0]["gross_pnl"], 2 * trade["gross_pnl"])
+        with self.assertRaises(TypeError):
+            self._strategy(carry, dates, quantity=2, **kwargs)
         self.assertEqual(one["summary"]["cash_shortfall_rows"], 0)
 
     def test_strategy_exits_when_assignment_window_is_observed(self):

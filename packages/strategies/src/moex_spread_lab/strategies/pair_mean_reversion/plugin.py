@@ -89,7 +89,6 @@ class PairMeanReversionPlugin(PairPluginBase):
             lookback=lookback,
             entry_z=float(validated["entry_z"]),
             exit_z=float(validated["exit_z"]),
-            quantity=1,
             decision_delay_bars=delay,
             analysis_role="diagnostic_only",
             fill=fill_quote,

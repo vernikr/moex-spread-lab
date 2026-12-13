@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from moex_spread_lab.accounting.costs import lqdt_overlay_values, side_cost
-from moex_spread_lab.core.constants import DEFAULT_FAR_POINT_VALUE_RUB
+from moex_spread_lab.core.constants import DEFAULT_FAR_POINT_VALUE_RUB, UNIT_SPREADS
 from moex_spread_lab.core.contracts import EntryBandPoint
 from moex_spread_lab.core.margin import contracts_margin, margin_metadata
 
@@ -107,7 +107,7 @@ def _pnl_at(ctx: SimContext, state: _SimState, cur_near: float, cur_far: float) 
     diff = (cur_near - state.entry_near) * ctx.near_multiplier - (
         cur_far - state.entry_far
     ) * ctx.far_multiplier
-    return ctx.params.quantity * state.position * diff
+    return UNIT_SPREADS * state.position * diff
 
 
 def _close_trade(
@@ -123,7 +123,7 @@ def _close_trade(
                 "entry_date": state.entry_date,
                 "exit_date": date_key,
                 "direction": direction,
-                "quantity": ctx.params.quantity,
+                "quantity": UNIT_SPREADS,
                 "entry_near_fill": state.entry_near,
                 "entry_far_fill": state.entry_far,
                 "exit_near_fill": cur_near,
@@ -160,7 +160,7 @@ def _exit_side_cost(
     return side_cost(
         ctx.normalized_cost,
         [(ctx.near_contract, cur_near), (ctx.far_contract, cur_far)],
-        ctx.params.quantity,
+        UNIT_SPREADS,
         as_of=date_key,
     )
 
@@ -180,7 +180,7 @@ def _round_trip_cost(
         ctx.normalized_cost,
         entry_timestamp=state.entry_date or date_key,
         exit_timestamp=date_key,
-        quantity=ctx.params.quantity,
+        quantity=UNIT_SPREADS,
         near_contract=ctx.near_contract,
         far_contract=ctx.far_contract,
     )
@@ -211,7 +211,7 @@ def _append_priced_trade(
             "entry_date": state.entry_date,
             "exit_date": date_key,
             "direction": direction,
-            "quantity": ctx.params.quantity,
+            "quantity": UNIT_SPREADS,
             "entry_spread_ticks": _round(entry_sp / ctx.spread_tick_value_rub),
             "exit_spread_ticks": _round(exit_sp / ctx.spread_tick_value_rub),
             "entry_near_fill": state.entry_near,
@@ -272,7 +272,7 @@ def _open_position(
         entry_bd = side_cost(
             ctx.normalized_cost,
             [(ctx.near_contract, fill_near), (ctx.far_contract, fill_far)],
-            ctx.params.quantity,
+            UNIT_SPREADS,
             as_of=str(state.entry_date),
         )
         state.entry_breakdown = entry_bd
@@ -353,7 +353,7 @@ def _apply_row_funding(ctx: SimContext, state: _SimState, date_key: str, lot_siz
     swaprate = ctx.params.funding_swaprates.get(date_key)
     if swaprate is None:
         return 0.0
-    funding_today = -state.position * float(swaprate) * lot_size * ctx.params.quantity
+    funding_today = -state.position * float(swaprate) * lot_size * UNIT_SPREADS
     if not ctx.fast_intents:
         state.trade_funding += funding_today
         state.cumulative_funding += funding_today
@@ -444,7 +444,7 @@ def assemble_baseline_report(
                     ctx.far_contract,
                     prices["near_close"],
                     prices["far_close"],
-                    params.quantity,
+                    UNIT_SPREADS,
                 )
                 if row["position"]
                 else 0.0
@@ -485,7 +485,7 @@ def assemble_baseline_report(
             "lookback": params.lookback,
             "entry_z": params.entry_z,
             "exit_z": params.exit_z,
-            "quantity": params.quantity,
+            "quantity": UNIT_SPREADS,
             "decision_delay_bars": params.decision_delay_bars,
             "fill": params.fill,
             "accounting": "free_cash_in_lqdt_margin_cash_idle"
@@ -503,7 +503,7 @@ def assemble_baseline_report(
             "far_tick_size": ctx.far_contract["tick_size"],
             "near_tick_value_rub": ctx.near_contract["tick_value"],
             "far_tick_value_rub": ctx.far_contract["tick_value"],
-            "pair_initial_margin_rub": _round(ctx.margin_per_pair * params.quantity),
+            "pair_initial_margin_rub": _round(ctx.margin_per_pair * UNIT_SPREADS),
             "one_spread_tick_value_rub": _round(
                 float(series.get("spread_tick_value_rub", ctx.near_contract["tick_value"]))
             ),

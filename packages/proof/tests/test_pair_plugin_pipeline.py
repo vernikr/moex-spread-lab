@@ -154,6 +154,7 @@ def test_validated_plugin_funding_and_sizing_reconcile_to_legacy(fill, side, z, 
     assert window == original and len(result["trades"]) == 1
     actual = result["trades"][0]
     delay = 0 if fill == "reference_same_bar" else 1
+    n = actual["quantity"]
     baseline = run_mean_reversion_baseline(
         {
             "rows": window.rows,
@@ -166,7 +167,6 @@ def test_validated_plugin_funding_and_sizing_reconcile_to_legacy(fill, side, z, 
         lookback=2,
         entry_z=1.5,
         exit_z=0.5,
-        quantity=actual["quantity"],
         fill="open" if fill == "next_open" else "close",
         decision_delay_bars=delay,
         analysis_role="diagnostic_only",
@@ -176,16 +176,13 @@ def test_validated_plugin_funding_and_sizing_reconcile_to_legacy(fill, side, z, 
         precomputed_z=[None, None, 0, z, z if terminal else 0],
     )
     expected = baseline["trades"][0]
-    assert actual["funding_rub"] == pytest.approx(expected["funding_rub"], abs=0.02)
-    assert actual["gross_rub"] == pytest.approx(expected["gross_pnl"], abs=0.02)
-    assert actual["costs_rub"] == pytest.approx(expected["modeled_costs"], abs=0.02)
-    assert actual["net_rub"] == pytest.approx(expected["net_pnl"], abs=0.02)
+    assert actual["funding_rub"] == pytest.approx(expected["funding_rub"] * n, abs=0.02)
+    assert actual["gross_rub"] == pytest.approx(expected["gross_pnl"] * n, abs=0.02)
+    assert actual["costs_rub"] == pytest.approx(expected["modeled_costs"] * n, abs=0.02)
+    assert actual["net_rub"] == pytest.approx(expected["net_pnl"] * n, abs=0.02)
     assert result["summary"]["ledger_reconciliation_rub"] == 0
     assert [row["funding_rub"] for row in result["ledger"]] == pytest.approx(
-        [row["funding_rub"] for row in baseline["daily"]], abs=0.02
-    )
-    assert result["ledger"][-1]["account_value_rub"] == pytest.approx(
-        baseline["summary"]["final_strategy_value"], abs=0.02
+        [row["funding_rub"] * n for row in baseline["daily"]], abs=0.02
     )
     assert actual["open_at_end"] == terminal
 

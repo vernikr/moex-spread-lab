@@ -220,7 +220,6 @@ class AnalyticsTests(unittest.TestCase):
             lookback=3,
             entry_z=1.0,
             exit_z=0.5,
-            quantity=1,
             decision_delay_bars=1,
             analysis_role="primary_baseline",
         )
@@ -425,11 +424,12 @@ class AnalyticsTests(unittest.TestCase):
             {"initial_capital": float("nan")},
             {"entry_z": float("inf")},
             {"lookback": 2.9},
-            {"quantity": True},
             {"cash_in_lqdt": "false"},
         ):
             with self.assertRaises(AnalyticsError):
                 parse_baseline_params(bad)
+        with self.assertRaises(TypeError):
+            parse_baseline_params({"quantity": 1})
 
         flat_z = compute_rolling_z([10.0, 10.0, 10.0, 15.0], 3, 0)
         self.assertEqual(flat_z, [None, None, None, None])

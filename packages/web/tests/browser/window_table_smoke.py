@@ -111,7 +111,7 @@ def window_list_checks(page, a, b):
     expect(positive).to_have_class(re.compile(r"\bref\b"))
     assert "warn" not in (positive.get_attribute("class") or "")
     assert positive.evaluate("n=>getComputedStyle(n).color") == "rgb(120, 224, 180)"
-    assert positive.evaluate("n=>getComputedStyle(n).fontStyle") == "italic"
+    assert positive.evaluate("n=>getComputedStyle(n).fontStyle") == "normal"
     selected = row(page, a).locator("button.pick-name")
     assert selected.evaluate("n=>getComputedStyle(n).fontWeight") == "400"
     assert selected.evaluate("n=>getComputedStyle(n).color") == "rgb(194, 209, 223)"

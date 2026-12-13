@@ -178,16 +178,8 @@ def run_preferences(page, url):
     expect(page.locator("#window-list [data-gate]")).to_have_count(0)
     expect(page.locator("#global-capital")).to_have_value("12000")
     assert page.evaluate("payload.selection.sizing") == "max_affordable"
-    expect(
-        page.locator(
-            "#quantity,#cquantity,#slippage,#cslippage,#group-quantity,#group-slippage_ticks"
-        )
-    ).to_have_count(0)
-    expect(
-        page.locator(
-            "#col-norm input[data-axis=quantity],#col-norm input[data-axis=slippage_ticks]"
-        )
-    ).to_have_count(0)
+    expect(page.locator("#slippage,#cslippage,#group-slippage_ticks")).to_have_count(0)
+    expect(page.locator("#col-norm input[data-axis=slippage_ticks]")).to_have_count(0)
     verify_preferences(page, original, requests)
 
 
@@ -240,7 +232,7 @@ def verify_preferences(page, original, requests):
     expect(page.locator("#open-settings")).to_have_text("Настройки")
     bodies = [body for request in requests for body in request.get("requests", [request])]
     assert bodies and all(
-        r["sizing"] == "max_affordable" and not ({"quantity", "slippage_ticks"} & r.keys())
+        r["sizing"] == "max_affordable" and "slippage_ticks" not in r
         for r in bodies
     )
 

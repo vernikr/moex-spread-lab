@@ -431,7 +431,7 @@ def catalog(
         "timeframe": timeframe,
         "pairs": pairs,
         "strategies": STRATEGIES,
-        "execution_defaults": {"slippage_ticks": 1.0, "quantity": 1},
+        "execution_defaults": {"slippage_ticks": 1.0},
         "manifest_sha256": manifest_sha,
         "price_warning": "Исторические candle/расчётные значения — аналитические ценовые прокси, не исполнения.",
     }

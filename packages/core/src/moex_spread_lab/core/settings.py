@@ -43,10 +43,6 @@ from moex_spread_lab.core.constants import (
     MIN_RESEARCH_CAPITAL_RUB,
     TRIALS_PER_STRATEGY,
 )
-from moex_spread_lab.core.constants import (
-    # Redundant aliases keep the historical settings export for downstream modules.
-    MAX_QUANTITY as MAX_QUANTITY,
-)
 
 from .margin import MARGIN_METHOD, margin_metadata
 from .search_settings import (

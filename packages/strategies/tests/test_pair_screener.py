@@ -15,7 +15,6 @@ import pytest
 
 from moex_spread_lab.core.derived_cache import HashedJSONCache
 from moex_spread_lab.core.settings import save_settings
-from moex_spread_lab.core.universe import MAX_QUANTITY
 from moex_spread_lab.data import HISTORY_FIELDS, history_url
 from moex_spread_lab.data.universe import PAIRS
 from moex_spread_lab.strategies.pair_screener import inputs as inputs_module
@@ -28,7 +27,7 @@ from moex_spread_lab.strategies.pair_screener.inputs import (
 from moex_spread_lab.strategies.pair_screener.runner import (
     _parameters,
     build_result,
-    execution_settings,
+    slippage_setting,
 )
 from strategy_fixtures import write_lqdt_lineage, write_near_far_contracts
 
@@ -169,18 +168,12 @@ def test_parameters_validation_and_runtime_guards() -> None:
         _parameters({"parameters": {"entry_z": 1.5, "exit_z": 1.5}}, "mean_reversion")
 
 
-def test_execution_settings_validation() -> None:
-    assert execution_settings({}) == {"slippage_ticks": 1.0, "quantity": 1}
-    assert execution_settings({"slippage_ticks": 0, "quantity": 3}) == {
-        "slippage_ticks": 0.0,
-        "quantity": 3,
-    }
+def test_slippage_setting_validation() -> None:
+    assert slippage_setting({}) == 1.0
+    assert slippage_setting({"slippage_ticks": 0}) == 0.0
     for bad_slip in (True, -0.1, 10.1, "1"):
         with pytest.raises(ScreenerError, match="slippage"):
-            execution_settings({"slippage_ticks": bad_slip})
-    for bad_qty in (False, 0, MAX_QUANTITY + 1, 1.5):
-        with pytest.raises(ScreenerError, match="контрактов"):
-            execution_settings({"quantity": bad_qty})
+            slippage_setting({"slippage_ticks": bad_slip})
 
 
 def test_build_result_rejects_invalid_selection_and_intraday_carry(tmp_path: Path) -> None:
@@ -204,8 +197,8 @@ def test_build_result_branches_preserve_deterministic_run_ids(tmp_path: Path) ->
         {"pair": "CNYRUBF/CRZ6", "strategy": "mean_reversion", "slippage_ticks": 1.0},
     )
     assert (
-        mr["run_id"] == "9673f70fd1be975a"
-    )  # re-recorded for #423 (explicit history-support policy in provenance)
+        mr["run_id"] == "b8c661370f60929a"
+    )  # re-recorded for #423 (explicit history-support policy in provenance) and #659 (execution.quantity no longer echoed)
     assert mr["metrics_scope"] == "full_history"
 
     mr_through = build_result(
@@ -214,11 +207,10 @@ def test_build_result_branches_preserve_deterministic_run_ids(tmp_path: Path) ->
             "pair": "GLDRUBF/GLZ6",
             "strategy": "mean_reversion",
             "parameters": {"lookback": 15, "entry_z": 1.5, "exit_z": 0.4},
-            "quantity": 2,
         },
         through=days[30].isoformat(),
     )
-    assert mr_through["run_id"] == "64ba32b9f983f9fc"
+    assert mr_through["run_id"] == "7e72b3fd6e8158a7"
     assert "evaluation" not in mr_through
 
     carry_cny = build_result(
@@ -231,14 +223,14 @@ def test_build_result_branches_preserve_deterministic_run_ids(tmp_path: Path) ->
         },
         validation_share=20.0,
     )
-    assert carry_cny["run_id"] == "b8118ac6cf850193"  # #508: overlap-capable carry journal
+    assert carry_cny["run_id"] == "76b4095fcf7824ce"  # #508: overlap-capable carry journal
     assert all("Non-CNY" not in note for note in carry_cny["notes"])
 
     carry_gld = build_result(
         inputs,
         {"pair": "GLDRUBF/GLZ6", "strategy": "funding_only", "parameters": {"lookback": 10}},
     )
-    assert carry_gld["run_id"] == "70fcdfd3a8490774"  # #508: overlap-capable carry journal
+    assert carry_gld["run_id"] == "0bfa3d645e744aa5"  # #508: overlap-capable carry journal
     assert any("Non-CNY funding-rule caps" in note for note in carry_gld["notes"])
 
 
@@ -256,10 +248,9 @@ def test_build_result_honors_initial_capital_across_branches_and_stress(tmp_path
     save_settings(tmp_path, {"initial_capital_rub": 100000.0})
     inputs = ScreenerInputs(tmp_path)
 
-    # quantity=4 fails VTB stress at 30k RUB, but passes at 100k RUB.
     mr = build_result(
         inputs,
-        {"pair": "CNYRUBF/CRZ6", "strategy": "mean_reversion", "quantity": 4},
+        {"pair": "CNYRUBF/CRZ6", "strategy": "mean_reversion"},
     )
     assert mr["daily"][0]["V"] == pytest.approx(100000.0)
     assert mr["daily"][0]["B"] == pytest.approx(100000.0)
@@ -274,7 +265,6 @@ def test_build_result_honors_initial_capital_across_branches_and_stress(tmp_path
             "pair": "CNYRUBF/CRZ6",
             "strategy": "funding_only",
             "parameters": {"lookback": 10},
-            "quantity": 4,
         },
     )
     assert carry["daily"][0]["B"] == pytest.approx(100000.0)
@@ -296,7 +286,6 @@ def test_retired_stress_screen_does_not_block_an_affordable_run(
             "pair": "CNYRUBF/CRZ6",
             "strategy": strategy,
             "parameters": {"lookback": 10} if strategy == "funding_only" else {},
-            "quantity": 4,
         },
     )
     assert result["daily"][0]["B"] == pytest.approx(30000.0)

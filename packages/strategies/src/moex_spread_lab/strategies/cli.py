@@ -36,7 +36,6 @@ def _register_screener_run(subparsers: Any) -> None:
     parser.add_argument("--pair", required=True)
     parser.add_argument("--strategy", choices=("mean_reversion", "funding_only"), required=True)
     parser.add_argument("--slippage-ticks", type=float, default=1.0)
-    parser.add_argument("--quantity", type=int, default=1)
     parser.add_argument("--lookback", type=int, default=20)
     parser.add_argument("--entry-z", type=float, default=2.0)
     parser.add_argument("--exit-z", type=float, default=0.5)
@@ -64,7 +63,6 @@ def _run_screener_run_cmd(args: Any) -> int:
             "pair": args.pair,
             "strategy": args.strategy,
             "slippage_ticks": args.slippage_ticks,
-            "quantity": args.quantity,
             "parameters": parameters,
         },
     )

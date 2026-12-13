@@ -9,8 +9,8 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from moex_spread_lab.accounting.costs import tariff_profile
-from moex_spread_lab.core.constants import DEFAULT_INITIAL_CAPITAL_RUB
-from moex_spread_lab.core.settings import MAX_QUANTITY, EvaluationSplit, read_settings
+from moex_spread_lab.core.constants import DEFAULT_INITIAL_CAPITAL_RUB, UNIT_SPREADS
+from moex_spread_lab.core.settings import EvaluationSplit, read_settings
 from moex_spread_lab.core.timeframes import TimeframeSpec, get_timeframe
 from moex_spread_lab.core.w0 import W0Error
 
@@ -23,7 +23,6 @@ from .catalog import STRATEGIES, catalog
 from .inputs import ScreenerError, ScreenerInputs, _make_proof_funding, _pair, pair_price_inputs
 
 __all__ = [
-    "MAX_QUANTITY",
     "STRATEGIES",
     "FundingWindow",
     "ScreenerError",
@@ -36,7 +35,6 @@ __all__ = [
     "build_carry_study",
     "build_result",
     "catalog",
-    "execution_settings",
     "fetch_history",
     "get_timeframe",
     "mean_reversion_notes",
@@ -80,18 +78,6 @@ def slippage_setting(selection: dict[str, Any]) -> float:
     return float(slippage)
 
 
-def execution_settings(selection: dict[str, Any]) -> dict[str, float | int]:
-    slippage = slippage_setting(selection)
-    quantity = selection.get("quantity", 1)
-    if (
-        isinstance(quantity, bool)
-        or not isinstance(quantity, int)
-        or not 1 <= quantity <= MAX_QUANTITY
-    ):
-        raise ScreenerError(f"контрактов на ногу должно быть целым числом от 1 до {MAX_QUANTITY}")
-    return {"slippage_ticks": slippage, "quantity": quantity}
-
-
 @dataclass
 class _BranchReq:
     inputs: ScreenerInputs
@@ -123,7 +109,7 @@ def _run_mean_reversion_branch(req: _BranchReq) -> StrategyRunOutcome:
                 <= req.through
             ],
         }
-    qty = int(req.execution["quantity"])
+    qty = UNIT_SPREADS
 
     funding_swaprates: dict[str, float] = {}
     funding_source = None
@@ -190,7 +176,7 @@ def _run_funding_only_branch(req: _BranchReq) -> StrategyRunOutcome:
         no_clearing_dates=window.book.no_clearing_dates,
         through=req.through,
     )
-    qty = int(req.execution["quantity"])
+    qty = UNIT_SPREADS
     report = build_carry_strategy(
         study,
         req.inputs.benchmark,
@@ -248,7 +234,7 @@ def build_result(
     strategy = checked_selection.get("strategy")
     if not isinstance(strategy, str) or strategy not in STRATEGIES:
         raise ScreenerError("неизвестная стратегия")
-    execution = execution_settings(checked_selection)
+    execution = {"slippage_ticks": slippage_setting(checked_selection)}
     params = _parameters(checked_selection, strategy)
     settings = read_settings(inputs.root)
     timeframe = str(settings["timeframe"])

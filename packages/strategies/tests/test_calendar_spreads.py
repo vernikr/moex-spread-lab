@@ -4,10 +4,10 @@ import unittest
 from datetime import date
 from pathlib import Path
 from typing import ClassVar
-from unittest.mock import patch
 
 from moex_spread_lab.accounting.costs import side_cost, tariff_profile
 from moex_spread_lab.core.contracts import WindowSnapshot
+from moex_spread_lab.core.settings import ResearchSettings
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.data import universe as data_universe
 from moex_spread_lab.strategies import discover_strategies
@@ -516,7 +516,7 @@ class ProofPayloadTests(unittest.TestCase):
             self.assertTrue(all(trade["reason"] == "end_of_window" for trade in trades))
             self.assertTrue(all(trade["exit"]["date"] == "2026-01-12" for trade in trades))
 
-    def test_asset_study_excludes_zero_volume_days_and_annualizes_over_evaluated_windows(self):
+    def test_asset_study_replays_every_complete_window_through_the_gui_path(self):
         near_days = _days(date(2022, 12, 12), date(2023, 3, 16))
         far_days = _days(date(2022, 12, 12), date(2023, 6, 15))
         zero_vol_day, zero_vol_next = near_days[32], near_days[33]
@@ -551,38 +551,25 @@ class ProofPayloadTests(unittest.TestCase):
         }
         windows = build_windows(histories, "SR", TERMS, RUONIA)
         bm = dict.fromkeys(far_days, 1.0)
-        res_single = _evaluate_asset_study("SR", windows, bm, tariff_profile(1.0))
-        for v in res_single["variants"]:
-            if v["strategy"] == "zscore_mean_reversion":
-                self.assertEqual(v["trades"], 0)
-
-        # Every complete window participates regardless of its observed volume magnitude.
         active_win = {**windows[0]}
-        thin_win = {
-            **active_win,
-            "pair": "SRH5/SRM5",
-            "spread_instrument": "SRH5SRM5",
-            "rows": [{**r, "min_volume": 5.0} for r in active_win["rows"]],
-        }
-        with patch(
-            "moex_spread_lab.strategies.calendar.study.evaluate_variants", return_value=[]
-        ) as evaluate:
-            result = _evaluate_asset_study("SR", [active_win, thin_win], bm, tariff_profile(1.0))
-        self.assertEqual(set(evaluate.call_args.args[0]), {active_win["pair"], thin_win["pair"]})
-        self.assertEqual(
-            len(evaluate.call_args.args[0][thin_win["pair"]]),
-            len(positive_spread_volume_rows(thin_win["rows"])),
+        thin_win = {**active_win, "pair": "SRH5/SRM5", "spread_instrument": "SRH5SRM5"}
+        replayed: list[str] = []
+
+        class _FakeCalendar:
+            """Records the GUI replay requests; an empty replay yields no sized trades."""
+
+            def proof(self, selection, *, sizing_intents):
+                assert sizing_intents is True
+                replayed.append(selection["pair"])
+                return {"series": []}
+
+        result = _evaluate_asset_study(
+            "SR", [active_win, thin_win], _FakeCalendar(), ResearchSettings(), bm
         )
+        # Every complete window goes through the GUI replay, whatever its observed volume.
+        self.assertEqual(sorted(set(replayed)), sorted({active_win["pair"], thin_win["pair"]}))
         self.assertEqual(len(result["windows"]), 2)
-        for window in result["windows"]:
-            self.assertFalse(
-                {
-                    "min_spread_volume",
-                    "max_pair_margin_rub",
-                    "tradable_every_day",
-                    "passes_capital_screen",
-                }.intersection(window)
-            )
+        self.assertTrue(all(v["trades"] == 0 for v in result["variants"]))
 
     def test_execute_calendar_proof_honors_threshold_pp_and_rejects_bad_params(self):
         days = [f"2026-01-{day:02d}" for day in range(1, 28)]

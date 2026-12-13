@@ -5,7 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from moex_spread_lab.core.settings import DEFAULT_INITIAL_CAPITAL_RUB
+from moex_spread_lab.core.settings import (
+    DEFAULT_INITIAL_CAPITAL_RUB,
+    ResearchSettings,
+    read_settings,
+)
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.data import MarketDataStore
 from moex_spread_lab.data.iss.history_eligibility import history_eligibility_signature
@@ -59,24 +63,27 @@ from .study import run_calendar_study as _run_calendar_study
 
 
 def run_calendar_study(
-    cache_dir: Path,
-    benchmark_path: Path,
-    benchmark_cache_dir: Path,
-    contracts_path: Path,
+    root: Path,
     *,
     assets: tuple[str, ...] = tuple(ASSETS),
     slippage_ticks: float = 1.0,
     till_date: str,
 ) -> dict[str, Any]:
+    # Same sizing as the GUI: the calendar replay and its size_proof use the research settings.
+    values: dict[str, Any] = dict(read_settings(root))
+    values["slippage_ticks"] = slippage_ticks
+    settings = ResearchSettings(**values)
     return _run_calendar_study(
-        cache_dir,
-        benchmark_path,
-        benchmark_cache_dir,
-        contracts_path,
+        root / "data/spread-history-cache",
+        root / "data/benchmark/lqdt-lineage.json",
+        root / "data/benchmark-cache",
+        root / "data/w1/current-intake.json",
         assets=assets,
         slippage_ticks=slippage_ticks,
         till_date=till_date,
         fetch_fn=fetch_inputs,
+        calendar=CalendarData(root),
+        settings=settings,
     )
 
 

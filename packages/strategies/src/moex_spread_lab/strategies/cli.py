@@ -83,10 +83,7 @@ def _run_calendar_study_cmd(args: Any) -> int:
 
     root = args.root.resolve()
     result = run_calendar_study(
-        root / "data/spread-history-cache",
-        root / "data/benchmark/lqdt-lineage.json",
-        root / "data/benchmark-cache",
-        root / "data/w1/current-intake.json",
+        root,
         assets=tuple(args.assets or ASSETS),
         slippage_ticks=args.slippage_ticks,
         till_date=args.till_date,

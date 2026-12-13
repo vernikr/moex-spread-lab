@@ -19,7 +19,14 @@ def _exports(name: str) -> set[str]:
 
 
 def test_ui_helpers_live_in_their_own_modules() -> None:
-    assert _exports("dom.js") == {"$", "el", "escapeHtml", "status", "bindBackdropClose"}
+    assert _exports("dom.js") == {
+        "$",
+        "el",
+        "escapeHtml",
+        "status",
+        "bindBackdropClose",
+        "appendTooltipLine",
+    }
     assert _exports("http.js") == {"api", "apiStream"}
     assert _exports("progress.js") == {
         "startProgress",
@@ -262,6 +269,14 @@ assert.match(REASON_DICTIONARY.candle_history_unverified.report, /Прежний
     refresh = (_JS_DIR / "data-refresh.js").read_text(encoding="utf-8")
     assert "const REASONS" not in refresh
     assert "REASON_DICTIONARY[code]?.report" in refresh
+
+
+def test_crosshair_tooltip_uses_the_safe_dom_helper() -> None:
+    charts = (_JS_DIR / "charts.js").read_text(encoding="utf-8")
+    assert "appendTooltipLine" in charts
+    assert "tooltipContent" in charts
+    assert "innerHTML" not in charts
+    assert "escapeHtml" not in charts
 
 
 def test_chart_and_parameter_inputs_use_single_holders() -> None:

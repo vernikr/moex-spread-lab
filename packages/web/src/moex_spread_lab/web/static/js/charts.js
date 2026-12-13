@@ -12,7 +12,7 @@ import {
 } from './constants.js';
 /** Lightweight-charts orchestration: single-chart multi-pane layout, top toggle bar, series wiring and crosshair tooltip. */
 
-import { $, el, escapeHtml } from './dom.js';
+import { $, appendTooltipLine, el } from './dom.js';
 import { COLORS, chartTime, cls, displayTime, fmt, humanCost, minus, rub, signed } from './format.js';
 import { buildFreeSeries, indexUnderwaterEpisodes } from './free-capital.js';
 import { NORM_PANEL, applyNormHint, spreadDisplayValues } from './normalizations.js';
@@ -301,7 +301,7 @@ function bindCrosshairTooltip({ root, stage, chart, tipDiv, L, seriesByTime, eve
       tipDiv.style.display = 'none';
       return;
     }
-    tipDiv.innerHTML = tipHtml(entry.r, L[entry.r.date], entry.i, eventsByDate[entry.r.date] || []);
+    tipDiv.replaceChildren(tooltipContent(entry.r, L[entry.r.date], entry.i, eventsByDate[entry.r.date] || []));
     tipDiv.style.display = 'block';
     const rootRect = root.getBoundingClientRect();
     const pane = chart.panes()[param.paneIndex ?? 0] || chart.panes().find(p => p.visible());
@@ -323,36 +323,93 @@ function bindCrosshairTooltip({ root, stage, chart, tipDiv, L, seriesByTime, eve
 
 /* Crosshair tooltip body: one series point plus every entry/exit event on that date. */
 
-function tipHtml(s, l, i, dayEvents) {
-  let h = `<b>${displayTime(s.date)}</b>${s.days_to_near_expiry != null ? ` <span class=\"k\">· ${s.days_to_near_expiry}д до экспирации ближней</span>` : ''}<hr>`;
-  h += `<span class=\"k\">ближняя</span> ${legPrice(s.near)} <span class=\"k\">(откр. ${legPrice(s.near_open)}, объём ${fmt(s.near_volume)})</span><br><span class=\"k\">дальняя</span> ${legPrice(s.far)} <span class=\"k\">(откр. ${legPrice(s.far_open)}, объём ${fmt(s.far_volume)})</span><br>`;
-  h += `<span class=\"k\">спред</span> <b>${s.spread_rel != null ? fmt(s.spread_rel, 2) + '%' : '—'}</b> <span class=\"k\">(абс. ${legPrice(s.spread)}${s.spread_open_rel != null ? ` · откр. ${fmt(s.spread_open_rel, 2)}%` : ''}${s.spread_last_trade_rel != null ? ` · посл. ${fmt(s.spread_last_trade_rel, 2)}%` : ''})</span><br>`;
+function tooltipContent(s, l, i, dayEvents) {
+  const content = document.createDocumentFragment();
+  const line = (...parts) => appendTooltipLine(content, ...parts);
+  const key = text => el('span', 'k', text);
+  const bold = (text, className = '') => el('b', className, text);
+  const rule = () => content.append(el('hr'));
+
+  line(
+    bold(displayTime(s.date)),
+    s.days_to_near_expiry != null ? ' ' : null,
+    s.days_to_near_expiry != null ? key(`· ${s.days_to_near_expiry}д до экспирации ближней`) : null,
+  );
+  rule();
+  line(key('ближняя'), ' ', legPrice(s.near), ' ', key(`(откр. ${legPrice(s.near_open)}, объём ${fmt(s.near_volume)})`));
+  line(key('дальняя'), ' ', legPrice(s.far), ' ', key(`(откр. ${legPrice(s.far_open)}, объём ${fmt(s.far_volume)})`));
+  line(
+    key('спред'),
+    ' ',
+    bold(s.spread_rel != null ? `${fmt(s.spread_rel, 2)}%` : '—'),
+    ' ',
+    key(
+      `(абс. ${legPrice(s.spread)}${s.spread_open_rel != null ? ` · откр. ${fmt(s.spread_open_rel, 2)}%` : ''}${s.spread_last_trade_rel != null ? ` · посл. ${fmt(s.spread_last_trade_rel, 2)}%` : ''})`,
+    ),
+  );
   const nmode = $('norm')?.value || 'raw';
   if (nmode !== 'raw') {
-    const v = i == null ? null : spreadDisplayValues(state.payload.series)[i];
+    const value = i == null ? null : spreadDisplayValues(state.payload.series)[i];
     const unit = { stoch20: '%', rz20: 'σ', ewma10: 'σ', mad20: 'σ', garch: 'σ', kalman: 'σ' }[nmode] || 'pp';
-    h += `<span class=\"k\">нормализован · ${NORM_PANEL[nmode] || nmode}</span> ${v == null ? '—' : fmt(v, 2)}${unit === 'pp' ? '%' : unit}<br>`;
+    line(
+      key(`нормализован · ${NORM_PANEL[nmode] || nmode}`),
+      ' ',
+      value == null ? '—' : `${fmt(value, 2)}${unit === 'pp' ? '%' : unit}`,
+    );
   }
-  h += `<span class=\"k\">${escapeHtml(isIntraday(s.timeframe) ? 'объём за бар' : 'объём за день')}</span> ближняя ${fmt(s.near_volume)} · дальняя ${fmt(s.far_volume)}${s.spread_volume != null ? ` · спред ${fmt(s.spread_volume)}${s.spread_trades != null ? ' за ' + fmt(s.spread_trades) + ' сделок' : ''}` : ''}`;
+  line(
+    key(isIntraday(s.timeframe) ? 'объём за бар' : 'объём за день'),
+    ` ближняя ${fmt(s.near_volume)} · дальняя ${fmt(s.far_volume)}${s.spread_volume != null ? ` · спред ${fmt(s.spread_volume)}${s.spread_trades != null ? ` за ${fmt(s.spread_trades)} сделок` : ''}` : ''}`,
+  );
   if (s.buy_level_rel != null) {
-    h += `<br><span class=\"k\">Порог покупки / продажи</span> ${fmt(s.buy_level_rel, 3)}% / ${fmt(s.sell_level_rel, 3)}% · на закрытии сигнального бара`;
+    line(
+      key('Порог покупки / продажи'),
+      ` ${fmt(s.buy_level_rel, 3)}% / ${fmt(s.sell_level_rel, 3)}% · на закрытии сигнального бара`,
+    );
   }
   if (s.funding_rub != null) {
-    h += `<br><span class=\"k\">фандинг: ${s.funding_rub >= 0 ? 'начислено' : 'списано'}</span> ${signed(s.funding_rub)} ₽`;
+    line(key(`фандинг: ${s.funding_rub >= 0 ? 'начислено' : 'списано'}`), ` ${signed(s.funding_rub)} ₽`);
   }
-  if (s.signal_z != null) h += `<br><span class=\"k\">сигнал z</span> ${fmt(s.signal_z, 2)}`;
-  if (s.dev_pp != null) h += `<br><span class=\"k\">имплицитная ставка − RUONIA</span> ${fmt(s.dev_pp, 2)} pp`;
-  if (s.ruonia_rate_date) h += `<br><span class=\"k\">RUONIA as-of</span> ${s.ruonia_rate_date} · ${fmt(s.ruonia_rate_pct, 2)}%`;
+  if (s.signal_z != null) line(key('сигнал z'), ` ${fmt(s.signal_z, 2)}`);
+  if (s.dev_pp != null) line(key('имплицитная ставка − RUONIA'), ` ${fmt(s.dev_pp, 2)} pp`);
+  if (s.ruonia_rate_date) line(key('RUONIA as-of'), ` ${s.ruonia_rate_date} · ${fmt(s.ruonia_rate_pct, 2)}%`);
   if (l) {
-    h += `<hr><span class=\"k\">позиция</span> ${l.position > 0 ? 'лонг' : l.position < 0 ? 'шорт' : 'флэт'}${l.quantity ? ` · ${l.quantity} контр.` : ''} · <span class=\"k\">${isIntraday(s.timeframe) ? 'результат бара' : 'результат дня'}</span> ${rub(l.mark_pnl_rub, 2)} · <span class=\"k\">издержки</span> ${minus(l.costs_rub, 2)} ₽${l.funding_rub != null ? ` · <span class=\"k\">фондирование</span> ${signed(l.funding_rub)} ₽` : ''} · <span class=\"k\">кумулятивно</span> <b class=\"${cls(l.cumulative_net_rub)}\">${rub(l.cumulative_net_rub, 2)}</b>${state.drawdownByDate[s.date] != null ? ` · <span class=\"k\">просадка</span> <b class=\"warn\">${minus(state.drawdownByDate[s.date], 2)} ₽</b>` : ''}`;
+    rule();
+    line(
+      key('позиция'),
+      ` ${l.position > 0 ? 'лонг' : l.position < 0 ? 'шорт' : 'флэт'}${l.quantity ? ` · ${l.quantity} контр.` : ''} · `,
+      key(isIntraday(s.timeframe) ? 'результат бара' : 'результат дня'),
+      ` ${rub(l.mark_pnl_rub, 2)} · `,
+      key('издержки'),
+      ` ${minus(l.costs_rub, 2)} ₽${l.funding_rub != null ? ` · ` : ''}`,
+      l.funding_rub != null ? key('фондирование') : null,
+      l.funding_rub != null ? ` ${signed(l.funding_rub)} ₽` : null,
+      ' · ',
+      key('кумулятивно'),
+      ' ',
+      bold(rub(l.cumulative_net_rub, 2), cls(l.cumulative_net_rub)),
+      state.drawdownByDate[s.date] != null ? ' · ' : null,
+      state.drawdownByDate[s.date] != null ? key('просадка') : null,
+      state.drawdownByDate[s.date] != null ? ' ' : null,
+      state.drawdownByDate[s.date] != null ? bold(`${minus(state.drawdownByDate[s.date], 2)} ₽`, 'warn') : null,
+    );
   }
   if (l?.free_cash_rub != null) {
-    h += `<br><span class=\"k\">свободный капитал</span> <b class=\"${cls(l.free_cash_rub)}\">${rub(l.free_cash_rub, 2)}</b>`;
+    line(key('свободный капитал'), ' ', bold(rub(l.free_cash_rub, 2), cls(l.free_cash_rub)));
     const ep = state.underwaterByDate?.[s.date];
     if (ep) {
       const unit = isIntraday(state.payload.selection?.timeframe) ? 'бар.' : 'сесс.';
       const until = ep.ongoing ? 'конец окна' : displayTime(ep.end);
-      h += `<br><span class=\"k\">дефицит средств</span> эпизод с ${displayTime(ep.start)} по ${until} · ${ep.dates.length} ${unit}${ep.spanDays > 0 ? ` · ${ep.spanDays} дн. календ.` : ''}${ep.recovery ? ` · восстановлено ${displayTime(ep.recovery)}` : ''}<br><span class=\"k\">минимум эпизода</span> <b class=\"loss\">${minus(ep.minFreeRub, 2)} ₽</b> · ${displayTime(ep.minFreeDate)}`;
+      line(
+        key('дефицит средств'),
+        ` эпизод с ${displayTime(ep.start)} по ${until} · ${ep.dates.length} ${unit}${ep.spanDays > 0 ? ` · ${ep.spanDays} дн. календ.` : ''}${ep.recovery ? ` · восстановлено ${displayTime(ep.recovery)}` : ''}`,
+      );
+      line(
+        key('минимум эпизода'),
+        ' ',
+        bold(`${minus(ep.minFreeRub, 2)} ₽`, 'loss'),
+        ` · ${displayTime(ep.minFreeDate)}`,
+      );
     }
   }
   for (const { kind, t, leg: eventLeg, quantity } of dayEvents) {
@@ -360,13 +417,36 @@ function tipHtml(s, l, i, dayEvents) {
     const leg = eventLeg || (isEntry ? t.entry : t.exit);
     const label = isEntry ? 'ВХОД' : kind === 'PARTIAL_EXIT' ? 'ЧАСТИЧНЫЙ ВЫХОД' : kind === 'TERMINAL' ? 'ОТМЕТКА ОСТАТКА' : 'ВЫХОД';
     const fees = Object.entries(leg.costs || {})
-      .filter(([, v]) => v)
-      .map(([k, v]) => `${escapeHtml(humanCost(k))} ${fmt(v, 2)} ₽`)
+      .filter(([, value]) => value)
+      .map(([name, value]) => `${humanCost(name)} ${fmt(value, 2)} ₽`)
       .join(', ');
-    h += `<hr><b>#${t.number} ${label}</b> ${t.side === 'long_spread' ? 'покупка ближней / продажа дальней' : 'продажа ближней / покупка дальней'} · контрактов: ${quantity}${kind === 'TERMINAL' ? ' · неисполняемая отметка' : ''}<br><span class=\"k\">исполнение спреда</span> <b>${legPrice(leg.spread_fill)}</b> · <span class=\"k\">ноги</span> ${legPrice(leg.near_price)} / ${legPrice(leg.far_price)}<br><span class=\"k\">${escapeHtml(isIntraday(state.payload.selection?.timeframe) ? 'объём за бар' : 'объём за день')}</span> ближняя ${fmt(leg.near_volume)} · дальняя ${fmt(leg.far_volume)}${leg.spread_volume != null ? ` · спред ${fmt(leg.spread_volume)}` : ''}<br><span class=\"k\">комиссии этого заполнения</span> ${fees || '—'}`;
+    rule();
+    line(
+      bold(`#${t.number} ${label}`),
+      ` ${t.side === 'long_spread' ? 'покупка ближней / продажа дальней' : 'продажа ближней / покупка дальней'} · контрактов: ${quantity}${kind === 'TERMINAL' ? ' · неисполняемая отметка' : ''}`,
+    );
+    line(
+      key('исполнение спреда'),
+      ' ',
+      bold(legPrice(leg.spread_fill)),
+      ' · ',
+      key('ноги'),
+      ` ${legPrice(leg.near_price)} / ${legPrice(leg.far_price)}`,
+    );
+    line(
+      key(isIntraday(state.payload.selection?.timeframe) ? 'объём за бар' : 'объём за день'),
+      ` ближняя ${fmt(leg.near_volume)} · дальняя ${fmt(leg.far_volume)}${leg.spread_volume != null ? ` · спред ${fmt(leg.spread_volume)}` : ''}`,
+    );
+    line(key('комиссии этого заполнения'), ` ${fees || '—'}`);
     if (!isEntry) {
-      h += `<br><span class=\"k\">остаток после заполнения</span> ${leg.remaining_quantity ?? 0} контр. · <span class=\"k\">результат всей сделки</span> гросс ${rub(t.gross_rub, 2)} · нетто <b class=\"${cls(t.net_rub)}\">${rub(t.net_rub, 2)}</b>`;
+      line(
+        key('остаток после заполнения'),
+        ` ${leg.remaining_quantity ?? 0} контр. · `,
+        key('результат всей сделки'),
+        ` гросс ${rub(t.gross_rub, 2)} · нетто `,
+        bold(rub(t.net_rub, 2), cls(t.net_rub)),
+      );
     }
   }
-  return h;
+  return content;
 }

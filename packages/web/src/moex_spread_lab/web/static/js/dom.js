@@ -7,6 +7,13 @@ export const el = (tag, clsName, text) => {
   return node;
 };
 
+export function appendTooltipLine(parent, ...parts) {
+  const line = el('div');
+  line.append(...parts.filter(part => part != null && part !== false));
+  parent.append(line);
+  return line;
+}
+
 const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, ch => HTML_ESCAPES[ch]);
 

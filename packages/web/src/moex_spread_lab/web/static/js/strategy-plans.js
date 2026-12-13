@@ -6,6 +6,7 @@ import {
 import { $ } from './dom.js';
 import { finishProgress } from './progress.js';
 import { generations } from './generation.js';
+import { executionSettingsKey } from './settings-identity.js';
 import {
   calendarStrategySupported,
   currentPair,
@@ -15,7 +16,6 @@ import {
   orderedStrategySpecs,
   pairAvailability,
   pairStrategyAvailable,
-  settingsKey,
   state,
   strategyFamily,
   strategyFill,
@@ -48,7 +48,7 @@ export const hasSelection = () =>
 
 export function proofPlanKey(req) {
   const fill = req.fill || strategyFill(req.strategy);
-  return JSON.stringify([targetKey(req), req.strategy, fill, req.sizing, Object.entries(req.parameters || {}).sort(), settingsKey(), state.datasetEpoch]);
+  return JSON.stringify([targetKey(req), req.strategy, fill, req.sizing, Object.entries(req.parameters || {}).sort(), executionSettingsKey(state.preferences), state.datasetEpoch]);
 }
 
 function defaultLeafRequest(l) {
@@ -79,7 +79,7 @@ export function sharedRequest() {
 
 export function groupSpec() {
   const body = { ...sharedRequest(), targets: [...state.checked].sort().map(k => state.leaves.get(k).target) };
-  return { body, key: JSON.stringify([settingsKey(), state.datasetEpoch, body]) };
+  return { body, key: JSON.stringify([executionSettingsKey(state.preferences), state.datasetEpoch, body]) };
 }
 
 function fieldRangeError(inputs) {

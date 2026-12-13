@@ -112,7 +112,7 @@ def run_calendar(page, url):
       return result.group.members.every(member=>{
         const saved=state.windowSnapshots.get(targetKey(member.target));
         return saved?.req.strategy===member.selection.strategy
-          && state.windowReadings.get(saved.cacheKey)?.run_id===member.run_id;
+          && state.windowReadings.get(saved.cacheKey)?.reading?.run_id===member.run_id;
       });
     }""",
         result,

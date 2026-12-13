@@ -204,7 +204,7 @@ def verify_preferences(page, original, requests):
     apply_settings(page, global_capital=60000)
     capital_ready(page, 60000)
     assert page.evaluate(
-        "[...windowReadings.values()].every(r=>!r.evaluation||r.evaluation.initial_capital_rub===60000)"
+        "[...windowReadings.values()].every(entry=>!entry.reading?.evaluation||entry.reading.evaluation.initial_capital_rub===60000)"
     )
     assert page.evaluate("checked.size") == 3
     expect(page.locator("#window-list [data-gate]")).to_have_count(0)

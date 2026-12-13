@@ -24,15 +24,16 @@ export function windowPlan(leaf) {
 export function windowSnapshot(leaf) {
   const saved = state.windowSnapshots.get(leaf.key);
   if (!saved || saved.cacheKey !== proofPlanKey(saved.req)) return null;
-  return { ...saved, reading: state.windowReadings.get(saved.cacheKey) };
+  return { ...saved, reading: state.windowReadings.get(saved.cacheKey)?.reading };
 }
 
 export function rememberWindow(req, reading, common = false) {
   const request = structuredClone(req);
   const cacheKey = proofPlanKey(request);
-  state.windowReadings.set(cacheKey, structuredClone(reading));
-  state.windowSnapshots.set(targetKey(request), { req: request, common, cacheKey });
-  if (reading.status === 'measured') state.formStates.set(formKey(targetKey(request), request.strategy), request);
+  const target = targetKey(request);
+  state.windowReadings.set(cacheKey, { target, reading: structuredClone(reading) });
+  state.windowSnapshots.set(target, { req: request, common, cacheKey });
+  if (reading.status === 'measured') state.formStates.set(formKey(target, request.strategy), request);
 }
 
 export function rememberGroupWindows(result) {
@@ -58,11 +59,7 @@ export function pruneWindowMemory() {
   for (const [key, req] of [...state.formStates]) {
     if (!live(key.slice(0, key.lastIndexOf('|'))) || !runnable(req)) state.formStates.delete(key);
   }
-  for (const key of [...state.windowReadings.keys()]) {
-    let target = '';
-    try {
-      target = JSON.parse(key)[0];
-    } catch (_) {}
-    if (!live(target)) state.windowReadings.delete(key);
+  for (const [key, entry] of [...state.windowReadings]) {
+    if (!live(entry?.target)) state.windowReadings.delete(key);
   }
 }

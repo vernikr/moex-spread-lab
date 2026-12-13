@@ -1,31 +1,10 @@
-import { FX_SWAP_SUPPORTED_FROM } from './constants.js';
 import { $, el } from './dom.js';
 import { api, apiStream } from './http.js';
 import { generations } from './generation.js';
+import { REASON_DICTIONARY } from './data-reasons.js';
 
 let controller = null;
 let refreshBlocked = true;
-const REASONS = {
-  candle_history_calendar_difference: 'Календарные даты свечей и дневных итогов различаются. Оба источника проверены отдельно; дата клиринга и нулевая ставка из этого не выводятся.',
-  candle_history_unverified: 'Дневные свечи не удалось сверить с опубликованными итогами. Прежний набор сохранён.',
-  candle_retrieval_gap: 'Контрольный запрос обнаружил потерянную дневную свечу. Повторите загрузку полного диапазона.',
-  candle_source_inconsistent: 'Источник сообщает о сделках, но не возвращает дневную свечу даже в контрольном запросе. Данные не применены.',
-  historical_fx_swap_unsupported: `Временно поддерживается расчёт с ${FX_SWAP_SUPPORTED_FROM}: ранние своп-пункты не подтверждены. Ценовая история сохраняется.`,
-  tls_error: 'Не удалось проверить сертификат MOEX. Проверьте системное хранилище доверенных сертификатов; проверка TLS не отключается.',
-  retryable: 'MOEX временно недоступна или ограничила частоту запросов. Автоматические повторы исчерпаны. Можно повторить загрузку недостающих данных позже.',
-  source_refused: 'MOEX отказала в доступе к данным.',
-  not_exists: 'Источник не предоставляет необходимую историю.',
-  empty_response: 'MOEX вернула пустой ответ. Наличие истории не подтверждено.',
-  contract_terms_missing: 'Недостаточно параметров контракта: нужны лот, единица котировки и шаг цены (точный либо из текущего контракта того же семейства и размера). ГО обязательно рассчитывается выбранным методом в настройках; биржевое ГО его не заменяет.',
-  current_contract_tick_fallback: 'Исторический шаг цены не подтверждён: использован шаг текущего контракта того же семейства и размера. Контракт-источник',
-  invalid_data: 'Полученные данные не прошли проверку.',
-  candle_retrieval_unverified: 'Полнота получения свечей не подтверждена. Повторите загрузку; прежний набор сохранён.',
-  invalid_window: 'Не удалось определить период загрузки.',
-  publication_failed: 'Не удалось безопасно применить полный набор.',
-  outside_instrument_life: 'Период вне срока обращения инструмента.',
-  future_period: 'Период ещё не наступил.',
-  non_trading_days: 'В периоде нет подтверждённых торговых дней.',
-};
 
 function renderReport(report) {
   const out = $('refresh-data-status');
@@ -40,7 +19,7 @@ function renderReport(report) {
   if (report?.reason_code) rows.unshift({ id: 'Применение', reason_code: report.reason_code });
   list.replaceChildren(...rows.map(item => {
     const code = item.reason_code || item.reason;
-    return el('li', '', `${item.id}: ${REASONS[code] || 'Требуется проверка данных.'}${item.donor_secid ? ': ' + item.donor_secid : ''} (${code})${item.detail ? ` — ${item.detail}` : ''}`);
+    return el('li', '', `${item.id}: ${REASON_DICTIONARY[code]?.report || 'Требуется проверка данных.'}${item.donor_secid ? ': ' + item.donor_secid : ''} (${code})${item.detail ? ` — ${item.detail}` : ''}`);
   }));
   details.hidden = rows.length === 0;
   const retry = $('retry-missing-data');

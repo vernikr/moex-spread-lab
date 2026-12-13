@@ -24,12 +24,12 @@ import { initLayoutResizers } from './layout.js';
 import { paintPlateaus } from './plateau-lamps.js';
 import { bindSearchButton } from './search-tuning.js';
 import { bindSettings, installTimeframeOptions, refreshGlobalSettings, setPreferences } from './settings-modal.js';
+import { executionSettingsKey } from './settings-identity.js';
 import {
   currentPair,
   installStrategyRegistry,
   pairAvailability,
   pairUnavailable,
-  settingsKey,
   state,
   supportsCalendar,
   targetKey,
@@ -172,7 +172,7 @@ function handleInvalidPlan(context) {
   paintPlateaus(null, context.message);
   if (context.selected && state.payload &&
       targetKey(state.payload.selection) === targetKey(context.request) &&
-      settingsKey(state.payload.evaluation) === settingsKey()) {
+      executionSettingsKey(state.payload.evaluation) === executionSettingsKey(state.preferences)) {
     $('chart-scope').textContent = 'Последний корректный расчёт этого окна · параметры содержат ошибку';
   } else {
     emptyProof(context.message);
@@ -210,7 +210,7 @@ function updateProofProgress(context, event) {
 
 function paintPrimaryProof(context, proof) {
   if (!context.fresh()) return false;
-  if (settingsKey(proof.evaluation) !== settingsKey()) {
+  if (executionSettingsKey(proof.evaluation) !== executionSettingsKey(state.preferences)) {
     context.controller.abort();
     void refreshGlobalSettings(true);
     return false;
@@ -256,7 +256,7 @@ async function runPlateau(context, proof) {
     },
   );
   if (!context.fresh() || state.payload?.run_id !== proof.run_id) return null;
-  if (settingsKey(profile) !== settingsKey()) {
+  if (executionSettingsKey(profile) !== executionSettingsKey(state.preferences)) {
     void refreshGlobalSettings(true);
     return null;
   }

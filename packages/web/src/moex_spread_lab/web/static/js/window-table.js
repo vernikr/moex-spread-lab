@@ -15,7 +15,8 @@ import { finishProgress, startProgress, updateProgressChannel } from './progress
 import { EVENTS, emit } from './events.js';
 import { generations } from './generation.js';
 import { diagnosticCode, shortReason } from './data-reasons.js';
-import { settingsKey, state, strategyLabel, targetKey } from './state.js';
+import { state, strategyLabel, targetKey } from './state.js';
+import { executionSettingsKey } from './settings-identity.js';
 import { proofPlanKey } from './strategy-plans.js';
 
 import { rememberWindow, windowPlan, windowSnapshot } from './window-memory.js';
@@ -219,7 +220,7 @@ export function refreshWindowReadings(delay = WINDOW_READINGS_DELAY_MS) {
         $('window-label').textContent = `${baseLabel} · ${ev.done}/${ev.total} (${pctVal}%)`;
       });
       if (!generations.windows.isCurrent(version) || branch !== state.branchId) return;
-      if (settingsKey(r) !== settingsKey()) {
+      if (executionSettingsKey(r) !== executionSettingsKey(state.preferences)) {
         emit(EVENTS.STALE_SETTINGS);
         return;
       }

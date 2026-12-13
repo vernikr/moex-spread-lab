@@ -22,7 +22,8 @@ import { generations } from './generation.js';
 import { refreshChecks } from './picker.js';
 import { paintPlateaus, refreshGroupProfile, showGroupReading, stopProfile } from './plateau-lamps.js';
 import { refreshGlobalSettings } from './settings-modal.js';
-import { paramLabel, settingsKey, state, strategyLabel, targetKey } from './state.js';
+import { paramLabel, state, strategyLabel, targetKey } from './state.js';
+import { executionSettingsKey } from './settings-identity.js';
 import { applyToForm, fillCalendarStrategies, fillStrategy, renderSharedEditor, syncEditorScope } from './strategy-form.js';
 import {
   activeStrategyName,
@@ -54,7 +55,7 @@ function adoptSearchProfile(result) {
     }
   }
   stopProfile();
-  if (result.plateau && settingsKey(result.group) === settingsKey()) {
+  if (result.plateau && executionSettingsKey(result.group) === executionSettingsKey(state.preferences)) {
     state.profileKey = groupSpec().key;
     showGroupReading(result.plateau);
   } else {
@@ -212,7 +213,7 @@ async function startTuning(runShow) {
         tuneButton(true, pctVal);
       });
       if (!fresh()) return;
-      if (settingsKey(result.group || result.evaluation || result) !== settingsKey()) {
+      if (executionSettingsKey(result.group || result.evaluation || result) !== executionSettingsKey(state.preferences)) {
         cancelSearch();
         void refreshGlobalSettings(true);
         tuneState('Настройки расчёта изменились. Запустите подбор заново.');

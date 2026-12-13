@@ -70,7 +70,7 @@ def scenario(browser):
           const {paintWindowReadings}=await import('/static/js/window-table.js');
           const saved=state.windowSnapshots.get(memoryOther);
           const selection={...saved.req,strategy:'convergence_to_ruonia',parameters:{threshold_pp:1},initial_capital_rub:1000,slippage_ticks:99,timeframe:'1d'};
-          const reading={...state.windowReadings.get(saved.cacheKey),run_id:'group-new',trades:12,annualized_excess_pp:0.012345};
+          const reading={...state.windowReadings.get(saved.cacheKey).reading,run_id:'group-new',trades:12,annualized_excess_pp:0.012345};
           rememberGroupWindows({selected_parameters:selection.parameters,group:{members:[{target:state.leaves.get(memoryOther).target,selection,window_reading:reading}]}});
           selection.parameters.threshold_pp=999;
           if(state.windowSnapshots.get(memoryOther).req.parameters.threshold_pp!==1) throw Error('mutable request leak');
@@ -196,8 +196,9 @@ def _check_memory_pruning(page):
       state.windowSnapshots.set(gone,{req,common:false,cacheKey:'x'});
       state.windowPlans.set(gone,{req,common:false});
       state.formStates.set(gone+'|mean_reversion',req);
-      state.windowReadings.set(JSON.stringify([gone,'mean_reversion']),{status:'measured'});
-      state.windowReadings.set('not-json',{status:'measured'});
+      state.windowReadings.set('obsolete-cache-key',{target:gone,reading:{status:'measured'}});
+      state.windowReadings.set('opaque-live-cache-key',{target:live.key,reading:{status:'measured'}});
+      state.windowReadings.set('no-target',{reading:{status:'measured'}});
       const carry={...live.target,strategy:'funding_only',parameters:{}};
       state.windowPlans.set(live.key,{req:carry,common:false});
       const oldTimeframe=state.preferences.timeframe;
@@ -209,7 +210,8 @@ def _check_memory_pruning(page):
         snapshot: state.windowSnapshots.has(gone),
         plan: state.windowPlans.has(gone),
         form: state.formStates.has(gone+'|mean_reversion'),
-        readings: [...state.windowReadings.keys()].some(k=>k.includes('GONE')||k==='not-json'),
+        readings: state.windowReadings.has('obsolete-cache-key') || state.windowReadings.has('no-target'),
+        liveReadingKept: state.windowReadings.has('opaque-live-cache-key'),
         carryOn1h: state.windowPlans.has(live.key),
         liveLeafKept: state.leaves.has(live.key),
       };
@@ -220,6 +222,7 @@ def _check_memory_pruning(page):
         "plan": False,
         "form": False,
         "readings": False,
+        "liveReadingKept": True,
         "carryOn1h": False,
         "liveLeafKept": True,
     }, pruned

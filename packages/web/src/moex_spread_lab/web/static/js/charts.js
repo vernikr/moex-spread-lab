@@ -16,6 +16,7 @@ import { $, el, escapeHtml } from './dom.js';
 import { COLORS, chartTime, cls, displayTime, fmt, humanCost, minus, rub, signed } from './format.js';
 import { buildFreeSeries, indexUnderwaterEpisodes } from './free-capital.js';
 import { NORM_PANEL, applyNormHint, spreadDisplayValues } from './normalizations.js';
+import { indexTradeEventsByDate } from './trade-events.js';
 import { isIntraday, legPrice, state } from './state.js';
 import {
   attachPaneChrome,
@@ -165,7 +166,7 @@ export function buildCharts() {
   );
 
   const seriesByTime = new Map(S.map((r, i) => [chartTime(r.date), { r, i }]));
-  const eventsByDate = indexEventsByDate();
+  const eventsByDate = indexTradeEventsByDate(state.payload.trades);
   const spreadPanes = new Set([byKey.get('h-spread-raw').pane.paneIndex(), byKey.get('h-spread').pane.paneIndex()]);
   chart.subscribeClick(param => {
     if (param.paneIndex != null && !spreadPanes.has(param.paneIndex)) return;
@@ -187,22 +188,6 @@ function mountSpecChrome(spec, signalLevels) {
     tr._signalLevels = signalLevels;
     tr.dataset.signalLines = String(Object.keys(signalLevels).length);
   }
-}
-
-function indexEventsByDate() {
-  const eventsByDate = {};
-  for (const t of state.payload.trades) {
-    (eventsByDate[t.entry.date] ||= []).push({ kind: 'ENTRY', t, leg: t.entry, quantity: t.quantity });
-    for (const fill of tradeExitFills(t)) {
-      (eventsByDate[fill.date] ||= []).push({
-        kind: fill.executed === false ? 'TERMINAL' : fill.kind === 'partial' ? 'PARTIAL_EXIT' : 'EXIT',
-        t,
-        leg: fill,
-        quantity: fill.quantity ?? t.quantity,
-      });
-    }
-  }
-  return eventsByDate;
 }
 
 function buildPaneSpecs(S, normMode, { hasLast, showLast, calendarProxy }) {

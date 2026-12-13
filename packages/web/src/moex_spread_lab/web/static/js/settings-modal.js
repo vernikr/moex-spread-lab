@@ -16,7 +16,8 @@ import { EVENTS, emit, on } from './events.js';
 import { generations } from './generation.js';
 import { buildPicker, findAvailableBranch, openBranch } from './picker.js';
 import { refreshGroupProfile, stopProfile } from './plateau-lamps.js';
-import { installStrategyRegistry, pairAvailability, settingsKey, state, supportsCalendar, targetKey } from './state.js';
+import { installStrategyRegistry, pairAvailability, state, supportsCalendar, targetKey } from './state.js';
+import { allSettingsKey, executionSettingsKey } from './settings-identity.js';
 import { applyToForm, fillStrategy, restoreForm, syncCalendarParams } from './strategy-form.js';
 import { activeStrategyName, cancelSearch, clearGroup, currentRequest } from './strategy-plans.js';
 import { stopWindowReadings } from './window-table.js';
@@ -86,19 +87,9 @@ function fallbackPair() {
   );
 }
 
-// Key order must not count as a change: the dialog and the server build the same objects in different orders.
-const canonicalJson = v => JSON.stringify(v, (_, value) =>
-  value && typeof value === 'object' && !Array.isArray(value)
-    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
-    : value);
-
-/* True when x would change anything the chart or search depends on. */
+/* Any persisted setting may trigger refresh; only execution fields invalidate a proof. */
 export function preferencesDiffer(x) {
-  return settingsKey() !== settingsKey(x) ||
-    state.preferences.optuna_trials !== (x.optuna_trials ?? DEFAULT_OPTUNA_TRIALS) ||
-    canonicalJson(state.preferences.search_start_parameters || {}) !== canonicalJson(x.search_start_parameters || {}) ||
-    state.preferences.optuna_startup_trials !== (x.optuna_startup_trials ?? DEFAULT_OPTUNA_STARTUP_TRIALS) ||
-    canonicalJson(state.preferences.search_parameter_bounds || {}) !== canonicalJson(x.search_parameter_bounds || {});
+  return allSettingsKey(state.preferences) !== allSettingsKey(x);
 }
 
 export function setPreferences(x) {
@@ -388,7 +379,7 @@ export function bindSettings(runShow) {
       dlg.close();
       saved = true;
       try {
-        localStorage.setItem(SETTINGS_EVENT_KEY, JSON.stringify([Date.now(), settingsKey()]));
+        localStorage.setItem(SETTINGS_EVENT_KEY, JSON.stringify([Date.now(), allSettingsKey(state.preferences)]));
       } catch (_) {}
     } catch (err) {
       $('settings-error').textContent = err.message;
@@ -429,7 +420,7 @@ async function persistPreferences(patch, runShow) {
     const x = await api('/api/settings', { ...state.preferences, ...patch });
     setPreferences(x);
     try {
-      localStorage.setItem(SETTINGS_EVENT_KEY, JSON.stringify([Date.now(), settingsKey()]));
+      localStorage.setItem(SETTINGS_EVENT_KEY, JSON.stringify([Date.now(), allSettingsKey(state.preferences)]));
     } catch (_) {}
     if (state.catalog) {
       const hasAvailable = await refreshCatalog();

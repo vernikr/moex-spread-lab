@@ -142,20 +142,6 @@ export const isIntraday = id => !!timeframeOption(id)?.intraday;
 export const supportsCalendar = id => (timeframeOption(id) ? timeframeOption(id).supports_calendar === true : id === '1d');
 export const timeframeLabel = id => timeframeOption(id)?.label || id || '1 день';
 
-export const settingsKey = (x = state.preferences) =>
-  JSON.stringify([
-    x.validation_percent,
-    x.slippage_ticks,
-    x.entry_volume_cap_percent,
-    x.initial_capital_rub,
-    x.liquidity_period,
-    x.liquidity_timeframe,
-    x.timeframe,
-    x.price_fill,
-    x.random_seed,
-    x.margin_method || 'constant_10pct_larger_leg',
-  ]);
-
 export const targetKey = t => [t.universe, t.asset || '', t.pair].join('|');
 export const currentAsset = () => state.branches.get(state.branchId)?.asset || null;
 export const currentPair = () => state.leaves.get(state.leafId)?.target.pair || '';

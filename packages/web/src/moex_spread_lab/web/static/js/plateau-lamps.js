@@ -19,7 +19,8 @@ import { finishProgress, startProgress, updateProgressChannel } from './progress
 import { fmt, pp } from './format.js';
 import { EVENTS, emit } from './events.js';
 import { generations } from './generation.js';
-import { settingsKey, state } from './state.js';
+import { state } from './state.js';
+import { executionSettingsKey } from './settings-identity.js';
 import { activeInputs, groupSpec, pointError, sharedInputs } from './strategy-plans.js';
 
 export function hidePlateauTip() {
@@ -198,7 +199,7 @@ export function refreshGroupProfile(delay = GROUP_PROFILE_DELAY_MS) {
         setGroupState('loading', `${ev.label || 'Светофор группы…'} (${pctVal}%)`);
       });
       if (!generations.profile.isCurrent(version)) return;
-      if (settingsKey(r) !== settingsKey()) {
+      if (executionSettingsKey(r) !== executionSettingsKey(state.preferences)) {
         emit(EVENTS.STALE_SETTINGS);
         return;
       }

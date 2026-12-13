@@ -10,6 +10,7 @@ import {
 } from './constants.js';
 import { applySelectionToRows, ledgerIndex, refreshSelection } from './charts.js';
 import { tradeExitFills } from './chart-series.js';
+import { indexTradeEventsByDate } from './trade-events.js';
 import { $, el, escapeHtml, status } from './dom.js';
 import { FILL_RU, GROUP_RU, cls, displayTime, fmt, humanCost, humanReason, minus, pct, pp, px, rub, signed, underwaterDiagnostics } from './format.js';
 import { isIntraday, proofLabel, rowPeriod, state, strategyLabel, timeframeLabel } from './state.js';
@@ -206,13 +207,7 @@ export function renderTable() {
   const notes = $('notes');
   root.replaceChildren();
   const L = ledgerIndex();
-  const events = {};
-  for (const t of state.payload.trades) {
-    (events[t.entry.date] ||= []).push({ t, side: 'entry', fill: t.entry, quantity: t.quantity });
-    for (const fill of tradeExitFills(t)) {
-      (events[fill.date] ||= []).push({ t, side: 'exit', fill, quantity: fill.quantity ?? t.quantity });
-    }
-  }
+  const events = indexTradeEventsByDate(state.payload.trades);
   const showSpreadVolume = state.universe === 'calendar_native' && state.payload.window?.has_native_spread_volume !== false;
   const extra = showSpreadVolume ? 1 : 0;
   const headers = [

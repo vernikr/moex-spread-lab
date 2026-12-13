@@ -21,7 +21,7 @@ let constructions = 0;
 Intl.NumberFormat = class extends NativeFormat {{
   constructor(...args) {{ super(...args); constructions++; }}
 }};
-const {{ fmt, pct, rub, signed, px, minus, normalizeZero }} = await import({json.dumps((_JS_DIR / "dom.js").as_uri())});
+const {{ fmt, pct, rub, signed, px, minus, normalizeZero }} = await import({json.dumps((_JS_DIR / "format.js").as_uri())});
 const {{ PCT_MAX_FRACTION_DIGITS }} = await import({json.dumps((_JS_DIR / "constants.js").as_uri())});
 const values = [null, undefined, 0, -0, 1, -1, 0.005, -0.005, 123456.789,
   -123456.789, 1e-12, 1e20, 1e100, NaN, Infinity, -Infinity, '1234.567', '', true];
@@ -61,7 +61,7 @@ def test_signed_amounts_never_show_a_negative_zero_or_a_doubled_minus() -> None:
     """Issue #509: tiles, journal and tooltips must not print a negative zero."""
     script = f"""
 import assert from 'node:assert/strict';
-const {{ rub, signed, minus, normalizeZero }} = await import({json.dumps((_JS_DIR / "dom.js").as_uri())});
+const {{ rub, signed, minus, normalizeZero }} = await import({json.dumps((_JS_DIR / "format.js").as_uri())});
 
 assert.equal(normalizeZero(-0), 0);
 assert.equal(Object.is(normalizeZero(-0), 0), true);

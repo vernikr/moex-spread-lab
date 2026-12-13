@@ -38,7 +38,8 @@ import {
 
 /** Lightweight-charts multi-pane options, pane overlays, validation marker, series builders and trade markers. */
 
-import { COLORS, axisDateParts, axisDateText, chartTime, el, fmt, px, rub } from './dom.js';
+import { COLORS, axisDateParts, axisDateText, chartTime, fmt, px, rub } from './format.js';
+import { el } from './dom.js';
 import { spreadDisplayValues } from './normalizations.js';
 import { isIntraday, legQuoteIsRuble, state } from './state.js';
 

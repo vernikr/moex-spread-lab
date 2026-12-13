@@ -13,7 +13,10 @@ import {
   TIP_EDGE_MARGIN_PX,
   TIP_EDGE_MARGIN_Y_PX,
 } from './constants.js';
-import { $, apiStream, el, finishProgress, fmt, pp, startProgress, updateProgressChannel } from './dom.js';
+import { $, el } from './dom.js';
+import { apiStream } from './http.js';
+import { finishProgress, startProgress, updateProgressChannel } from './progress.js';
+import { fmt, pp } from './format.js';
 import { EVENTS, emit } from './events.js';
 import { generations } from './generation.js';
 import { settingsKey, state } from './state.js';

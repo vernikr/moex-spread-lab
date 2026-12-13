@@ -13,7 +13,10 @@ import {
   PROGRESS_SEARCH_START_PCT,
   PROGRESS_SEARCH_STEP_PCT,
 } from './constants.js';
-import { $, apiStream, el, finishProgress, fmt, pp, signed, startProgress, status, updateProgressChannel } from './dom.js';
+import { $, el, status } from './dom.js';
+import { apiStream } from './http.js';
+import { finishProgress, startProgress, updateProgressChannel } from './progress.js';
+import { fmt, pp, signed } from './format.js';
 import { EVENTS, emit } from './events.js';
 import { generations } from './generation.js';
 import { refreshChecks } from './picker.js';

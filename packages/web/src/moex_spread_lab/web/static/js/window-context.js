@@ -1,6 +1,8 @@
 /** Source prices are inspectable even when a financial calculation is unavailable. */
 import { CHART_LINE_WIDTH_MAIN } from './constants.js';
-import { $, COLORS, api, chartTime, el } from './dom.js';
+import { $, el } from './dom.js';
+import { COLORS, chartTime } from './format.js';
+import { api } from './http.js';
 import { attachPaneChrome, chartOpts } from './chart-series.js';
 import { state } from './state.js';
 

@@ -2,7 +2,7 @@ import {
   DEFAULT_ENTRY_VOLUME_CAP_PERCENT,
   DEFAULT_INITIAL_CAPITAL_RUB,
 } from './constants.js';
-import { px } from './dom.js';
+import { px } from './format.js';
 import { shortReason } from './data-reasons.js';
 
 const PARAM_RU = {

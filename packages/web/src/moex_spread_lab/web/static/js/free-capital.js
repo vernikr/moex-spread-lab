@@ -15,7 +15,7 @@ import {
   CHART_PRICE_FORMAT_CUSTOM,
   CHART_ZERO_LINE_COLOR,
 } from './constants.js';
-import { chartTime } from './dom.js';
+import { chartTime } from './format.js';
 import { state } from './state.js';
 
 /** Free-capital pane: the baseline series over replayed free cash and its underwater episode index. */

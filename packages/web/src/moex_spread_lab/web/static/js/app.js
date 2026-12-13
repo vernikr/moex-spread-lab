@@ -12,11 +12,15 @@ import {
 } from './constants.js';
 import { applyNormHint, buildCharts, destroyCharts, fitChartsToVisibleArea } from './charts.js';
 import { buildShortfallBanner, diagnosticCode, intakeCommandFor } from './data-reasons.js';
-import { $, api, apiStream, bindBackdropClose, el, finishProgress, fmt, signed, startProgress, startWaiting, status, updateProgressChannel } from './dom.js';
+import { $, bindBackdropClose, el, status } from './dom.js';
+import { api, apiStream } from './http.js';
+import { finishProgress, startProgress, startWaiting, updateProgressChannel } from './progress.js';
+import { fmt, signed } from './format.js';
 import { EVENTS, emit, on } from './events.js';
 import { generations } from './generation.js';
 import { copyRunId, downloadCsv, renderPeriodResult, renderEvidence, renderSummary, renderTable, toggleSummaryBlock } from './ledger.js';
-import { buildPicker, findAvailableBranch, initColumnResizers, openBranch } from './picker.js';
+import { buildPicker, findAvailableBranch, openBranch } from './picker.js';
+import { initLayoutResizers } from './layout.js';
 import { paintPlateaus } from './plateau-lamps.js';
 import { bindSearchButton } from './search-tuning.js';
 import { bindSettings, installTimeframeOptions, refreshGlobalSettings, setPreferences } from './settings-modal.js';
@@ -327,7 +331,7 @@ Object.defineProperties(window, {
   leafId: { get: () => state.leafId, configurable: true },
 });
 
-initColumnResizers();
+initLayoutResizers();
 bindSettings(show);
 
 (async () => {

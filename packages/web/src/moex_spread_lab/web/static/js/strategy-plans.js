@@ -3,7 +3,8 @@ import {
   PROGRESS_PERCENT_MAX,
   PROGRESS_PERCENT_MIN,
 } from './constants.js';
-import { $, finishProgress } from './dom.js';
+import { $ } from './dom.js';
+import { finishProgress } from './progress.js';
 import { generations } from './generation.js';
 import {
   calendarStrategySupported,

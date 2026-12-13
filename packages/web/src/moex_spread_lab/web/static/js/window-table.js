@@ -8,7 +8,10 @@ import {
   PROGRESS_WINDOWS_TAU_MS,
   WINDOW_READINGS_DELAY_MS,
 } from './constants.js';
-import { $, FILL_RU, apiStream, cls, el, finishProgress, fmt, signed, startProgress, underwaterDiagnostics, updateProgressChannel } from './dom.js';
+import { $, el } from './dom.js';
+import { FILL_RU, cls, fmt, signed, underwaterDiagnostics } from './format.js';
+import { apiStream } from './http.js';
+import { finishProgress, startProgress, updateProgressChannel } from './progress.js';
 import { EVENTS, emit } from './events.js';
 import { generations } from './generation.js';
 import { diagnosticCode, shortReason } from './data-reasons.js';

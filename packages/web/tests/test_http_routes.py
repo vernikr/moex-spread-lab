@@ -414,6 +414,11 @@ class WebHttpRoutesTests(unittest.TestCase):
         for js_name in (
             "app.js",
             "dom.js",
+            "format.js",
+            "http.js",
+            "layout.js",
+            "pointer-drag.js",
+            "progress.js",
             "state.js",
             "normalizations.js",
             "charts.js",

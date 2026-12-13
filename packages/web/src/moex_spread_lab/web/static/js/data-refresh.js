@@ -1,5 +1,6 @@
 import { FX_SWAP_SUPPORTED_FROM } from './constants.js';
-import { $, api, apiStream, el } from './dom.js';
+import { $, el } from './dom.js';
+import { api, apiStream } from './http.js';
 import { generations } from './generation.js';
 
 let controller = null;

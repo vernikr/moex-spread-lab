@@ -12,7 +12,8 @@ import {
 } from './constants.js';
 /** Lightweight-charts orchestration: single-chart multi-pane layout, top toggle bar, series wiring and crosshair tooltip. */
 
-import { $, COLORS, chartTime, cls, displayTime, el, escapeHtml, fmt, humanCost, minus, rub, signed } from './dom.js';
+import { $, el, escapeHtml } from './dom.js';
+import { COLORS, chartTime, cls, displayTime, fmt, humanCost, minus, rub, signed } from './format.js';
 import { buildFreeSeries, indexUnderwaterEpisodes } from './free-capital.js';
 import { NORM_PANEL, applyNormHint, spreadDisplayValues } from './normalizations.js';
 import { isIntraday, legPrice, state } from './state.js';

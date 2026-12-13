@@ -10,7 +10,8 @@ import {
 } from './constants.js';
 import { applySelectionToRows, ledgerIndex, refreshSelection } from './charts.js';
 import { tradeExitFills } from './chart-series.js';
-import { $, FILL_RU, GROUP_RU, cls, displayTime, el, escapeHtml, fmt, humanCost, humanReason, minus, pct, pp, px, rub, signed, status, underwaterDiagnostics } from './dom.js';
+import { $, el, escapeHtml, status } from './dom.js';
+import { FILL_RU, GROUP_RU, cls, displayTime, fmt, humanCost, humanReason, minus, pct, pp, px, rub, signed, underwaterDiagnostics } from './format.js';
 import { isIntraday, proofLabel, rowPeriod, state, strategyLabel, timeframeLabel } from './state.js';
 
 const HR = '<hr style="border:0;border-top:1px solid #233648;margin:6px 0">';

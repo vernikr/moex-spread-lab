@@ -9,7 +9,9 @@ import {
   PERCENT_BASE,
 } from './constants.js';
 import { bindDataRefresh, syncRefreshButtonStatus } from './data-refresh.js';
-import { $, api, bindBackdropClose, el, pct, status } from './dom.js';
+import { $, bindBackdropClose, el, status } from './dom.js';
+import { api } from './http.js';
+import { pct } from './format.js';
 import { EVENTS, emit, on } from './events.js';
 import { generations } from './generation.js';
 import { buildPicker, findAvailableBranch, openBranch } from './picker.js';

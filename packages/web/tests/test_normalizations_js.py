@@ -251,7 +251,7 @@ globalThis.window = {{
     return Promise.resolve({{ ok: true, json: async () => ({{ path }}) }});
   }},
 }};
-const {{ api }} = await import({json.dumps((_JS_DIR / "dom.js").as_uri())});
+const {{ api }} = await import({json.dumps((_JS_DIR / "http.js").as_uri())});
 const controller = new AbortController();
 await api("/api/settings", null, controller.signal);
 await api("/api/proof/catalog", {{ universe: "pair_screen" }}, controller.signal);

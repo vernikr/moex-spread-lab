@@ -47,6 +47,9 @@ class PairMarketWindow:
     series: dict[str, Any]
     analysis_rows: list[dict[str, Any]]
     spread_ticks: array[float]
+    # Spread ticks of every analysis bar up to the cut-off, before the liquid start L.
+    # The chart z-score is computed over these so it has the same warmup as the plugin.
+    warmup_spread_ticks: array[float]
     evidence: Any
     marks: dict[str, Any]
     funding_swaprates: dict[str, Any]
@@ -117,6 +120,7 @@ def _base_window(spec: ReplaySpec) -> tuple[Any, ...]:
             "rows": [row for row in series["rows"] if _inside_cutoff(row, through, intraday)],
         }
         analysis_rows = [row for row in analysis_rows if _inside_cutoff(row, through, intraday)]
+    full_ticks = array("d", (float(item["spread_ticks"]) for item in analysis_rows))
     if liquid is not None:
         series = {
             **series,
@@ -127,6 +131,7 @@ def _base_window(spec: ReplaySpec) -> tuple[Any, ...]:
         series,
         analysis_rows,
         array("d", (float(item["spread_ticks"]) for item in analysis_rows)),
+        full_ticks,
         evidence,
         evidence.marks if evidence else {},
         evidence.rates if evidence else {},
@@ -139,7 +144,7 @@ def resolve_window(spec: ReplaySpec) -> PairMarketWindow:
     through_cache = spec.cache["through"] if spec.cache is not None else None
     liquid_key = None if spec.liquid is None else (spec.liquid.first_index, spec.liquid.last_index)
     base = cached(through_cache, (spec.through, liquid_key), lambda: _base_window(spec))
-    series, analysis_rows, ticks, evidence, marks, rates, volume_map = base
+    series, analysis_rows, ticks, full_ticks, evidence, marks, rates, volume_map = base
     near, far = spec.pair["near"], spec.pair["far"]
     near_contract, far_contract = series["contracts"][near], series["contracts"][far]
     return PairMarketWindow(
@@ -147,6 +152,7 @@ def resolve_window(spec: ReplaySpec) -> PairMarketWindow:
         series=series,
         analysis_rows=analysis_rows,
         spread_ticks=ticks,
+        warmup_spread_ticks=full_ticks,
         evidence=evidence,
         marks=marks,
         funding_swaprates=rates,
@@ -208,19 +214,28 @@ def window_meta(window: PairMarketWindow) -> dict[str, Any]:
 
 
 def chart_signal_z(window: PairMarketWindow, lookback: int, delay: int) -> dict[str, float | None]:
-    """Indicator column for the chart: the delayed rolling z of each analysis bar."""
+    """Indicator column for the chart: the delayed rolling z of each analysis bar.
+
+    The z-score runs over every bar up to the cut-off, warmup before L included, exactly
+    as the plugin computes it. Only the bars from L on are reported.
+    """
     cache = window.spec.cache
+    # The warmup series depends on the cut-off only, so the cache key needs no liquid part.
     z_scores = cached(
         cache["z"] if cache is not None else None,
         (window.spec.through, lookback, delay),
         # The kernel reads any float buffer; the typed array avoids a per-trial list copy.
         lambda: compute_rolling_z(
-            cast("list[float]", window.spread_ticks), lookback=lookback, decision_delay_bars=delay
+            cast("list[float]", window.warmup_spread_ticks),
+            lookback=lookback,
+            decision_delay_bars=delay,
         ),
     )
+    # Analysis rows are a suffix of the warmup series (both end at the cut-off).
+    offset = len(window.warmup_spread_ticks) - len(window.analysis_rows)
     return {
-        row["date"]: round(float(z_scores[index]), 8)
-        if index - delay >= lookback and z_scores[index] is not None
+        row["date"]: round(float(z_scores[index + offset]), 8)
+        if index + offset - delay >= lookback and z_scores[index + offset] is not None
         else None
         for index, row in enumerate(window.analysis_rows)
     }

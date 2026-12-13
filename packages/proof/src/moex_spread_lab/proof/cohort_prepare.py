@@ -24,6 +24,7 @@ from .cohort_reporting import score_payload
 from .landscape import Axis, Landscape
 from .proof_kernel import clamped_case
 from .request_validation import identity as _identity
+from .search_configuration import restrict_axes
 from .strategy_catalog import get_strategy_axes, resolve_strategy_registry
 
 _Obj = dict[str, Any]
@@ -204,7 +205,10 @@ def prepare_cohort(inputs: PreparationInputs) -> _Cohort | _RemoteCohort | _Obj:
     request = cast(_Obj, inputs.request)
     active = cast(str, request.get("strategy", "zscore_mean_reversion"))
     strategy_axes = get_strategy_axes(inputs.registry)
-    axes = dict(strategy_axes[active])
+    # The landscape and the tuner must search the same box: the search bounds apply here too.
+    axes = restrict_axes(
+        dict(strategy_axes[active]), inputs.settings.search_parameter_bounds.get(active, {})
+    )
     seed = _active_seed(request, active, registry=inputs.registry)
     ctx = _Preparation(
         inputs=inputs,

@@ -27,6 +27,7 @@ from _harness import (
 from moex_spread_lab.proof.proof_search import research_run
 from moex_spread_lab.proof.service import ProofService
 from proof_fixtures import PAIR, two_calendar_windows
+from proof_fixtures import fixture as pair_fixture
 
 
 def row(page, key):
@@ -103,11 +104,73 @@ def bands(page):
     )
 
 
+def window_list_checks(page, a, b):
+    """Rate colour follows the sign; the selected date is plain with a live tooltip."""
+    positive = row(page, a).locator("[data-metric=rate]")
+    expect(positive).to_have_class(re.compile(r"\bpos\b"))
+    expect(positive).to_have_class(re.compile(r"\bref\b"))
+    assert "warn" not in (positive.get_attribute("class") or "")
+    assert positive.evaluate("n=>getComputedStyle(n).color") == "rgb(120, 224, 180)"
+    assert positive.evaluate("n=>getComputedStyle(n).fontStyle") == "italic"
+    selected = row(page, a).locator("button.pick-name")
+    assert selected.evaluate("n=>getComputedStyle(n).fontWeight") == "400"
+    assert selected.evaluate("n=>getComputedStyle(n).color") == "rgb(194, 209, 223)"
+    assert selected.get_attribute("title")
+    # The selected date receives the pointer (its tooltip shows), not the row behind it.
+    hit = selected.evaluate(
+        "n=>{const r=n.getBoundingClientRect();const e=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return e===n||n.contains(e)}"
+    )
+    assert hit, "selected date does not receive the pointer, so its tooltip never shows"
+    assert row(page, b).locator("[data-metric=rate]").get_attribute("class").count("warn") == 0
+
+
+# Injects a liquid [L, R] into the shown reading (the liquid fixture is too short for a
+# measured liquid run); the setting key changes with the mode, so the snapshot is rebuilt.
+LIQUID_MONTHS_INJECT = """async (mode) => {
+  const {state} = await import('/static/js/state.js');
+  const {paintWindowReadings} = await import('/static/js/window-table.js');
+  const {windowPlan} = await import('/static/js/window-memory.js');
+  const {proofPlanKey} = await import('/static/js/strategy-plans.js');
+  const leaf = 'pair_screen||CNYRUBF/CRZ6';
+  const old = state.windowSnapshots.get(leaf);
+  const reading = {...structuredClone(state.windowReadings.get(old.cacheKey).reading)};
+  state.preferences.liquidity_period = mode;
+  const plan = windowPlan(state.leaves.get(leaf));
+  const key = proofPlanKey(plan.req);
+  if (mode === 'full') delete reading.liquid_window;
+  else reading.liquid_window = {first_session: '2025-07-01', last_session: '2025-08-14'};
+  state.windowReadings.set(key, {target: leaf, reading});
+  state.windowSnapshots.set(leaf, {req: plan.req, common: plan.common, cacheKey: key});
+  paintWindowReadings();
+}"""
+
+
+def months_text(page):
+    return row(page, "pair_screen||CNYRUBF/CRZ6").locator("[data-metric=months]").text_content()
+
+
+def run_liquid_months(page, url, root):
+    """Months column: "liquid of total" under a liquid sub-period, the total alone otherwise."""
+    ready(page)
+    edit_parameters(page, entry=0.8, exit=0.1, lookback=6)
+    row(page, "pair_screen||CNYRUBF/CRZ6").locator("input").check()
+    expect(row(page, "pair_screen||CNYRUBF/CRZ6").locator("[data-metric=trades]")).not_to_have_text(
+        "—"
+    )
+    full = months_text(page)
+    assert full.isdigit(), full
+    page.evaluate(LIQUID_MONTHS_INJECT, "kadane_log")
+    assert re.fullmatch(rf"\d+ из {full}", months_text(page)), months_text(page)
+    page.evaluate(LIQUID_MONTHS_INJECT, "full")
+    assert months_text(page) == full, months_text(page)
+
+
 def calendar_steps(page):
     a, b = "calendar_native|SR|SRH3/SRM3", "calendar_native|SR|SRM3/SRU3"
     table_matches_chart(page)
     presentation(page)
     metric_columns_fit(page)
+    window_list_checks(page, a, b)
     assert page.locator("#window-list th").all_text_contents() == [
         "",
         "Тикер",
@@ -503,6 +566,7 @@ def scenario(browser):
             ("windows", two_calendar_windows, run_windows, CAL_URL),
             ("funding", funding_fixture, run_funding, PAIR_URL),
             ("shortfall", shortfall_fixture, run_shortfall, PAIR_URL),
+            ("liquid", pair_fixture, run_liquid_months, PAIR_URL),
         ):
             workspace = root / name
             workspace.mkdir()

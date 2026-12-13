@@ -1,5 +1,6 @@
 import {
   FX_SWAP_SUPPORTED_FROM,
+  ISO_DATE_LEN,
   ISO_MONTH_LEN,
   WINDOW_RATE_SIGNIFICANT_DIGITS,
   CALENDAR_MONTHS_PER_YEAR,
@@ -30,9 +31,10 @@ export const recentWindows = b =>
 
 const rateFormat = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: WINDOW_RATE_SIGNIFICANT_DIGITS, useGrouping: false, signDisplay: 'exceptZero' });
 export function windowMonths(from, to) {
+  // Hourly windows carry a timestamp: only the day part is a date.
   if (!from || !to) return '—';
-  const start = new Date(from + 'T00:00:00Z');
-  const end = new Date(to + 'T00:00:00Z');
+  const start = new Date(from.slice(0, ISO_DATE_LEN) + 'T00:00:00Z');
+  const end = new Date(to.slice(0, ISO_DATE_LEN) + 'T00:00:00Z');
   const days = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0)).getUTCDate();
   return String(Math.round((end.getUTCFullYear() - start.getUTCFullYear()) * CALENDAR_MONTHS_PER_YEAR + end.getUTCMonth() - start.getUTCMonth() + (end.getUTCDate() - start.getUTCDate()) / days));
 }
@@ -69,7 +71,10 @@ function windowRow(l, onOpen, onCheck) {
     button.title += ` · Расчёт до ${FX_SWAP_SUPPORTED_FROM.split('-').reverse().join('.')} не поддерживается: нет подтверждённых данных фондирования`;
     row.title = button.title;
   }
-  button.addEventListener('click', () => onOpen(l.key));
+  // The selected row is already open: its date only shows the tooltip, no reload.
+  button.addEventListener('click', () => {
+    if (!row.classList.contains('current')) onOpen(l.key);
+  });
   cell.append(button);
   if (!l.enabled && !unsupported) {
     const missing = el('span', 'window-download', '⇩');
@@ -81,6 +86,7 @@ function windowRow(l, onOpen, onCheck) {
   }
   const ticker = el('td', 'window-ticker', l.meta?.far || l.target.pair?.split('/').at(-1) || '—');
   const months = el('td', 'window-number', windowMonths(l.from, l.to));
+  months.dataset.metric = 'months';
   months.title = l.period;
   row.append(check, ticker, cell, months);
   for (const name of ['trades', 'rate']) {
@@ -130,6 +136,7 @@ export function cacheWindowProof(req, p, common = false) {
     evaluation: p.evaluation,
     window: p.window,
     execution_reference: p.execution_reference,
+    liquid_window: p.provenance?.liquid_window,
   }, common);
   paintWindowReadings();
 }
@@ -143,10 +150,19 @@ export function paintWindowReadings() {
     const reading = saved?.reading;
     const count = row.querySelector('[data-metric=trades]');
     const rate = row.querySelector('[data-metric=rate]');
+    const months = row.querySelector('[data-metric=months]');
     row.dataset.reading = reading?.status || (!l.enabled ? 'missing' : 'pending');
     count.textContent = reading?.trades == null ? '—' : String(reading.trades);
     rate.textContent = reading?.annualized_excess_pp == null ? '—' : rateFormat.format(reading.annualized_excess_pp);
-    rate.className = 'window-number ' + (reading?.execution_reference ? 'warn' : cls(reading?.annualized_excess_pp));
+    // Colour follows the sign; a same-bar reference result is marked by italics and its tooltip.
+    rate.className = 'window-number ' + cls(reading?.annualized_excess_pp) + (reading?.execution_reference ? ' ref' : '');
+    // Pair windows under a liquid sub-period show "liquid of total" months (calendar ignores the setting).
+    const liquidShown = state.universe === 'pair_screen' && state.preferences.liquidity_period !== 'full';
+    const liquid = reading?.liquid_window;
+    const total = windowMonths(l.from, l.to);
+    months.textContent =
+      liquidShown && total !== '—' ? `${liquid ? windowMonths(liquid.first_session, liquid.last_session) : '—'} из ${total}` : total;
+    months.title = liquid ? `${l.period} · ликвидный подпериод ${liquid.first_session} — ${liquid.last_session}` : l.period;
     const e = reading?.evaluation;
     const period = e?.periods?.[e.result_basis];
     const reason = reading?.reason || e?.result?.reason || (!l.enabled ? 'Нужна загрузка локальных данных.' : 'Выполняется расчёт для этих параметров.');

@@ -216,6 +216,7 @@ export const AXIS_DECIMALS_INTEGRAL = 0; // why: an axis whose ticks are whole n
 export const AXIS_DECIMALS_FRACTIONAL = 1; // why: an axis with fractional ticks shows one decimal — enough to separate adjacent steps, short enough for the narrow pane label.
 export const SPLIT_PERSIST_PRECISION = 10; // why: the remembered row split is stored to a tenth of a percent; finer would store noise from pointer jitter.
 export const FX_SWAP_SUPPORTED_FROM = '2022-12-05'; // why: FX perpetual funding is supported only from the first confirmed historical swap-point date (server history_support policy); every UI message cites this one date.
+export const ISO_DATE_LEN = 10; // why: an ISO calendar day ("2026-03-17"); hourly windows carry a timestamp, so only this prefix is the date.
 export const ISO_MONTH_LEN = 7; // why: an ISO date's month token is seven characters ("2026-03"); used to label a window by its month.
 export const PROGRESS_SEARCH_START_PCT = 2; // why: the tuning button's first percentage matches the search bar's floor, so button and bar agree from the first frame.
 

@@ -79,7 +79,7 @@ def test_log_score_floors_zero_volume_at_one_contract() -> None:
 
 def test_zero_reference_position_scores_as_fail_in_both_variants() -> None:
     assert liquidity_score(1e9, 0, entry_volume_cap_percent=5.0, variant="kadane_discrete") == -1.0
-    assert liquidity_score(1e9, 0, entry_volume_cap_percent=5.0, variant="kadane_log") == -math.inf
+    assert liquidity_score(1e9, 0, entry_volume_cap_percent=5.0, variant="kadane_log") == -1.0
 
 
 def test_unknown_variant_is_rejected() -> None:
@@ -96,7 +96,12 @@ def test_kadane_returns_none_when_no_positive_segment_exists() -> None:
     assert max_sum_segment([]) is None
     assert max_sum_segment([-1, -2]) is None
     assert max_sum_segment([0, 0, -1]) is None  # zero sum is not liquid evidence
-    assert max_sum_segment([-math.inf, -math.inf]) is None
+    assert max_sum_segment([-1.0, -1.0]) is None
+
+
+def test_fail_bar_is_a_penalty_not_a_cut_in_the_log_variant() -> None:
+    # A bar with Q_t = 0 scores -1 and sits inside the segment: 3 - 1 + 2 = 4 beats 3.
+    assert max_sum_segment([3.0, -1.0, 2.0]) == (0, 2, 4.0)
 
 
 def test_kadane_ties_keep_earliest_end_and_shortest_start() -> None:
@@ -177,7 +182,7 @@ def test_zero_margin_bars_do_not_crash_and_fail() -> None:
     )
     assert bars[0].reference_position == 0
     assert bars[0].ratio is None
-    assert bars[0].score == -math.inf
+    assert bars[0].score == -1.0  # finite penalty, never a hard cut of the Kadane segment
 
 
 def test_all_negative_history_is_unavailable_not_full_fallback() -> None:

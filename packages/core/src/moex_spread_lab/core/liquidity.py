@@ -13,6 +13,9 @@ Pure functions only: no I/O, no strategy evaluation. The owner decisions of
   at one contract, so ``s_t = ln(1 / (Q_t * r_min))`` in that case.
 * ``kadane_discrete`` scores ``+1`` when ``r_t > r_min``, ``0`` when equal, and
   ``-1`` otherwise (including ``Q_t = 0`` and zero volume).
+* Both variants score a bar with ``Q_t = 0`` as ``-1``. The log variant has no finite
+  log value for it, and ``-inf`` would cut the Kadane segment at that bar. A ``-1``
+  penalty lets the same bar be judged the same way by both variants.
 
 The maximum-sum contiguous segment is found in one O(T) Kadane pass. Ties keep
 the earliest-ending segment, and within that end the shortest start. A maximum
@@ -101,7 +104,7 @@ def liquidity_score(
     if variant not in LIQUIDITY_VARIANTS:
         raise LiquidityUnavailableError(f"unknown liquidity variant: {variant!r}")
     if position <= 0:
-        return -math.inf if variant == "kadane_log" else -1.0
+        return -1.0
     if variant == "kadane_discrete":
         # Exact comparison of V / Q with 100 / cap, so r_t == r_min is detected without
         # float rounding: V * cap == 100 * Q.

@@ -42,7 +42,7 @@ def identity(request: Mapping[str, Any]) -> dict[str, str]:
 
 def compact_result(proof: Mapping[str, Any]) -> dict[str, Any]:
     summary = proof["summary"]
-    return {
+    result: dict[str, Any] = {
         "status": "measured",
         "selection": proof["selection"],
         "run_id": proof["run_id"],
@@ -54,6 +54,11 @@ def compact_result(proof: Mapping[str, Any]) -> dict[str, Any]:
         "window": proof["window"],
         "execution_reference": proof.get("execution_reference", False),
     }
+    # Additive and only when present: full-history and calendar results keep their exact shape.
+    provenance: Mapping[str, Any] = proof.get("provenance") or {}
+    if provenance.get("liquid_window") is not None:
+        result["liquid_window"] = provenance["liquid_window"]
+    return result
 
 
 def check_sizing_request(request: Mapping[str, Any]) -> None:

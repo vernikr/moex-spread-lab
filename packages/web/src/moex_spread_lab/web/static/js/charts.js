@@ -37,25 +37,23 @@ export function ledgerIndex() {
 }
 
 export function destroyCharts() {
-  for (const c of state.charts.splice(0)) {
-    try {
-      c.remove();
-    } catch (_) {}
-  }
-  state.markersApis.length = 0;
+  const chart = state.chart;
+  state.chart = null;
+  state.markers = null;
+  try {
+    chart?.remove();
+  } catch (_) {}
 }
 
 export function fitChartsToVisibleArea() {
-  const snapshot = state.charts.slice();
+  const chart = state.chart;
   return new Promise(resolve =>
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
-        if (snapshot.length === state.charts.length && snapshot.every((chart, idx) => state.charts[idx] === chart)) {
-          for (const chart of snapshot) {
-            try {
-              chart.timeScale().fitContent();
-            } catch (_) {}
-          }
+        if (chart && state.chart === chart) {
+          try {
+            chart.timeScale().fitContent();
+          } catch (_) {}
         }
         resolve();
       }),
@@ -74,7 +72,7 @@ export function applySelectionToRows() {
 }
 
 export function refreshSelection() {
-  for (const apiObj of state.markersApis) apiObj.setMarkers(buildMarkers());
+  for (const apiObj of Object.values(state.markers || {})) apiObj.setMarkers(buildMarkers());
   applySelectionToRows();
 }
 
@@ -118,7 +116,7 @@ export function buildCharts() {
   root.append(bar, stage, tip);
 
   const chart = LWC.createChart(stage, chartOpts());
-  state.charts.push(chart);
+  state.chart = chart;
 
   const byKey = new Map();
   specs.forEach((spec, idx) => {
@@ -160,10 +158,10 @@ export function buildCharts() {
   refreshValidationLine = markValidationStart(chart, stage, state.payload.evaluation.periods.validation?.[0]);
 
   const markers = buildMarkers();
-  state.markersApis.push(
-    LWC.createSeriesMarkers(built.rawSpreadSeries, markers),
-    LWC.createSeriesMarkers(built.spreadSeries, markers),
-  );
+  state.markers = {
+    rawSpread: LWC.createSeriesMarkers(built.rawSpreadSeries, markers),
+    spread: LWC.createSeriesMarkers(built.spreadSeries, markers),
+  };
 
   const seriesByTime = new Map(S.map((r, i) => [chartTime(r.date), { r, i }]));
   const eventsByDate = indexTradeEventsByDate(state.payload.trades);

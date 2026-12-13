@@ -83,10 +83,6 @@ function createParameterField(spec, inputId, point, onBind) {
 
 function detachContainerInputs(container) {
   if (!container) return;
-  for (const input of container.querySelectorAll('input')) {
-    const idx = state.numericInputs.indexOf(input);
-    if (idx >= 0) state.numericInputs.splice(idx, 1);
-  }
   container.replaceChildren();
   delete container.dataset.mountedKey;
 }
@@ -113,10 +109,7 @@ function mountSoloControls(universe, strategyId) {
   detachContainerInputs(container);
   container.replaceChildren(
     ...specs.map(spec =>
-      createParameterField(spec, paramInputId(universe, meta, spec), null, input => {
-        state.numericInputs.push(input);
-        bindFocusInput(input);
-      }),
+      createParameterField(spec, paramInputId(universe, meta, spec), null, bindFocusInput),
     ),
   );
   container.dataset.mountedKey = mountedKey;

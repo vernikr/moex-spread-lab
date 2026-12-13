@@ -21,7 +21,8 @@ export async function showWindowContext(request, fresh) {
   if (nonEmptyLegs.length) {
     const stage = el('div', 'chart-stage context-stage');
     charts.append(stage);
-    const chart = LightweightCharts.createChart(stage, chartOpts());
+    const LWC = window.LightweightCharts;
+    const chart = LWC.createChart(stage, chartOpts());
     const colors = [COLORS.near, COLORS.far, COLORS.spread];
     const specs = nonEmptyLegs.map((leg, idx) => {
       const pane = idx === 0 ? chart.panes()[0] : chart.addPane(true);
@@ -44,7 +45,8 @@ export async function showWindowContext(request, fresh) {
     const mountChrome = () => specs.forEach(s => attachPaneChrome(s.pane, s));
     mountChrome();
     requestAnimationFrame(mountChrome);
-    state.charts.push(chart);
+    state.chart = chart;
+    state.markers = null;
     chart.timeScale().fitContent();
   } else {
     charts.append(el('p', 'empty', 'Нет доступных локальных цен для графика.'));

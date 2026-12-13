@@ -262,3 +262,21 @@ assert.match(REASON_DICTIONARY.candle_history_unverified.report, /Прежний
     refresh = (_JS_DIR / "data-refresh.js").read_text(encoding="utf-8")
     assert "const REASONS" not in refresh
     assert "REASON_DICTIONARY[code]?.report" in refresh
+
+
+def test_chart_and_parameter_inputs_use_single_holders() -> None:
+    state = (_JS_DIR / "state.js").read_text(encoding="utf-8")
+    assert re.search(r"^\s*chart: null,\s*markers: null,?$", state, re.M)
+    assert "charts: []" not in state
+    assert "numericInputs" not in state
+
+    ui_sources = "\n".join(
+        (_JS_DIR / name).read_text(encoding="utf-8")
+        for name in ("charts.js", "window-context.js", "strategy-form.js", "strategy-plans.js")
+    )
+    assert "state.charts" not in ui_sources
+    assert "state.markersApis" not in ui_sources
+    assert "numericInputs" not in ui_sources
+    plans = (_JS_DIR / "strategy-plans.js").read_text(encoding="utf-8")
+    for container in ("pair-params", "pair-plugin-params", "calendar-params"):
+        assert f"#{container} .number-shell input" in plans

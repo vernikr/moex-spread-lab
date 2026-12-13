@@ -22,7 +22,9 @@ import {
   targetKey,
 } from './state.js';
 
-export const activeInputs = () => state.numericInputs.filter(n => n.isConnected && !n.closest('.hidden'));
+export const activeInputs = () =>
+  [...document.querySelectorAll('#pair-params .number-shell input, #pair-plugin-params .number-shell input, #calendar-params .number-shell input')]
+    .filter(input => input.isConnected && !input.closest('.hidden'));
 export const sharedInputs = () => [...$('cohort-editor').querySelectorAll('.number-shell input')];
 export const activeStrategyName = () => (state.universe === 'pair_screen' ? $('strategy').value : $('cstrategy').value);
 export const formKey = (key, name) => key + '|' + name;

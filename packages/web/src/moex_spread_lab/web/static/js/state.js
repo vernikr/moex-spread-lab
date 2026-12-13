@@ -69,8 +69,8 @@ export const state = {
   openLamp: null,
   searchController: null,
   searchUsesChecks: false,
-  charts: [],
-  numericInputs: [],
+  chart: null,
+  markers: null,
 };
 
 export function installStrategyRegistry(registryPayload) {

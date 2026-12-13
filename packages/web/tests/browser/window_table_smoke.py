@@ -352,7 +352,7 @@ def run_shortfall(page, url, root):
 def pane_paths(pane):
     return pane.evaluate("""async row => {
       const {state} = await import('/static/js/state.js');
-      const target = state.charts[0].panes().find(p => p.getHTMLElement() === row);
+      const target = state.chart.panes().find(p => p.getHTMLElement() === row);
       return target.getSeries().map(s => s.data());
     }""")
 

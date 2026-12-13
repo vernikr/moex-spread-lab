@@ -2,13 +2,8 @@ import {
   AXIS_DECIMALS_FRACTIONAL,
   AXIS_DECIMALS_INTEGRAL,
   GROUP_PROFILE_DELAY_MS,
-  PROGRESS_PLATEAU_IDLE_TAU_MS,
-  PROGRESS_PLATEAU_PREPARE_CEIL_PCT,
+  PROGRESS_CHANNELS,
   PROGRESS_PLATEAU_PREPARE_FLOOR_PCT,
-  PROGRESS_PLATEAU_PREPARE_TAU_MS,
-  PROGRESS_PLATEAU_SCORE_CEIL_PCT,
-  PROGRESS_PLATEAU_STAGE_CEIL_PCT,
-  PROGRESS_PLATEAU_STAGE_TAU_MS,
   TIP_CURSOR_OFFSET_Y_PX,
   TIP_EDGE_MARGIN_PX,
   TIP_EDGE_MARGIN_Y_PX,
@@ -182,8 +177,8 @@ export function refreshGroupProfile(delay = GROUP_PROFILE_DELAY_MS) {
       'plateau',
       'Светофор группы: подготовка…',
       PROGRESS_PLATEAU_PREPARE_FLOOR_PCT,
-      PROGRESS_PLATEAU_PREPARE_CEIL_PCT,
-      PROGRESS_PLATEAU_PREPARE_TAU_MS,
+      PROGRESS_CHANNELS.plateau.prepareCeilingPct,
+      PROGRESS_CHANNELS.plateau.prepareTauMs,
     );
     try {
       const r = await apiStream('/api/proof/plateau', { ...body, dataset_epoch: state.datasetEpoch }, controller.signal, ev => {
@@ -193,8 +188,8 @@ export function refreshGroupProfile(delay = GROUP_PROFILE_DELAY_MS) {
           'plateau',
           ev.percent || 0,
           ev.label || 'Светофор группы…',
-          ev.stage === 'prepare' ? PROGRESS_PLATEAU_STAGE_CEIL_PCT : PROGRESS_PLATEAU_SCORE_CEIL_PCT,
-          ev.stage === 'plateau' ? PROGRESS_PLATEAU_STAGE_TAU_MS : PROGRESS_PLATEAU_IDLE_TAU_MS,
+          ev.stage === 'prepare' ? PROGRESS_CHANNELS.plateau.stageCeilingPct : PROGRESS_CHANNELS.shared.finalStageCeilingPct,
+          ev.stage === 'plateau' ? PROGRESS_CHANNELS.plateau.scoreTauMs : PROGRESS_CHANNELS.shared.idleTauMs,
         );
         setGroupState('loading', `${ev.label || 'Светофор группы…'} (${pctVal}%)`);
       });

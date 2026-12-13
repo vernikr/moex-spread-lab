@@ -1,15 +1,8 @@
 import {
+  PROGRESS_CHANNELS,
   PROGRESS_PERCENT_MIN,
-  PROGRESS_PLATEAU_IDLE_TAU_MS,
-  PROGRESS_SEARCH_CEIL_PCT,
-  PROGRESS_SEARCH_FINAL_PCT,
-  PROGRESS_SEARCH_MAX_STREAM_PCT,
-  PROGRESS_SEARCH_PREPARE_CEIL_PCT,
   PROGRESS_SEARCH_PREPARE_FLOOR_PCT,
   PROGRESS_SEARCH_PREPARE_HOLD_PCT,
-  PROGRESS_SEARCH_PREPARE_TAU_MS,
-  PROGRESS_SEARCH_REPEAT_CEIL_PCT,
-  PROGRESS_SEARCH_REPEAT_TAU_MS,
   PROGRESS_SEARCH_START_PCT,
   PROGRESS_SEARCH_STEP_PCT,
 } from './constants.js';
@@ -183,7 +176,7 @@ async function startTuning(runShow) {
     'Подготовка к подбору…',
     PROGRESS_SEARCH_PREPARE_FLOOR_PCT,
     PROGRESS_SEARCH_PREPARE_HOLD_PCT,
-    PROGRESS_SEARCH_PREPARE_TAU_MS,
+    PROGRESS_CHANNELS.search.prepareTauMs,
   );
   status('');
   clearGroup();
@@ -195,20 +188,20 @@ async function startTuning(runShow) {
         if (!fresh()) return;
         const pctVal = Math.max(
           PROGRESS_PERCENT_MIN,
-          Math.min(PROGRESS_SEARCH_MAX_STREAM_PCT, Math.round(ev.percent || 0)),
+          Math.min(PROGRESS_CHANNELS.search.streamCeilingPct, Math.round(ev.percent || 0)),
         );
         const ceil =
           ev.stage === 'prepare'
-            ? PROGRESS_SEARCH_PREPARE_CEIL_PCT
+            ? PROGRESS_CHANNELS.search.prepareCeilingPct
             : ev.stage === 'search'
-              ? Math.min(PROGRESS_SEARCH_CEIL_PCT, ev.percent + PROGRESS_SEARCH_STEP_PCT)
-              : PROGRESS_SEARCH_MAX_STREAM_PCT;
+              ? Math.min(PROGRESS_CHANNELS.search.sweepCeilingPct, ev.percent + PROGRESS_SEARCH_STEP_PCT)
+              : PROGRESS_CHANNELS.search.streamCeilingPct;
         updateProgressChannel(
           'search',
           ev.percent || 0,
           ev.label || 'Поиск…',
           ceil,
-          ev.stage === 'prepare' ? PROGRESS_SEARCH_PREPARE_TAU_MS : PROGRESS_PLATEAU_IDLE_TAU_MS,
+          ev.stage === 'prepare' ? PROGRESS_CHANNELS.search.prepareTauMs : PROGRESS_CHANNELS.shared.idleTauMs,
         );
         tuneButton(true, pctVal);
       });
@@ -240,8 +233,8 @@ async function startTuning(runShow) {
         'search',
         'Повторная подготовка окон…',
         PROGRESS_SEARCH_PREPARE_FLOOR_PCT,
-        PROGRESS_SEARCH_REPEAT_CEIL_PCT,
-        PROGRESS_SEARCH_REPEAT_TAU_MS,
+        PROGRESS_CHANNELS.search.repeatCeilingPct,
+        PROGRESS_CHANNELS.search.repeatTauMs,
       );
     }
     if (!fresh()) return;
@@ -260,7 +253,7 @@ async function startTuning(runShow) {
     rememberGroupWindows(result);
     paintWindowReadings();
     adoptSearchProfile(result);
-    updateProgressChannel('search', PROGRESS_SEARCH_FINAL_PCT, 'Обновление графика и сводки…');
+    updateProgressChannel('search', PROGRESS_CHANNELS.search.streamCeilingPct, 'Обновление графика и сводки…');
     await runShow(true);
     if (!fresh()) return;
     displayGroup(result);

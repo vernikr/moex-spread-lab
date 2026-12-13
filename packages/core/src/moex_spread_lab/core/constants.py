@@ -190,6 +190,17 @@ HEALTH_GIT_TTL_S = 2.0  # why: /api/dev/health is polled; HEAD and the dirty fla
 DEV_PROBE_RSS_JOIN_S = 3  # why: bound on joining the /api/dev/probe RSS sampler before reporting it unstopped; a `ps` poll normally finishes in milliseconds, while a stuck fork must not hang loopback diagnostics.
 REQUEST_LOCK_POLL_INTERVAL_S = 0.15  # why: time between cancellation checks while a proof request waits for its shared lock; responsive to a disconnected client without continuously waking a request thread.
 
+# Browser normalisation parameters — mirrored by the local research chart.
+NORM_WINDOW_SHORT = 20  # why: one recent trading month of observations gives the fastest rolling norm that remains recognisable rather than tick noise.
+NORM_WINDOW_LONG = 60  # why: one recent trading quarter describes a slower regime without carrying the norm through a structural shift.
+EMA_HALF_LIFE_SHORT = 10  # why: an approximately two-week half-life reacts to regime changes while damping single-bar noise.
+MAD_TO_SIGMA = 1.4826  # why: converts median absolute deviation to a normal-equivalent standard deviation for comparable robust z-scores.
+GARCH_ALPHA = 0.1  # why: the latest squared shock gets a small variance weight so one outlier does not reset the volatility regime.
+GARCH_BETA = 0.85  # why: persistent standing variance keeps volatility clusters visible while allowing gradual adaptation.
+GARCH_OMEGA_FLOOR = (
+    1e-10  # why: the variance recursion stays positive on flat openings and cannot divide by zero.
+)
+
 # ---------------------------------------------------------------------------
 # Strategies — perpetual-futures execution payments (documented MOEX terms)
 # ---------------------------------------------------------------------------

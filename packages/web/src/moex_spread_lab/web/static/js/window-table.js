@@ -3,9 +3,8 @@ import {
   ISO_MONTH_LEN,
   WINDOW_RATE_SIGNIFICANT_DIGITS,
   CALENDAR_MONTHS_PER_YEAR,
-  PROGRESS_WINDOWS_CEIL_PCT,
+  PROGRESS_CHANNELS,
   PROGRESS_WINDOWS_FLOOR_PCT,
-  PROGRESS_WINDOWS_TAU_MS,
   WINDOW_READINGS_DELAY_MS,
 } from './constants.js';
 import { $, el } from './dom.js';
@@ -208,8 +207,8 @@ export function refreshWindowReadings(delay = WINDOW_READINGS_DELAY_MS) {
       'windows',
       `Окна: 0/${pending.length}`,
       PROGRESS_WINDOWS_FLOOR_PCT,
-      PROGRESS_WINDOWS_CEIL_PCT,
-      PROGRESS_WINDOWS_TAU_MS,
+      PROGRESS_CHANNELS.windows.readCeilingPct,
+      PROGRESS_CHANNELS.windows.readTauMs,
     );
     $('window-label').textContent = `${baseLabel} · 0/${pending.length}`;
     try {

@@ -13,8 +13,8 @@
  * accountable for and, where knowable, where its value came from and why. It
  * must not reference code artifacts (no "function X", "module Y").
  *
- * The JavaScript counterparts of Python-side values are marked with the Python
- * constant they must stay equal to (see `moex_spread_lab.core.constants`).
+ * Mirror tests verify that every shared browser/server value matches its
+ * canonical Python constant; chart-only model parameters stay in this registry.
  */
 
 // ---------------------------------------------------------------------------
@@ -143,33 +143,46 @@ export const PROGRESS_PERCENT_MIN = 0; // why: progress is clamped at its lower 
 export const PROGRESS_PERCENT_MAX = 100; // why: progress is clamped at completion; over-reporting would show more than the finished bar.
 export const PROGRESS_INDETERMINATE_OPACITY = 0.4; // why: an indeterminate bar is dimmed so it is not read as a precise completion level.
 export const PROGRESS_FAST_RESERVE_PCT = 8; // why: the first eighth of the window run is shown as elapsed instantly — the request is acknowledged before any work is reported.
-export const PROGRESS_CHART_PREPARE_CEIL_PCT = 32; // why: preparation (load history, build series) is deliberately capped at a third of the bar; the fit itself owns the rest.
-export const PROGRESS_CHART_RUN_CEIL_PCT = 56; // why: the fit stage stops at 56% because the stability pass afterwards still has to be reported.
-export const PROGRESS_CHART_TAU_MS = 900; // why: the eased bar reaches roughly two-thirds of the remaining distance in ~1 s; matches how long a single-window fit takes.
-export const PROGRESS_CHART_PLATEAU_CEIL_PCT = 98; // why: the stability pass tops the bar at 98% — the last two points are reserved for the rendered result.
-export const PROGRESS_PLATEAU_IDLE_TAU_MS = 0; // why: once the stability pass has its own streamed percentage, the bar follows it directly instead of easing.
 export const PROGRESS_BOOT_TOOLS_PCT = 74; // why: catalog loading is reported as three quarters done when the instrument list starts building, the slowest boot step.
-export const PROGRESS_BOOT_TOOLS_CEIL_PCT = 78; // why: building the picker leaves the remaining boot steps (preferences, chart scope) their own headroom.
-export const PROGRESS_BOOT_TOOLS_TAU_MS = 200; // why: the boot bar advances quickly between steps; a short ease avoids a jumpy jump between them.
 export const PROGRESS_SEARCH_PREPARE_FLOOR_PCT = 2; // why: the search bar starts at 2% so the user sees the click registered before search preparation is reported.
-export const PROGRESS_SEARCH_PREPARE_CEIL_PCT = 11; // why: Search preparation is capped at ~10% — the trial sweep is the long part and must own most of the bar.
-export const PROGRESS_SEARCH_PREPARE_TAU_MS = 1500; // why: preparation can take several seconds, so the eased bar spreads motion over 1.5 s instead of stalling.
 export const PROGRESS_SEARCH_PREPARE_HOLD_PCT = 10; // why: the preparation stage is displayed as 10% complete once it finishes, immediately before the sweep starts.
-export const PROGRESS_SEARCH_CEIL_PCT = 88; // why: the trial sweep stops at 88% — fitting the chosen parameters and redrawing still have to happen.
-export const PROGRESS_SEARCH_REPEAT_CEIL_PCT = 12; // why: a repeated preparation after exclusions restarts just above the first stage, so the bar does not appear to move backwards.
-export const PROGRESS_SEARCH_REPEAT_TAU_MS = 1200; // why: the second preparation is shorter than the first; a slightly faster ease keeps the bar honest.
-export const PROGRESS_SEARCH_FINAL_PCT = 99; // why: the bar parks at 99% while the chart and summary redraw; 100% is reserved for a completed render.
-export const PROGRESS_SEARCH_MAX_STREAM_PCT = 99; // why: streamed percentages are clamped below completion so the bar cannot finish before the result lands.
 export const PROGRESS_SEARCH_STEP_PCT = 1; // why: each streamed search update may advance the ceiling by one point, so the bar tracks progress without over-promising.
 export const PROGRESS_PLATEAU_PREPARE_FLOOR_PCT = 4; // why: the group traffic light starts at 4% so grouping a checked set is visibly acknowledged.
-export const PROGRESS_PLATEAU_PREPARE_CEIL_PCT = 38; // why: preparing a group's windows is capped at ~40% of the traffic-light bar; the per-field scoring is the rest.
-export const PROGRESS_PLATEAU_PREPARE_TAU_MS = 1500; // why: group preparation costs seconds; the eased bar must keep moving across that span.
-export const PROGRESS_PLATEAU_STAGE_CEIL_PCT = 45; // why: the preparation stage is stamped at 45% once it completes, before scoring begins.
-export const PROGRESS_PLATEAU_SCORE_CEIL_PCT = 98; // why: scoring tops out at 98%; the final two points are left for painting the lamps.
-export const PROGRESS_PLATEAU_STAGE_TAU_MS = 1200; // why: scoring a group takes a second or two per field, so the bar eases over ~1.2 s to look responsive.
 export const PROGRESS_WINDOWS_FLOOR_PCT = 4; // why: window readings start at 4% so the batch request is acknowledged immediately.
-export const PROGRESS_WINDOWS_CEIL_PCT = 12; // why: the window-readings bar is a short pre-read; its ceiling stays low so it cannot look like the main run.
-export const PROGRESS_WINDOWS_TAU_MS = 600; // why: a batch of window readings returns in well under a second, so the bar eases quickly instead of lingering at its low ceiling.
+export const PROGRESS_CHANNELS = {
+  // why: keeps each channel's ceiling and easing duration together so progress stages stay readable and cannot drift across call sites.
+  shared: {
+    idleTauMs: 0, // why: streamed percentages with no duration estimate follow the reported value directly.
+    finalStageCeilingPct: 98, // why: leave the final two points for painting the result instead of claiming completion early.
+  },
+  boot: {
+    toolsCeilingPct: 78, // why: building the picker leaves preference and chart-scope steps headroom.
+    tauMs: 200, // why: boot progress should ease quickly between startup milestones.
+  },
+  chart: {
+    prepareCeilingPct: 32, // why: history loading and series setup use about one third of the bar before the fit.
+    runCeilingPct: 56, // why: the fit stage leaves room for the stability pass and rendered result.
+    tauMs: 900, // why: a single-window fit reaches roughly two thirds of its remaining distance in about a second.
+  },
+  search: {
+    prepareCeilingPct: 11, // why: preparation is short so the trial sweep owns most of the search bar.
+    prepareTauMs: 1500, // why: preparation can take several seconds and needs visible motion instead of a stall.
+    sweepCeilingPct: 88, // why: the trial sweep leaves room for applying parameters and redrawing the result.
+    repeatCeilingPct: 12, // why: exclusion retries restart just above the initial preparation stage without moving backward.
+    repeatTauMs: 1200, // why: a repeated preparation is shorter than the first and should ease slightly faster.
+    streamCeilingPct: 99, // why: streamed updates stay below completion until the rendered result lands.
+  },
+  plateau: {
+    prepareCeilingPct: 38, // why: group preparation uses less than half the lamp bar so per-field scoring owns the rest.
+    prepareTauMs: 1500, // why: group preparation costs seconds and needs a visible easing interval.
+    stageCeilingPct: 45, // why: preparation is stamped at 45% before scoring starts.
+    scoreTauMs: 1200, // why: group scoring takes a second or two per field, so a short easing interval stays responsive.
+  },
+  windows: {
+    readCeilingPct: 12, // why: window readings are a short pre-read and must not look like the main run.
+    readTauMs: 600, // why: a window batch returns quickly, so its low ceiling should not linger.
+  },
+};
 
 // ---------------------------------------------------------------------------
 // Picker layout (columns, split handle, keyboard steps)

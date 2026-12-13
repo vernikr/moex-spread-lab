@@ -1,13 +1,7 @@
 import {
-  PROGRESS_BOOT_TOOLS_CEIL_PCT,
   PROGRESS_BOOT_TOOLS_PCT,
-  PROGRESS_BOOT_TOOLS_TAU_MS,
-  PROGRESS_CHART_PLATEAU_CEIL_PCT,
-  PROGRESS_CHART_PREPARE_CEIL_PCT,
-  PROGRESS_CHART_RUN_CEIL_PCT,
-  PROGRESS_CHART_TAU_MS,
+  PROGRESS_CHANNELS,
   PROGRESS_FAST_RESERVE_PCT,
-  PROGRESS_PLATEAU_IDLE_TAU_MS,
   SCHEDULE_DELAY_MS,
 } from './constants.js';
 import { applyNormHint, buildCharts, destroyCharts, fitChartsToVisibleArea } from './charts.js';
@@ -189,8 +183,8 @@ function beginProof(context) {
     'chart',
     'Запуск расчёта окна…',
     PROGRESS_FAST_RESERVE_PCT,
-    PROGRESS_CHART_PREPARE_CEIL_PCT,
-    PROGRESS_CHART_TAU_MS,
+    PROGRESS_CHANNELS.chart.prepareCeilingPct,
+    PROGRESS_CHANNELS.chart.tauMs,
   );
   status('');
   paintPlateaus(null, 'Выполняется расчёт…');
@@ -198,13 +192,13 @@ function beginProof(context) {
 
 function updateProofProgress(context, event) {
   if (!context.fresh()) return;
-  const ceiling = event.stage === 'prepare' ? PROGRESS_CHART_PREPARE_CEIL_PCT : PROGRESS_CHART_RUN_CEIL_PCT;
+  const ceiling = event.stage === 'prepare' ? PROGRESS_CHANNELS.chart.prepareCeilingPct : PROGRESS_CHANNELS.chart.runCeilingPct;
   updateProgressChannel(
     'chart',
     event.percent || 0,
     event.label || 'Расчёт окна…',
     ceiling,
-    event.stage === 'run' ? PROGRESS_CHART_TAU_MS : PROGRESS_PLATEAU_IDLE_TAU_MS,
+    event.stage === 'run' ? PROGRESS_CHANNELS.chart.tauMs : PROGRESS_CHANNELS.shared.idleTauMs,
   );
 }
 
@@ -249,8 +243,8 @@ async function runPlateau(context, proof) {
         'chart',
         event.percent || 0,
         event.label || 'Оценка устойчивости…',
-        PROGRESS_CHART_PLATEAU_CEIL_PCT,
-        PROGRESS_PLATEAU_IDLE_TAU_MS,
+        PROGRESS_CHANNELS.shared.finalStageCeilingPct,
+        PROGRESS_CHANNELS.shared.idleTauMs,
       );
       paintPlateaus(null, `${event.label || 'Оценка устойчивости…'} (${Math.round(event.percent || 0)}%)`);
     },
@@ -385,8 +379,8 @@ bindSettings(show);
       'boot',
       PROGRESS_BOOT_TOOLS_PCT,
       'Построение списка инструментов…',
-      PROGRESS_BOOT_TOOLS_CEIL_PCT,
-      PROGRESS_BOOT_TOOLS_TAU_MS,
+      PROGRESS_CHANNELS.boot.toolsCeilingPct,
+      PROGRESS_CHANNELS.boot.tauMs,
     );
     if (strategiesRegistry) installStrategyRegistry(strategiesRegistry);
     installTimeframeOptions(timeframes || c.timeframes || []);

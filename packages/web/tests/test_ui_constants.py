@@ -13,6 +13,7 @@ import json
 import re
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,8 @@ _JS_REGISTRY = _JS_DIR / "constants.js"
 #: survives any change to how the web package is nested.
 _REPO_ROOT = next(p for p in Path(__file__).resolve().parents if (p / "packages").is_dir())
 _PY_REGISTRY = _REPO_ROOT / "packages/core/src/moex_spread_lab/core/constants.py"
+_MANIFEST = Path(__file__).resolve().parents[1] / "manifest.json"
+_PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 
 
 def _js_constants() -> dict[str, object]:
@@ -65,6 +68,13 @@ def test_ui_registry_mirrors_the_server_values_it_must_match() -> None:
         "DEFAULT_INITIAL_CAPITAL_RUB": "DEFAULT_INITIAL_CAPITAL_RUB",
         "DEFAULT_VALIDATION_PERCENT_MAX": "MAX_VALIDATION_PERCENT",
         "GRID_SNAP_EPSILON": "GRID_SNAP_EPSILON",
+        "NORM_WINDOW_SHORT": "NORM_WINDOW_SHORT",
+        "NORM_WINDOW_LONG": "NORM_WINDOW_LONG",
+        "EMA_HALF_LIFE_SHORT": "EMA_HALF_LIFE_SHORT",
+        "MAD_TO_SIGMA": "MAD_TO_SIGMA",
+        "GARCH_ALPHA": "GARCH_ALPHA",
+        "GARCH_BETA": "GARCH_BETA",
+        "GARCH_OMEGA_FLOOR": "GARCH_OMEGA_FLOOR",
     }
     for ui_name, server_name in mirrors.items():
         assert ui[ui_name] == pytest.approx(float(getattr(server, server_name))), (
@@ -98,3 +108,44 @@ def test_retired_prescreen_constants_are_not_published() -> None:
         "WORKING_BUFFER_RUB",
         "FALLBACK_MIN_DAILY_VOLUME",
     }.intersection(ui)
+
+
+def test_web_manifest_python_support_matches_package_metadata() -> None:
+    manifest = json.loads(_MANIFEST.read_text(encoding="utf-8"))
+    project = tomllib.loads(_PYPROJECT.read_text(encoding="utf-8"))["project"]
+    assert manifest["health"]["supported_python"] == project["requires-python"]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node is optional")
+def test_progress_ceilings_and_taus_are_grouped_by_channel() -> None:
+    script = f"""
+import assert from 'node:assert/strict';
+const {{PROGRESS_CHANNELS}} = await import({json.dumps(_JS_REGISTRY.as_uri())});
+assert.deepEqual(PROGRESS_CHANNELS, {{
+  shared: {{idleTauMs:0,finalStageCeilingPct:98}},
+  boot: {{toolsCeilingPct:78,tauMs:200}},
+  chart: {{prepareCeilingPct:32,runCeilingPct:56,tauMs:900}},
+  search: {{prepareCeilingPct:11,prepareTauMs:1500,sweepCeilingPct:88,repeatCeilingPct:12,repeatTauMs:1200,streamCeilingPct:99}},
+  plateau: {{prepareCeilingPct:38,prepareTauMs:1500,stageCeilingPct:45,scoreTauMs:1200}},
+  windows: {{readCeilingPct:12,readTauMs:600}},
+}});
+"""
+    subprocess.run(
+        ["node", "--no-warnings", "--input-type=module"],
+        input=script,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    source = _JS_REGISTRY.read_text(encoding="utf-8")
+    for name in (
+        "PROGRESS_CHART_PREPARE_CEIL_PCT",
+        "PROGRESS_CHART_RUN_CEIL_PCT",
+        "PROGRESS_CHART_TAU_MS",
+        "PROGRESS_SEARCH_PREPARE_CEIL_PCT",
+        "PROGRESS_SEARCH_CEIL_PCT",
+        "PROGRESS_SEARCH_MAX_STREAM_PCT",
+        "PROGRESS_PLATEAU_PREPARE_CEIL_PCT",
+        "PROGRESS_WINDOWS_CEIL_PCT",
+    ):
+        assert f"export const {name}" not in source

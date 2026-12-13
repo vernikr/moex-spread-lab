@@ -21,7 +21,6 @@ export const state = {
   selectedTrade: null,
   universe: 'pair_screen',
   dayClick: { day: null, index: 0 },
-  markersApis: [],
   drawdownByDate: {},
   autoRunTimer: null,
   inspecting: false,

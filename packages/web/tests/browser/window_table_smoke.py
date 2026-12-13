@@ -394,8 +394,8 @@ def assert_multipane_controls(page) -> None:
     expect(toolbar).to_be_visible()
     assert page.evaluate("window.LightweightCharts.version()") == "5.4.0"
     assert page.evaluate("""async () => {
-      const {charts} = (await import('/static/js/state.js')).state;
-      return charts.length === 1 && charts[0].panes()[0].priceScale('left').width() === 0;
+      const {chart} = (await import('/static/js/state.js')).state;
+      return chart != null && chart.panes()[0].priceScale('left').width() === 0;
     }""")
     assert_drawdown_pane(page)
     # Collapsing all other panes leaves the last visible pane's button disabled (LWC v5.4.0 constraint).

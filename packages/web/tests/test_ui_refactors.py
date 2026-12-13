@@ -283,6 +283,7 @@ def test_chart_and_parameter_inputs_use_single_holders() -> None:
     state = (_JS_DIR / "state.js").read_text(encoding="utf-8")
     assert re.search(r"^\s*chart: null,\s*markers: null,?$", state, re.M)
     assert "charts: []" not in state
+    assert "markersApis" not in state
     assert "numericInputs" not in state
 
     ui_sources = "\n".join(

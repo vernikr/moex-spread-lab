@@ -4,10 +4,18 @@ from collections.abc import Mapping
 from typing import Any
 
 from moex_spread_lab.core.constants import (
+    DEFAULT_MEAN_REVERSION_ENTRY_Z,
+    DEFAULT_MEAN_REVERSION_EXIT_Z,
+    DEFAULT_MEAN_REVERSION_WINDOW,
     EXIT_Z_MAX,
     EXIT_Z_MIN,
     EXIT_Z_STEP,
     EXPANDING_WINDOW_SENTINEL,
+    MEAN_REVERSION_ENTRY_Z_MAX,
+    MEAN_REVERSION_ENTRY_Z_MIN,
+    MEAN_REVERSION_ENTRY_Z_STEP,
+    MEAN_REVERSION_WINDOW_MAX,
+    MEAN_REVERSION_WINDOW_STEP,
 )
 from moex_spread_lab.core.contracts import (
     CompatibilityVerdict,
@@ -31,13 +39,35 @@ from .engine import compute_calendar_zscore_entry_bands, zscore_trades
 
 
 def _schema(_self: object, context: InstrumentContext | None = None) -> tuple[ParameterSpec, ...]:
-    monthly = bool(context and context.monthly)
-    window = ZSCORE_CALENDAR_OPTIONS["monthly" if monthly else "quarterly"]["window"]
     label = "Окно · баров" if context and context.timeframe == "1h" else "Окно · дней"
     return (
-        ParameterSpec("window", label, "int", window, EXPANDING_WINDOW_SENTINEL, 60, 1),
-        ParameterSpec("entry_z", "Вход · z", "float", 1.5, 0.5, 5.0, 0.1),
-        ParameterSpec("exit_z", "Выход · z", "float", 0.5, EXIT_Z_MIN, EXIT_Z_MAX, EXIT_Z_STEP),
+        ParameterSpec(
+            "window",
+            label,
+            "int",
+            DEFAULT_MEAN_REVERSION_WINDOW,
+            EXPANDING_WINDOW_SENTINEL,
+            MEAN_REVERSION_WINDOW_MAX,
+            MEAN_REVERSION_WINDOW_STEP,
+        ),
+        ParameterSpec(
+            "entry_z",
+            "Вход · z",
+            "float",
+            DEFAULT_MEAN_REVERSION_ENTRY_Z,
+            MEAN_REVERSION_ENTRY_Z_MIN,
+            MEAN_REVERSION_ENTRY_Z_MAX,
+            MEAN_REVERSION_ENTRY_Z_STEP,
+        ),
+        ParameterSpec(
+            "exit_z",
+            "Выход · z",
+            "float",
+            DEFAULT_MEAN_REVERSION_EXIT_Z,
+            EXIT_Z_MIN,
+            EXIT_Z_MAX,
+            EXIT_Z_STEP,
+        ),
     )
 
 

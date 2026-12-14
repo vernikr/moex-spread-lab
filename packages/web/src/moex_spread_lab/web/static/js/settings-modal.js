@@ -16,13 +16,79 @@ import { EVENTS, emit, on } from './events.js';
 import { generations } from './generation.js';
 import { buildPicker, findAvailableBranch, openBranch } from './picker.js';
 import { refreshGroupProfile, stopProfile } from './plateau-lamps.js';
-import { installStrategyRegistry, pairAvailability, state, supportsCalendar, targetKey } from './state.js';
+import {
+  familyParameters,
+  installStrategyRegistry,
+  pairAvailability,
+  state,
+  supportsCalendar,
+  targetKey,
+} from './state.js';
 import { allSettingsKey, executionSettingsKey } from './settings-identity.js';
 import { applyToForm, fillStrategy, restoreForm, syncCalendarParams } from './strategy-form.js';
 import { activeStrategyName, cancelSearch, clearGroup, currentRequest } from './strategy-plans.js';
 import { stopWindowReadings } from './window-table.js';
 
 const SETTINGS_EVENT_KEY = 'moex-proof-settings-updated';
+
+function searchSettingFamilies() {
+  const families = new Map();
+  for (const strategy of state.strategies.values()) {
+    if (!strategy.proof_enabled) continue;
+    const familyId = strategy.family_id || strategy.id;
+    const members = families.get(familyId) || [];
+    members.push(strategy);
+    families.set(familyId, members);
+  }
+  return [...families].map(([familyId, members]) => {
+    const strategy = members.find(member => member.id === familyId) || members[0];
+    return { familyId, strategy, members: [strategy, ...members.filter(member => member.id !== strategy.id)] };
+  });
+}
+
+function familySearchValues(settings, family) {
+  const result = {};
+  for (const member of family.members) {
+    const values = familyParameters(settings[member.id] || {}, member.id, family.strategy.id);
+    for (const [name, value] of Object.entries(values)) {
+      if (!Object.hasOwn(result, name)) result[name] = value;
+    }
+  }
+  return result;
+}
+
+function familySearchBounds(settings, family) {
+  const result = {};
+  for (const member of family.members) {
+    const bounds = settings[member.id] || {};
+    for (const role of ['low', 'high']) {
+      const values = Object.fromEntries(
+        Object.entries(bounds)
+          .filter(([, range]) => Object.hasOwn(range, role))
+          .map(([name, range]) => [name, range[role]]),
+      );
+      const translated = familyParameters(values, member.id, family.strategy.id);
+      for (const [name, value] of Object.entries(translated)) {
+        const parameter = result[name] || (result[name] = {});
+        if (!Object.hasOwn(parameter, role)) parameter[role] = value;
+      }
+    }
+  }
+  return result;
+}
+
+function expandFamilySearchSettings(payload, families) {
+  for (const family of families) {
+    const strategyId = family.strategy.id;
+    const starts = payload.search_start_parameters[strategyId] || {};
+    const bounds = payload.search_parameter_bounds[strategyId] || {};
+    for (const member of family.members) {
+      if (member.id === strategyId) continue;
+      payload.search_start_parameters[member.id] = familyParameters(starts, strategyId, member.id);
+      payload.search_parameter_bounds[member.id] = familyParameters(bounds, strategyId, member.id);
+    }
+  }
+}
 
 function setSegmentedTimeframe(id, silent = false) {
   const valid = state.timeframeOptions.some(item => item.id === id) ? id : state.timeframeOptions[0]?.id || '1d';
@@ -262,15 +328,18 @@ export function bindSettings(runShow) {
     $('global-optuna-startup-trials').value = p.optuna_startup_trials;
     const starts = $('search-start-parameters');
     starts.replaceChildren();
-    for (const meta of state.strategies.values()) {
-      if (!meta.proof_enabled) continue;
+    for (const family of searchSettingFamilies()) {
+      const meta = family.strategy;
+      const savedStarts = familySearchValues(p.search_start_parameters, family);
+      const savedBounds = familySearchBounds(p.search_parameter_bounds, family);
       const group = el('fieldset');
+      group.dataset.family = family.familyId;
       group.append(el('legend', '', meta.label));
       for (const spec of meta.parameters || []) {
         const label = el('label', '', spec.label || spec.name);
         const input = Object.assign(document.createElement('input'), {
           type: 'number', min: spec.min_value, max: spec.max_value, step: spec.step,
-          value: p.search_start_parameters[meta.id]?.[spec.name] ?? spec.default, required: true,
+          value: savedStarts[spec.name] ?? spec.default, required: true,
         });
         input.dataset.strategy = meta.id;
         input.dataset.parameter = spec.name;
@@ -281,7 +350,7 @@ export function bindSettings(runShow) {
           const boundLabel = el('label', '', `${spec.name} · ${role}`);
           const boundInput = Object.assign(document.createElement('input'), {
             type: 'number', min: spec.min_value, max: spec.max_value, step: spec.step,
-            value: p.search_parameter_bounds[meta.id]?.[spec.name]?.[role] ?? (role === 'low' ? spec.min_value : spec.max_value), required: true,
+            value: savedBounds[spec.name]?.[role] ?? (role === 'low' ? spec.min_value : spec.max_value), required: true,
           });
           boundInput.dataset.strategy = meta.id;
           boundInput.dataset.parameter = spec.name;
@@ -370,6 +439,7 @@ export function bindSettings(runShow) {
       }, {}),
       margin_method: $('global-margin-method').value,
     };
+    expandFamilySearchSettings(payload, searchSettingFamilies());
     if (!preferencesDiffer(payload)) {
       // Nothing to save or recompute: keep the current result on screen.
       $('settings-error').textContent = '';

@@ -160,7 +160,7 @@ def test_no_focus_order_or_holdout_leak_and_exact_winner_profile(service):
     assert whole_window.get("excluded", []) == []
 
 
-def test_incompatible_or_invalid_center_is_not_profiled_on_a_subset_or_clamped(service):
+def test_incompatible_member_is_not_profiled_and_invalid_center_is_rejected(service):
     bad = profile(service, strategy="funding_only", parameters={"lookback": 10})
     assert bad["member_count"] == 2
     assert bad["plateau"] is None
@@ -172,10 +172,8 @@ def test_incompatible_or_invalid_center_is_not_profiled_on_a_subset_or_clamped(s
         ]
         is None
     )
-    wide = profile(service, parameters={**ACTIVE["parameters"], "lookback": 70})
-    fields = wide["plateau"]["fields"]
-    assert fields["lookback"]["value"] == 70
-    assert all(f["score"] is None and "диапазон" in f["reason"] for f in fields.values())
+    with pytest.raises(W0Error, match="lookback: допустимый диапазон 0–80"):
+        profile(service, parameters={**ACTIVE["parameters"], "lookback": 81})
 
 
 @pytest.mark.parametrize(

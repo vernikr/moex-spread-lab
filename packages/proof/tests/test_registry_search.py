@@ -64,11 +64,9 @@ def test_discovered_plugin_without_accounting_adapter_is_never_searched():
         helpers._native_request({"strategy": "new_plugin"}, {"universe": PAIR_UNIVERSE})
 
 
-def test_seed_defaults_come_from_contextual_plugin_schema():
-    assert (
-        helpers._active_seed({"asset": "BR"}, "zscore_mean_reversion")["window"]
-        != helpers._active_seed({"asset": "SR"}, "zscore_mean_reversion")["window"]
-    )
+def test_seed_defaults_follow_shared_mean_reversion_schema():
+    assert helpers._active_seed({"asset": "BR"}, "zscore_mean_reversion")["window"] == 20
+    assert helpers._active_seed({"asset": "SR"}, "zscore_mean_reversion")["window"] == 20
     assert helpers._active_seed({}, "funding_only")["lookback"] == 20
 
 

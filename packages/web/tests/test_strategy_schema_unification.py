@@ -54,9 +54,12 @@ const norm = v => JSON.stringify(v, (k, x) =>
   ]);
   eq('calendar field order', api.orderedStrategySpecs('zscore_mean_reversion', { universe: 'calendar_native', timeframe: '1d', monthly: false }).map(s => s.name), ['entry_z', 'exit_z', 'window']);
   eq('calendar parameter bounds', api.orderedStrategySpecs('zscore_mean_reversion', { universe: 'calendar_native', timeframe: '1d', monthly: false }).map(s => [s.name, s.min_value, s.max_value, s.step]), [
-    ['entry_z', 0.5, 5, 0.1], ['exit_z', -4, 4, 0.1], ['window', 0, 60, 1],
+    ['entry_z', 0.5, 5, 0.1], ['exit_z', -4, 4, 0.1], ['window', 0, 80, 1],
   ]);
-  eq('calendar monthly defaults', api.defaultParametersFor('zscore_mean_reversion', { universe: 'calendar_native', timeframe: '1d', monthly: true }), { entry_z: 1.5, exit_z: 0.5, window: 7 });
+  eq('calendar monthly parameter bounds', api.orderedStrategySpecs('zscore_mean_reversion', { universe: 'calendar_native', timeframe: '1d', monthly: true }).map(s => [s.name, s.min_value, s.max_value, s.step]), [
+    ['entry_z', 0.5, 5, 0.1], ['exit_z', -4, 4, 0.1], ['window', 0, 80, 1],
+  ]);
+  eq('calendar monthly defaults', api.defaultParametersFor('zscore_mean_reversion', { universe: 'calendar_native', timeframe: '1d', monthly: true }), { entry_z: 2, exit_z: 0.5, window: 20 });
   eq('family variant', api.familyVariant('mean_reversion', 'calendar_native')?.id, 'zscore_mean_reversion');
   eq('family translate', api.familyParameters({ lookback: 30, entry_z: 2, exit_z: 0.5 }, 'mean_reversion', 'zscore_mean_reversion'), { window: 30, entry_z: 2, exit_z: 0.5 });
   eq('family translate back', api.familyParameters({ window: 30, entry_z: 2, exit_z: 0.5 }, 'zscore_mean_reversion', 'mean_reversion'), { lookback: 30, entry_z: 2, exit_z: 0.5 });

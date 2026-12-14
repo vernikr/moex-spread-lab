@@ -42,7 +42,7 @@ def _band_rows(strategy_id: str) -> list[dict[str, Any]]:
     (
         (
             "zscore_mean_reversion",
-            {"window": 20, "entry_z": 1.5, "exit_z": 0.5},
+            {"window": 20, "entry_z": 2.0, "exit_z": 0.5},
         ),
         ("convergence_to_ruonia", {"threshold_pp": 1.0}),
     ),
@@ -71,7 +71,7 @@ def test_monthly_parameter_defaults_are_an_optional_calendar_capability() -> Non
     assert not isinstance(ruonia, CalendarMonthlyDefaults)
 
     context = InstrumentContext(universe=CALENDAR_UNIVERSE, monthly=True)
-    assert zscore.validate_parameters({}, context)["window"] == 7
+    assert zscore.validate_parameters({}, context)["window"] == 20
     assert ruonia.validate_parameters({}, context) == {"threshold_pp": 1.0}
 
     rows = tuple(
@@ -97,4 +97,4 @@ def test_monthly_parameter_defaults_are_an_optional_calendar_capability() -> Non
         {},
         "next_close",
     )
-    assert run.parameters["window"] == 7
+    assert run.parameters["window"] == 20

@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date, timedelta
 
 import pytest
 
+from moex_spread_lab.core.contracts import InstrumentContext
+from moex_spread_lab.core.universe import CALENDAR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error
 from moex_spread_lab.strategies.calendar_zscore.engine import (
     _compute_sample_z_py,
@@ -29,8 +32,19 @@ def test_mean_reversion_schemas_accept_signed_exit_and_expanding_window(
     specs = {spec.name: spec for spec in plugin.parameter_schema()}
     window = specs[window_name]
     exit_z = specs["exit_z"]
-    assert window.min_value == 0
-    assert window.default == default_window
+    entry_z = specs["entry_z"]
+    assert (window.min_value, window.max_value, window.step, window.default) == (
+        0,
+        80,
+        1,
+        default_window,
+    )
+    assert (entry_z.min_value, entry_z.max_value, entry_z.step, entry_z.default) == (
+        0.5,
+        5.0,
+        0.1,
+        2.0,
+    )
     assert (exit_z.min_value, exit_z.max_value, exit_z.step, exit_z.default) == (
         -4.0,
         4.0,
@@ -59,17 +73,17 @@ def test_mean_reversion_schemas_accept_signed_exit_and_expanding_window(
         plugin.validate_parameters({window_name: 1, "entry_z": 5.0, "exit_z": 0.5})
 
 
-def test_mean_reversion_defaults_are_unchanged() -> None:
-    assert PAIR_PLUGIN.validate_parameters({}) == {
-        "lookback": 20,
-        "entry_z": 2.0,
-        "exit_z": 0.5,
-    }
-    assert CALENDAR_PLUGIN.validate_parameters({}) == {
-        "window": 20,
-        "entry_z": 1.5,
-        "exit_z": 0.5,
-    }
+def test_mean_reversion_defaults_match_pair_reference() -> None:
+    pair_defaults = {"lookback": 20, "entry_z": 2.0, "exit_z": 0.5}
+    calendar_defaults = {"window": 20, "entry_z": 2.0, "exit_z": 0.5}
+    assert PAIR_PLUGIN.validate_parameters({}) == pair_defaults
+    assert CALENDAR_PLUGIN.validate_parameters({}) == calendar_defaults
+    assert (
+        CALENDAR_PLUGIN.validate_parameters(
+            {}, InstrumentContext(universe=CALENDAR_UNIVERSE, monthly=True)
+        )
+        == calendar_defaults
+    )
 
 
 def _pair_rows(count: int) -> list[dict[str, object]]:
@@ -158,7 +172,7 @@ def test_pair_expanding_entry_bands_exclude_current_signal_bar() -> None:
     assert extended[2] == bands[2]
 
 
-def _pair_intent_scan(z_values: list[float], exit_z: float) -> list[dict[str, object]]:
+def _pair_intent_scan(z_values: Sequence[float | None], exit_z: float) -> list[dict[str, object]]:
     params = BaselineParams(
         lookback=2,
         entry_z=3.0,
@@ -167,7 +181,7 @@ def _pair_intent_scan(z_values: list[float], exit_z: float) -> list[dict[str, ob
         fill="close",
         sizing_intents=True,
         metrics_only=True,
-        precomputed_z=z_values,
+        precomputed_z=list(z_values),
         decision_start=0,
     )
     return repeated_intents_scan(_pair_rows(len(z_values)), params, 1.0, 1.0, 1.0)["trades"]

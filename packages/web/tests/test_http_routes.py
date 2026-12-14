@@ -695,7 +695,7 @@ class WebHttpRoutesTests(unittest.TestCase):
         self.assertEqual(
             next(p for p in cal_1d["quarterly"] if p["name"] == "window")["default"], 20
         )
-        self.assertEqual(next(p for p in cal_1d["monthly"] if p["name"] == "window")["default"], 7)
+        self.assertEqual(next(p for p in cal_1d["monthly"] if p["name"] == "window")["default"], 20)
 
         status, _, _ = self._request(
             "POST",

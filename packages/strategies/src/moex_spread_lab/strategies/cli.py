@@ -7,6 +7,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from moex_spread_lab.core.constants import (
+    DEFAULT_MEAN_REVERSION_ENTRY_Z,
+    DEFAULT_MEAN_REVERSION_EXIT_Z,
+    DEFAULT_MEAN_REVERSION_WINDOW,
+)
 from moex_spread_lab.core.w0 import write_json
 
 
@@ -36,9 +41,9 @@ def _register_screener_run(subparsers: Any) -> None:
     parser.add_argument("--pair", required=True)
     parser.add_argument("--strategy", choices=("mean_reversion", "funding_only"), required=True)
     parser.add_argument("--slippage-ticks", type=float, default=1.0)
-    parser.add_argument("--lookback", type=int, default=20)
-    parser.add_argument("--entry-z", type=float, default=2.0)
-    parser.add_argument("--exit-z", type=float, default=0.5)
+    parser.add_argument("--lookback", type=int, default=DEFAULT_MEAN_REVERSION_WINDOW)
+    parser.add_argument("--entry-z", type=float, default=DEFAULT_MEAN_REVERSION_ENTRY_Z)
+    parser.add_argument("--exit-z", type=float, default=DEFAULT_MEAN_REVERSION_EXIT_Z)
     parser.add_argument("--output", type=Path, required=True)
     parser.set_defaults(_msl_cli_handler=run)
 

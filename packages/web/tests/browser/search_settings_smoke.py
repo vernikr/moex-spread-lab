@@ -91,6 +91,12 @@ def scenario(browser):
         expect(trials).to_have_value("160")
         open_settings_modal(page)
         page.locator("details:has(#search-start-parameters) summary").click()
+        family_group = page.locator(
+            '#search-start-parameters fieldset[data-family="mean_reversion"]'
+        )
+        expect(family_group).to_have_count(1)
+        expect(family_group.locator("legend")).to_have_text("Возврат спреда к среднему")
+        expect(family_group.locator('[data-strategy="zscore_mean_reversion"]')).to_have_count(0)
         fields = _fields(page)
         _fill_signed_expanding(fields)
         page.locator("#global-optuna-startup-trials").fill("0")
@@ -99,6 +105,17 @@ def scenario(browser):
         page.wait_for_function(
             'async()=> (await (await fetch("/api/settings")).json()).optuna_trials===160'
         )
+        saved = page.evaluate('async()=> (await (await fetch("/api/settings")).json())')
+        pair_starts = saved["search_start_parameters"]["mean_reversion"]
+        calendar_starts = saved["search_start_parameters"]["zscore_mean_reversion"]
+        assert pair_starts == {"lookback": 0, "entry_z": 3, "exit_z": -2}
+        assert calendar_starts == {"window": 0, "entry_z": 3, "exit_z": -2}
+        pair_bounds = saved["search_parameter_bounds"]["mean_reversion"]
+        calendar_bounds = saved["search_parameter_bounds"]["zscore_mean_reversion"]
+        assert pair_bounds["lookback"] == {"low": 0, "high": 5}
+        assert calendar_bounds["window"] == {"low": 0, "high": 5}
+        assert calendar_bounds["entry_z"] == pair_bounds["entry_z"]
+        assert calendar_bounds["exit_z"] == pair_bounds["exit_z"]
         open_settings_modal(page)
         expect(page.locator("#global-optuna-trials")).to_have_value("160")
         _assert_signed_expanding(fields)

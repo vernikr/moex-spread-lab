@@ -40,7 +40,7 @@ def test_study_variant_totals_match_the_gui_sized_replay(tmp_path: Path) -> None
     )
     row = _variant(study, "zscore_mean_reversion", "next_open")
     summary = gui["summary"]
-    assert row["trades"] == summary["trades"] == 4
+    assert row["trades"] == summary["trades"] == 1
     assert row["gross_rub"] == summary["gross_rub"]
     assert row["costs_rub"] == summary["costs_rub"]
     assert row["net_rub"] == summary["net_rub"]

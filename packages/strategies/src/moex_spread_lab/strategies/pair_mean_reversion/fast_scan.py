@@ -10,6 +10,9 @@ from typing import Any, cast
 
 from moex_spread_lab.core.constants import (
     DEFAULT_INITIAL_CAPITAL_RUB,
+    DEFAULT_MEAN_REVERSION_ENTRY_Z,
+    DEFAULT_MEAN_REVERSION_EXIT_Z,
+    DEFAULT_MEAN_REVERSION_WINDOW,
     EXIT_Z_MAX,
     EXIT_Z_MIN,
     EXIT_Z_ZERO,
@@ -190,9 +193,9 @@ def _rolling_z_o1(
 @dataclass
 class BaselineParams:
     initial_capital: float = DEFAULT_INITIAL_CAPITAL_RUB
-    lookback: int = 20
-    entry_z: float = 2.0
-    exit_z: float = 0.5
+    lookback: int = DEFAULT_MEAN_REVERSION_WINDOW
+    entry_z: float = DEFAULT_MEAN_REVERSION_ENTRY_Z
+    exit_z: float = DEFAULT_MEAN_REVERSION_EXIT_Z
     decision_delay_bars: int = 1
     analysis_role: str = "primary_baseline"
     cost_profile: Mapping[str, Any] | None = None
@@ -251,9 +254,9 @@ def parse_baseline_params(options: dict[str, Any]) -> BaselineParams:
     funding_map = dict(cast(Mapping[str, float], raw_funding)) if raw_funding else {}
     params = BaselineParams(
         initial_capital=_strict_float(options.get("initial_capital", DEFAULT_INITIAL_CAPITAL_RUB)),
-        lookback=_strict_int(options.get("lookback", 20)),
-        entry_z=_strict_float(options.get("entry_z", 2.0)),
-        exit_z=_strict_float(options.get("exit_z", 0.5)),
+        lookback=_strict_int(options.get("lookback", DEFAULT_MEAN_REVERSION_WINDOW)),
+        entry_z=_strict_float(options.get("entry_z", DEFAULT_MEAN_REVERSION_ENTRY_Z)),
+        exit_z=_strict_float(options.get("exit_z", DEFAULT_MEAN_REVERSION_EXIT_Z)),
         decision_delay_bars=_strict_int(options.get("decision_delay_bars", 1)),
         analysis_role=_strict_str(options.get("analysis_role", "primary_baseline")),
         cost_profile=options.get("cost_profile"),

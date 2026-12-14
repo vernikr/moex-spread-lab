@@ -7,6 +7,10 @@ from copy import deepcopy
 from typing import Any, TypedDict, cast
 
 from moex_spread_lab.accounting.costs import tariff_profile
+from moex_spread_lab.core.constants import (
+    DEFAULT_MEAN_REVERSION_ENTRY_Z,
+    DEFAULT_MEAN_REVERSION_EXIT_Z,
+)
 from moex_spread_lab.core.contracts import InstrumentContext, WindowSnapshot
 from moex_spread_lab.core.settings import DEFAULT_INITIAL_CAPITAL_RUB
 from moex_spread_lab.core.universe import CALENDAR_UNIVERSE
@@ -192,7 +196,11 @@ def _resolve_calendar_params(
 ) -> tuple[dict[str, Any], float, dict[str, Any]]:
     """Resolve the parameter envelope and the validated plugin map for one proof replay."""
     plugin_params = _validate_plugin_params(asset, pair, timeframe, strategy, raw_params, registry)
-    options = {"entry_z": 1.5, "exit_z": 0.5, **zscore_options(asset)}
+    options = {
+        "entry_z": DEFAULT_MEAN_REVERSION_ENTRY_Z,
+        "exit_z": DEFAULT_MEAN_REVERSION_EXIT_Z,
+        **zscore_options(asset),
+    }
     for key in ("entry_z", "exit_z", "window"):
         if key in plugin_params:
             options[key] = plugin_params[key]

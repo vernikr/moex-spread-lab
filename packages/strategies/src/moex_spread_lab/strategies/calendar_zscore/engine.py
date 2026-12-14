@@ -10,6 +10,9 @@ from typing import Any
 from moex_spread_lab.core._fastcore_loader import load_fastcore
 from moex_spread_lab.core.constants import (
     DEFAULT_FAR_POINT_VALUE_RUB,
+    DEFAULT_MEAN_REVERSION_ENTRY_Z,
+    DEFAULT_MEAN_REVERSION_EXIT_Z,
+    DEFAULT_MEAN_REVERSION_WINDOW,
     EXIT_Z_MAX,
     EXIT_Z_MIN,
     EXIT_Z_ZERO,
@@ -338,9 +341,9 @@ def zscore_trades(
     cfg = _ZscoreParams(
         delay=delay,
         fill=fill,
-        entry_z=float(options.get("entry_z", 1.5)),
-        exit_z=float(options.get("exit_z", 0.5)),
-        window=int(options.get("window", 20)),
+        entry_z=float(options.get("entry_z", DEFAULT_MEAN_REVERSION_ENTRY_Z)),
+        exit_z=float(options.get("exit_z", DEFAULT_MEAN_REVERSION_EXIT_Z)),
+        window=int(options.get("window", DEFAULT_MEAN_REVERSION_WINDOW)),
         max_hold_days=int(options.get("max_hold_days", 30)),
         close_before=int(options.get("close_before", 7)),
         skip_dividend=bool(options.get("skip_dividend_windows", True)),

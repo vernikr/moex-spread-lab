@@ -7,10 +7,18 @@ from typing import Any, Literal
 
 from moex_spread_lab.core.constants import (
     DEFAULT_FAR_POINT_VALUE_RUB,
+    DEFAULT_MEAN_REVERSION_ENTRY_Z,
+    DEFAULT_MEAN_REVERSION_EXIT_Z,
+    DEFAULT_MEAN_REVERSION_WINDOW,
     EXIT_Z_MAX,
     EXIT_Z_MIN,
     EXIT_Z_STEP,
     EXPANDING_WINDOW_SENTINEL,
+    MEAN_REVERSION_ENTRY_Z_MAX,
+    MEAN_REVERSION_ENTRY_Z_MIN,
+    MEAN_REVERSION_ENTRY_Z_STEP,
+    MEAN_REVERSION_WINDOW_MAX,
+    MEAN_REVERSION_WINDOW_STEP,
 )
 from moex_spread_lab.core.contracts import (
     CompatibilityVerdict,
@@ -57,9 +65,33 @@ class PairMeanReversionPlugin(PairPluginBase):
     family_parameter_aliases: Mapping[str, str] = {"window": "lookback"}
     ui_field_order: tuple[str, ...] = ("entry_z", "exit_z", "lookback")
     _schema = (
-        ParameterSpec("lookback", "Окно · набл.", "int", 20, EXPANDING_WINDOW_SENTINEL, 80, 1),
-        ParameterSpec("entry_z", "Вход · z", "float", 2.0, 0.5, 5.0, 0.1),
-        ParameterSpec("exit_z", "Выход · z", "float", 0.5, EXIT_Z_MIN, EXIT_Z_MAX, EXIT_Z_STEP),
+        ParameterSpec(
+            "lookback",
+            "Окно · набл.",
+            "int",
+            DEFAULT_MEAN_REVERSION_WINDOW,
+            EXPANDING_WINDOW_SENTINEL,
+            MEAN_REVERSION_WINDOW_MAX,
+            MEAN_REVERSION_WINDOW_STEP,
+        ),
+        ParameterSpec(
+            "entry_z",
+            "Вход · z",
+            "float",
+            DEFAULT_MEAN_REVERSION_ENTRY_Z,
+            MEAN_REVERSION_ENTRY_Z_MIN,
+            MEAN_REVERSION_ENTRY_Z_MAX,
+            MEAN_REVERSION_ENTRY_Z_STEP,
+        ),
+        ParameterSpec(
+            "exit_z",
+            "Выход · z",
+            "float",
+            DEFAULT_MEAN_REVERSION_EXIT_Z,
+            EXIT_Z_MIN,
+            EXIT_Z_MAX,
+            EXIT_Z_STEP,
+        ),
     )
 
     def check_compatibility(

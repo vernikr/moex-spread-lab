@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from datetime import date, datetime
 from typing import Any
 
+from moex_spread_lab.core.constants import DEFAULT_MEAN_REVERSION_WINDOW
 from moex_spread_lab.core.contracts import CompatibilityVerdict, WindowSnapshot
 
 CALENDAR_FILLS: tuple[tuple[str, int, str], ...] = (
@@ -16,8 +17,16 @@ CALENDAR_FILLS: tuple[tuple[str, int, str], ...] = (
     ("next_open", 1, "open"),
 )
 ZSCORE_CALENDAR_OPTIONS: dict[str, dict[str, int]] = {
-    "quarterly": {"window": 20, "max_hold_days": 30, "close_before": 7},
-    "monthly": {"window": 7, "max_hold_days": 10, "close_before": 3},
+    "quarterly": {
+        "window": DEFAULT_MEAN_REVERSION_WINDOW,
+        "max_hold_days": 30,
+        "close_before": 7,
+    },
+    "monthly": {
+        "window": DEFAULT_MEAN_REVERSION_WINDOW,
+        "max_hold_days": 10,
+        "close_before": 3,
+    },
 }
 _EPOCH_DT = datetime(1970, 1, 1)
 _EPOCH_DATE = date(1970, 1, 1)

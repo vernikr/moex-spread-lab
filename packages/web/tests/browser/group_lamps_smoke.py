@@ -39,8 +39,14 @@ def snapshot(page):
 
 
 def validate_ui(page, response):
-    expect(page.locator("#group-profile-state")).to_have_attribute("data-state", "ready")
-    for axis, field in response["plateau"]["fields"].items():
+    fields = response["plateau"]["fields"]
+    # plateau-lamps.js shows "ready" exactly when some lamp has a score, else "unavailable".
+    # A tuning winner may be an inactive point (no trades on training), so derive the state.
+    scored = any(field["score"] is not None for field in fields.values())
+    expect(page.locator("#group-profile-state")).to_have_attribute(
+        "data-state", "ready" if scored else "unavailable"
+    )
+    for axis, field in fields.items():
         lamp = page.locator(f"#group-{axis} + .plateau-dot")
         expect(lamp).to_be_visible()
         score = lamp.get_attribute("data-score")
@@ -48,7 +54,9 @@ def validate_ui(page, response):
 
 
 def focus_steps(page, profiles, runs, searches):
-    edit_parameters(page, clookback=10)
+    # Entry z is pinned to 1.5: #668 moved the calendar default to 2.0, and this scenario
+    # asserts a positive training result at the old entry threshold.
+    edit_parameters(page, centry=1.5, clookback=10)
     expect(page.locator("#centry + .plateau-dot")).to_have_attribute(
         "data-score", re.compile(r"\d")
     )

@@ -409,6 +409,7 @@ bindSettings(show);
     $('download-csv').addEventListener('click', downloadCsv);
     $('tab-charts').addEventListener('click', () => switchTab('charts'));
     $('tab-table').addEventListener('click', () => switchTab('table'));
+    $('ledger-position-only').addEventListener('change', () => { if (state.payload) renderTable(); });
     $('norm').addEventListener('change', () => {
       applyNormHint();
       if (state.payload) buildCharts();

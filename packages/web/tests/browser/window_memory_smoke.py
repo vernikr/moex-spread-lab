@@ -154,6 +154,7 @@ def _check_ledger_chunking(page):
       const {renderTable}=await import('/static/js/ledger.js');
       const {LEDGER_INITIAL_ROWS}=await import('/static/js/constants.js');
       const saved=state.payload;
+      document.querySelector('#ledger-position-only').checked=false;
       const base=saved.series[0];
       const series=Array.from({length:10000},(_,i)=>({...base,date:`2030-01-01T${String(i).padStart(5,'0')}`}));
       state.payload={...saved,series};
@@ -178,6 +179,7 @@ def _check_ledger_chunking(page):
       const {state}=await import('/static/js/state.js');
       const {renderTable}=await import('/static/js/ledger.js');
       state.payload=window.ledgerSaved;
+      document.querySelector('#ledger-position-only').checked=true;
       renderTable();
     }""")
 

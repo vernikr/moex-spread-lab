@@ -286,7 +286,7 @@ const mkCell = (tag) => ({
 });
 const tableRoot = mkCell("div");
 globalThis.document = {
-  getElementById: (id) => (id === "ledger-table" ? tableRoot : null),
+  getElementById: (id) => (id === "ledger-table" ? tableRoot : id === "ledger-position-only" ? { checked: false } : null),
   createElement: (tag) => mkCell(tag),
   createDocumentFragment: () => mkCell("fragment"),
   dispatchEvent: () => {},
@@ -349,3 +349,24 @@ console.log(JSON.stringify({{
             "executed": False,
         }
     ]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node is optional")
+def test_position_only_filter_keeps_exposure_and_every_trade_event() -> None:
+    script = f"""
+const {{ positionRows }} = await import({json.dumps((_JS_DIR / "ledger.js").as_uri())});
+const {{ indexTradeEventsByDate }} = await import({json.dumps((_JS_DIR / "trade-events.js").as_uri())});
+const dates = ['flat', 'entry', 'held', 'hedged', 'partial', 'exit', 'terminal', 'same', 'after'];
+const rows = dates.map(date => ({{ date }}));
+const ledger = {{ held: {{position: 1}}, hedged: {{position: 0, gross_quantity: 2}} }};
+const trades = [
+  {{ number: 1, quantity: 3, entry: {{date: 'entry'}}, exit_fills: [
+    {{date: 'partial', quantity: 1, kind: 'partial', executed: true}},
+    {{date: 'exit', quantity: 2, kind: 'final', executed: true}},
+  ] }},
+  {{ number: 2, quantity: 1, entry: {{date: 'same'}}, exit: {{date: 'same'}} }},
+  {{ number: 3, quantity: 1, entry: {{date: 'entry'}}, exit: {{date: 'terminal'}}, open_at_end: true }},
+];
+console.log(JSON.stringify(positionRows(rows, ledger, indexTradeEventsByDate(trades)).map(r => r.date)));
+"""
+    assert _node_json(script) == ["entry", "held", "hedged", "partial", "exit", "terminal", "same"]

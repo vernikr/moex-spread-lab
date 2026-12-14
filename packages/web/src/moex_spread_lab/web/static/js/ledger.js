@@ -202,6 +202,13 @@ function ledgerRow(r, L, events, showSpreadVolume) {
   return tr;
 }
 
+export function positionRows(rows, ledger, events) {
+  return rows.filter(r => {
+    const l = ledger[r.date] || {};
+    return Boolean(events[r.date]?.length || l.position || l.quantity || l.gross_quantity || l.open_trades);
+  });
+}
+
 export function renderTable() {
   const root = $('ledger-table');
   const notes = $('notes');
@@ -218,9 +225,10 @@ export function renderTable() {
   const table = el('table');
   table.append(th(headers));
   const tbody = el('tbody');
-  // Long H1 windows have 10k+ bars: render a first slice synchronously and the rest
-  // on demand, in animation-frame chunks, so the main thread never freezes (#485).
-  const rows = state.payload.series;
+  // Chunk long histories to keep the interface responsive.
+  const rows = $('ledger-position-only')?.checked !== false
+    ? positionRows(state.payload.series, L, events)
+    : state.payload.series;
   const appendRows = (from, to, before = null) => {
     const frag = document.createDocumentFragment();
     for (let i = from; i < to; i++) frag.append(ledgerRow(rows[i], L, events, showSpreadVolume));

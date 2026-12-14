@@ -300,7 +300,7 @@ def test_spread_bars_use_spread_volume_and_catalog_margin() -> None:
 
 
 def test_spread_bars_never_read_leg_volumes() -> None:
-    from moex_spread_lab.core.liquidity import spread_liquidity_bars
+    from moex_spread_lab.core.liquidity import liquidity_score, spread_liquidity_bars
 
     row = {
         "session_date": "2026-02-02",
@@ -313,3 +313,10 @@ def test_spread_bars_never_read_leg_volumes() -> None:
         [row], initial_capital_rub=300_000.0, entry_volume_cap_percent=5.0, variant="kadane_log"
     )
     assert bar.ratio == 0.0  # zero spread volume: the 900-contract legs are never read
+    assert bar.reference_position == 15  # floor(300_000 / 20_000), margin from the row
+    # The score is exactly the zero-volume score: had the 900-contract legs been read, the
+    # score would be strongly positive instead.
+    assert bar.score == pytest.approx(
+        liquidity_score(0.0, 15, entry_volume_cap_percent=5.0, variant="kadane_log")
+    )
+    assert bar.score < 0

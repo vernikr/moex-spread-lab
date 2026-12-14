@@ -229,6 +229,7 @@ table{border-collapse:separate;border-spacing:0;width:100%;font-size:10.5px}
 th{position:sticky;top:0;background:#16293a;color:#a9bccb;text-align:left;font-weight:650;padding:6px 8px;border-bottom:1px solid #2f4659;white-space:nowrap;z-index:2}
 td{padding:5px 8px;border-bottom:1px solid #1f3142;white-space:nowrap;vertical-align:top}
 td small{display:block;color:#7e93a6;margin-top:1px;font-size:9px}
+th.num{text-align:right}
 td.num{text-align:right;font-variant-numeric:tabular-nums}
 tr.fill td{cursor:pointer}
 tr.entry td{background:#142b3a}

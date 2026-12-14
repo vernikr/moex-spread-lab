@@ -35,7 +35,7 @@ function td(tr, html, num = false, klass = '') {
 function th(labels) {
   const tr = el('tr');
   for (const l of labels) {
-    const h = el('th');
+    const h = el('th', l === 'P&L бара' ? 'num' : '');
     h.innerHTML = l;
     tr.append(h);
   }
@@ -213,7 +213,7 @@ export function renderTable() {
   const headers = [
     'Дата', 'Сигнал', 'Ближняя · цена · объём', 'Дальняя · цена · объём',
     ...(showSpreadVolume ? ['Объём спреда'] : []),
-    'Спред % от дальней · откр.', 'Событие', 'P&L дня ₽', 'Фондирование ₽', 'Издержки ₽', 'Кумулятивно ₽',
+    'Спред % от дальней · откр.', 'Событие', 'P&L бара', 'Фондирование', 'Издержки', 'Кумулятивно',
   ];
   const table = el('table');
   table.append(th(headers));

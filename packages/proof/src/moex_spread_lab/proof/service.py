@@ -26,6 +26,7 @@ from moex_spread_lab.strategies.pair_screener import (
 
 from .calendar_adapter import calendar_proof as calendar_proof
 from .carry_route import funding_inputs
+from .liquid_window import calendar_liquidity_request
 from .pair_plugins import PairPluginRoute
 from .pair_route import check_sizing_request, prepare_native, prepare_pair
 from .payload_tools import (
@@ -146,6 +147,7 @@ def prepare_replay(
             initial_capital=settings.initial_capital_rub,
             timeframe=settings.timeframe,
             metrics_only=metrics_only,
+            liquidity=calendar_liquidity_request(settings, effective),
             _cache=cal_cache,
         )
         # The search only needs trades, daily marks and admissions from partial replays.

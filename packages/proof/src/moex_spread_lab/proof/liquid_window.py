@@ -241,3 +241,37 @@ __all__ = [
     "plan_liquid_window",
     "warmup_bars",
 ]
+
+
+def calendar_liquidity_request(
+    settings: ResearchSettings, selection: Mapping[str, Any]
+) -> dict[str, Any] | None:
+    """Liquidity request for a calendar replay; ``None`` keeps the full history.
+
+    Calendar windows score their own native spread volume against the catalog margin
+    (the same formula as pairs). The liquidity timeframe must be ``global`` or the
+    window's own timeframe; a different one is refused rather than substituted.
+    """
+    if settings.liquidity_period == "full":
+        return None
+    if settings.liquidity_timeframe not in ("global", settings.timeframe):
+        raise LiquidityUnavailableError(
+            "calendar windows score liquidity on their own timeframe; "
+            "set the liquidity timeframe to 'global'"
+        )
+    from .strategy_catalog import get_strategy_axes, get_strategy_registry
+
+    strategy = str(selection.get("strategy", ""))
+    try:
+        axes = get_strategy_axes(get_strategy_registry())[strategy]
+    except KeyError as exc:
+        raise LiquidityUnavailableError(
+            f"no search axes for strategy {strategy!r}; the liquid sub-period is unavailable"
+        ) from exc
+    return {
+        "variant": settings.liquidity_period,
+        "entry_volume_cap_percent": settings.entry_volume_cap_percent,
+        "initial_capital": settings.initial_capital_rub,
+        "warmup_bars": warmup_bars(axes, 1),
+        "timeframe": settings.liquidity_timeframe,
+    }

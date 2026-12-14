@@ -12,6 +12,12 @@ from moex_spread_lab.core.constants import (
     DEFAULT_MEAN_REVERSION_EXIT_Z,
 )
 from moex_spread_lab.core.contracts import InstrumentContext, WindowSnapshot
+from moex_spread_lab.core.liquidity import (
+    LiquidityUnavailableError,
+    liquid_sub_period,
+    session_indices,
+    spread_liquidity_bars,
+)
 from moex_spread_lab.core.settings import DEFAULT_INITIAL_CAPITAL_RUB
 from moex_spread_lab.core.universe import CALENDAR_UNIVERSE
 from moex_spread_lab.core.w0 import W0Error
@@ -211,6 +217,103 @@ def _resolve_calendar_params(
     return options, threshold, plugin_params
 
 
+def liquid_key(liquidity: Mapping[str, Any] | None) -> tuple[Any, ...] | None:
+    """Cache-key component: a liquid run must never reuse a full-history cache entry."""
+    if not liquidity or liquidity.get("variant", "full") == "full":
+        return None
+    return (
+        str(liquidity["variant"]),
+        float(liquidity["entry_volume_cap_percent"]),
+        float(liquidity["initial_capital"]),
+        int(liquidity["warmup_bars"]),
+    )
+
+
+def spread_row_volume(row: Mapping[str, Any]) -> float | None:
+    """The calendar spread's own volume for one row, or None when absent (never leg volume)."""
+    value = row.get("spread_volume", row.get("min_volume"))
+    return None if value is None else float(value)
+
+
+def liquid_rows(
+    window: Mapping[str, Any],
+    rows: list[dict[str, Any]],
+    liquidity: Mapping[str, Any] | None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any] | None]:
+    """Signal rows (warm-up before L, then [L, R]) and account rows (exactly [L, R]).
+
+    The liquidity series is the calendar spread's own native volume against the catalog
+    margin (the one formula shared with pairs). A window without native spread volume
+    cannot be scored, so the liquid period is unavailable; there is no fallback.
+    """
+    if not liquidity or liquidity.get("variant", "full") == "full":
+        return rows, rows, None
+    # Daily windows carry no flag: the existing convention treats them as native (default True).
+    # Daily rows store the spread's own VOLUME under ``min_volume`` (study.py); the ledger
+    # reads the same value through ``spread_volume`` with that fallback, so one rule holds.
+    if not window.get("has_native_spread_volume", True):
+        raise LiquidityUnavailableError(
+            "calendar window has no native spread volume; the liquid sub-period is unavailable"
+        )
+    if not any(spread_row_volume(row) is not None for row in rows):
+        raise LiquidityUnavailableError(
+            "calendar window has no native spread volume; the liquid sub-period is unavailable"
+        )
+    variant = str(liquidity["variant"])
+    scoring = [
+        {**row, "spread_volume": spread_row_volume(row), "session_date": str(row["date"])[:10]}
+        for row in rows
+    ]
+    bars = spread_liquidity_bars(
+        scoring,
+        initial_capital_rub=float(liquidity["initial_capital"]),
+        entry_volume_cap_percent=float(liquidity["entry_volume_cap_percent"]),
+        variant=variant,
+    )
+    period = liquid_sub_period(bars, variant=variant)
+    first, last = session_indices([str(row["date"])[:10] for row in rows], period)
+    warmup = int(liquidity["warmup_bars"])
+    warm_first = max(0, first - warmup)
+    account = rows[first : last + 1]
+    if len(account) < 2:
+        raise LiquidityUnavailableError("liquid sub-period has fewer than two observations")
+    summary: dict[str, Any] = {
+        "period": variant,
+        "first_session": period.first_session,
+        "last_session": period.last_session,
+        "warmup_bars": warmup,
+        "warmup_start_index": warm_first,
+        "first_index": first,
+        "last_index": last,
+        "score": period.score,
+        "liquidity_timeframe": str(liquidity.get("timeframe", "global")),
+        "exact_bounds": True,
+        "first_key": str(rows[first]["date"]),
+    }
+    return rows[warm_first : last + 1], account, summary
+
+
+def _account_scope(
+    window: dict[str, Any],
+    account_rows: list[dict[str, Any]],
+    benchmark_dates: list[Any],
+    liquid: dict[str, Any] | None,
+) -> tuple[dict[str, Any], list[Any]]:
+    """Account window and benchmark dates: the whole window, or exactly [L, R] when liquid."""
+    if liquid is None:
+        return window, benchmark_dates
+    first_day = str(account_rows[0]["date"])[:10]
+    last_day = str(account_rows[-1]["date"])[:10]
+    account_window = {
+        **window,
+        "rows": account_rows,
+        "first_date": account_rows[0]["date"],
+        "last_date": account_rows[-1]["date"],
+    }
+    dates = [d for d in benchmark_dates if first_day <= str(d)[:10] <= last_day]
+    return account_window, dates
+
+
 def execute_calendar_proof(
     data: dict[str, Any],
     window: dict[str, Any],
@@ -238,12 +341,19 @@ def execute_calendar_proof(
     profile = {**tariff_profile(slippage), "tariff_group": ASSETS[asset]["group"]}
     scope = (asset, pair, timeframe, window.get("first_date"), window.get("last_date"))
     z_cache = cache.setdefault("z", {}) if cache is not None else None
-    z_cache_key = (*scope, through, fill)
+    lkey = liquid_key(req.get("liquidity"))
+    z_cache_key = (*scope, through, fill, lkey)
     window, analysis_rows = _prepare_analysis_rows(window, scope, fill, through, cache)
+    signal_rows, account_rows, liquid = liquid_rows(window, analysis_rows, req.get("liquidity"))
+    # Signals may use warm-up history before L; trades, account, marks and metrics are [L, R].
+    signal_window = window if liquid is None else {**window, "rows": signal_rows}
+    account_window, benchmark_dates = _account_scope(
+        window, account_rows, data["benchmark_dates"], liquid
+    )
     native_order = bool(window.get("native_spread_order", True))
     snapshot = intent_snapshot(
-        window,
-        analysis_rows,
+        signal_window,
+        signal_rows,
         asset=asset,
         pair=pair,
         timeframe=timeframe,
@@ -260,6 +370,9 @@ def execute_calendar_proof(
     if not verdict.compatible:
         raise W0Error(verdict.reason or "Плагин несовместим с выбранным окном.")
     per_pair = {pair: calendar_intent_trades(plugin, snapshot, plugin_params, fill_label)}
+    if liquid is not None:
+        start = str(account_rows[0]["date"])
+        per_pair = {pair: [t for t in per_pair[pair] if str(t["entry"]["date"]) >= start]}
     if metrics_only:
         account: dict[str, Any] = {
             "trade_list": [
@@ -280,14 +393,14 @@ def execute_calendar_proof(
             data["benchmark"],
             profile,
             native_spread=native_order,
-            benchmark_dates=data["benchmark_dates"],
+            benchmark_dates=benchmark_dates,
             terms=data["terms"][asset],
-            window_rows={pair: window["rows"]},
+            window_rows={pair: account_window["rows"]},
         )
     series_cache = cache.setdefault("series", {}) if (cache is not None and metrics_only) else None
-    series_key = (*scope, through, fill) if timeframe == "1h" else (*scope, through)
+    series_key = (*scope, through, fill, lkey) if timeframe == "1h" else (*scope, through, lkey)
     payload = build_proof_payload(
-        window,
+        account_window,
         account,
         {
             "asset": asset,
@@ -307,10 +420,12 @@ def execute_calendar_proof(
         payload["selection"]["parameters"] = plugin_params
     price_source = window.get("price_source", "native_daily_spread")
     payload["selection"].update({"timeframe": timeframe, "price_source": price_source})
+    if liquid is not None:
+        payload["provenance"] = {**(payload.get("provenance") or {}), "liquid_window": liquid}
     if metrics_only:
         payload["window"].update({"timeframe": timeframe, "price_source": price_source})
         return payload
-    enrich_proof_window_and_notes(payload, window, timeframe, price_source)
+    enrich_proof_window_and_notes(payload, account_window, timeframe, price_source)
     return payload
 
 

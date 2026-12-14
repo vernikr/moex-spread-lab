@@ -350,6 +350,7 @@ class CalendarData:
         initial_capital: float = DEFAULT_INITIAL_CAPITAL_RUB,
         timeframe: str | None = None,
         metrics_only: bool = False,
+        liquidity: dict[str, Any] | None = None,
         _cache: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         return run_calendar_data_proof(
@@ -360,6 +361,7 @@ class CalendarData:
                 "initial_capital": initial_capital,
                 "timeframe": timeframe,
                 "metrics_only": metrics_only,
+                "liquidity": liquidity,
                 "cache": _cache,
             },
         )

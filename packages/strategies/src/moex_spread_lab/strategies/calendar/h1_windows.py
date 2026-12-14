@@ -311,7 +311,7 @@ def build_intraday_window(
             else "Синтетический прокси far − near по синхронизированным часовым свечам ног",
             native_error,
             is_native,
-            is_native,
+            True,
             liquidity_source,
             len({stamp[:10] for stamp in accepted}),
             j,

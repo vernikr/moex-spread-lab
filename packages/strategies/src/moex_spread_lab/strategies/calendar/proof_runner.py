@@ -350,7 +350,7 @@ def execute_calendar_proof(
     account_window, benchmark_dates = _account_scope(
         window, account_rows, data["benchmark_dates"], liquid
     )
-    native_order = bool(window.get("native_spread_order", True))
+    native_order = True
     snapshot = intent_snapshot(
         signal_window,
         signal_rows,

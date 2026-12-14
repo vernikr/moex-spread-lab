@@ -738,3 +738,22 @@ class BoundedQuantitySearchTests(unittest.TestCase):
         _, trades = direct_kernel_metrics([1] * 6, [10_000_000] * 6, 1e300)
         self.assertEqual(trades[0][1], SIZING_QUANTITY_CEILING)
         self.assertEqual(trades[0][1], maximum_quantity(1e300, 2500.0, {}))
+
+
+def test_calendar_proxy_slippage_is_per_order_including_partial_exits():
+    for price_source in ("synthetic_leg_proxy", "native_h1_spread"):
+        proof, marks = native_proof(entries=((0, 1),))
+        proof["selection"]["price_source"] = price_source
+        for row in proof["series"][1:]:
+            row.update(spread_volume=20, near_volume=20, far_volume=20)
+        sized = replay(proof, marks, settings=ResearchSettings(initial_capital_rub=100000))
+        trade = sized["trades"][0]
+        assert trade["quantity"] > 1
+        assert trade["entry"]["costs"]["slippage"] == trade["quantity"] * 6
+        assert trade["entry"]["costs"]["exchange_clearing"] == round2(
+            trade["quantity"] * 2 * 50000 * 3 * 0.0198 / 100
+        )
+        fills = [fill for fill in trade["exit_fills"] if fill["executed"]]
+        assert len(fills) >= 2
+        for fill in fills:
+            assert fill["costs"]["slippage"] == fill["quantity"] * 6

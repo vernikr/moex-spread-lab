@@ -381,6 +381,8 @@ class CalendarProofTests(unittest.TestCase):
         _write_h1_candles(self.root, "candles", "SRH3", _h1_rows("near", 20))
         _write_h1_candles(self.root, "candles", "SRM3", _h1_rows("far", 20))
 
+        window = self.data.window("SR", "SRH3/SRM3", "1h")
+        self.assertTrue(window["native_spread_order"])
         proof = self.data.proof(_zscore_request(window=3, timeframe="1h"))
         assert_h1_proxy_window(self, proof)
         json.dumps(proof, allow_nan=False)

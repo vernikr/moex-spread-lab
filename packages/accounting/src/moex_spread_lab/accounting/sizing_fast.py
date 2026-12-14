@@ -182,9 +182,7 @@ class Terms:
     def __init__(self, proof: dict[str, Any], contracts: dict[str, Any], settings: Any) -> None:
         self.settings = settings
         self.native = proof.get("universe") == "calendar_native"
-        self.native_order = (
-            self.native and proof["selection"].get("price_source") != "synthetic_leg_proxy"
-        )
+        self.native_order = self.native
         self.rows: list[dict[str, Any]] = proof["series"]
         self.open_fill = proof["selection"].get("fill") == "next_open"
         self.profile = tariff_profile(settings.slippage_ticks)

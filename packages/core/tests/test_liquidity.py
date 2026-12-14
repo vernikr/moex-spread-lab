@@ -235,3 +235,81 @@ def test_session_mapping_fails_when_no_bar_falls_inside() -> None:
     )
     with pytest.raises(LiquidityUnavailableError, match="no bars"):
         session_indices(["2026-01-05", "2026-01-06"], period)
+
+
+def test_scored_bars_reproduces_pair_bars_exactly() -> None:
+    """Pairs and spreads share one scorer: pair bars equal scored_bars on the same inputs."""
+    near = UNIT_CONTRACT
+    far = UNIT_CONTRACT
+    rows = [
+        {
+            "session_date": "2026-01-05",
+            "near_close": 100.0,
+            "far_close": 98.0,
+            "near_volume": 120.0,
+            "far_volume": 80.0,
+        },
+        {
+            "session_date": "2026-01-06",
+            "near_close": 101.0,
+            "far_close": 97.0,
+            "near_volume": 0.0,
+            "far_volume": 50.0,
+        },
+    ]
+    from moex_spread_lab.core.liquidity import liquidity_bars, pair_volume, scored_bars
+    from moex_spread_lab.core.margin import contracts_margin
+
+    bars = liquidity_bars(
+        rows,
+        near_contract=near,
+        far_contract=far,
+        initial_capital_rub=300_000.0,
+        entry_volume_cap_percent=5.0,
+        variant="kadane_log",
+    )
+    items = [
+        (
+            row["session_date"],
+            pair_volume(row["near_volume"], row["far_volume"]),
+            contracts_margin(near, far, row["near_close"], row["far_close"]),
+        )
+        for row in rows
+    ]
+    assert bars == scored_bars(
+        items, initial_capital_rub=300_000.0, entry_volume_cap_percent=5.0, variant="kadane_log"
+    )
+
+
+def test_spread_bars_use_spread_volume_and_catalog_margin() -> None:
+    from moex_spread_lab.core.liquidity import spread_liquidity_bars
+
+    rows = [
+        {"session_date": "2026-02-02", "spread_volume": 400.0, "margin": 20_000.0},
+        {"session_date": "2026-02-03", "spread_volume": None, "margin": 20_000.0},
+        {"session_date": "2026-02-04", "spread_volume": 50.0, "margin": None},
+    ]
+    bars = spread_liquidity_bars(
+        rows, initial_capital_rub=300_000.0, entry_volume_cap_percent=5.0, variant="kadane_discrete"
+    )
+    assert [b.reference_position for b in bars] == [15, 15, 0]
+    assert bars[0].score == 1.0  # 400 contracts >= 20 * 15 = 300 contracts threshold
+    assert bars[1].score == -1.0  # missing spread volume is zero volume
+    assert bars[2].score == -1.0  # unusable margin: Q_t = 0 fails the bar
+    assert bars[0].ratio == 400.0 / 15
+
+
+def test_spread_bars_never_read_leg_volumes() -> None:
+    from moex_spread_lab.core.liquidity import spread_liquidity_bars
+
+    row = {
+        "session_date": "2026-02-02",
+        "spread_volume": 0.0,
+        "near_volume": 900.0,
+        "far_volume": 900.0,
+        "margin": 20_000.0,
+    }
+    (bar,) = spread_liquidity_bars(
+        [row], initial_capital_rub=300_000.0, entry_volume_cap_percent=5.0, variant="kadane_log"
+    )
+    assert bar.ratio == 0.0  # zero spread volume: the 900-contract legs are never read

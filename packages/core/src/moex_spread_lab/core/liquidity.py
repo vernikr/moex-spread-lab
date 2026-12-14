@@ -141,26 +141,27 @@ def max_sum_segment(scores: Sequence[float]) -> tuple[int, int, float] | None:
     return best_first, best_last, best_sum
 
 
-def liquidity_bars(
-    rows: Sequence[Mapping[str, Any]],
+def spread_volume(value: Any) -> float:
+    """Native calendar-spread volume for one bar; missing or invalid counts as zero."""
+    return _volume(value)
+
+
+def scored_bars(
+    items: Sequence[tuple[str, float, float]],
     *,
-    near_contract: Mapping[str, Any],
-    far_contract: Mapping[str, Any],
     initial_capital_rub: float,
     entry_volume_cap_percent: float,
     variant: str,
 ) -> list[LiquidBar]:
-    """Score every normalized row of one liquidity timeframe.
+    """Score ``(session_date, volume, margin)`` items; the one formula for pairs and spreads.
 
-    Each row needs ``session_date``, ``near_close``, ``far_close``, ``near_volume``
-    and ``far_volume``. Rows are scored in their given order, which must be
-    chronological.
+    ``volume`` is the reference volume of one bar (the thin leg for a pair, the spread
+    itself for a calendar trade) and ``margin`` the margin of one trade at that bar.
+    Items must be chronological.
     """
     bars: list[LiquidBar] = []
-    for row in rows:
-        margin = contracts_margin(near_contract, far_contract, row["near_close"], row["far_close"])
+    for session_date, volume, margin in items:
         position = reference_position(initial_capital_rub, margin)
-        volume = pair_volume(row.get("near_volume"), row.get("far_volume"))
         ratio = volume / position if position > 0 else None
         score = liquidity_score(
             volume,
@@ -170,13 +171,74 @@ def liquidity_bars(
         )
         bars.append(
             LiquidBar(
-                session_date=str(row["session_date"]),
+                session_date=str(session_date),
                 reference_position=position,
                 ratio=ratio,
                 score=score,
             )
         )
     return bars
+
+
+def liquidity_bars(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    near_contract: Mapping[str, Any],
+    far_contract: Mapping[str, Any],
+    initial_capital_rub: float,
+    entry_volume_cap_percent: float,
+    variant: str,
+) -> list[LiquidBar]:
+    """Score every normalized pair row of one liquidity timeframe.
+
+    Each row needs ``session_date``, ``near_close``, ``far_close``, ``near_volume``
+    and ``far_volume``. The reference volume is the thin leg, ``min(V_A, V_B)``.
+    """
+    items: list[tuple[str, float, float]] = []
+    for row in rows:
+        margin = contracts_margin(near_contract, far_contract, row["near_close"], row["far_close"])
+        volume = pair_volume(row.get("near_volume"), row.get("far_volume"))
+        items.append((str(row["session_date"]), volume, margin))
+    return scored_bars(
+        items,
+        initial_capital_rub=initial_capital_rub,
+        entry_volume_cap_percent=entry_volume_cap_percent,
+        variant=variant,
+    )
+
+
+def spread_liquidity_bars(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    initial_capital_rub: float,
+    entry_volume_cap_percent: float,
+    variant: str,
+) -> list[LiquidBar]:
+    """Score every calendar-spread row: the reference volume is the spread's own volume.
+
+    Each row needs ``session_date``, ``spread_volume`` and ``margin`` (the catalog margin
+    of one trade). Only native spread volume is accepted; callers must reject windows
+    without it before scoring.
+    """
+    items = [
+        (str(row["session_date"]), spread_volume(row.get("spread_volume")), _margin(row))
+        for row in rows
+    ]
+    return scored_bars(
+        items,
+        initial_capital_rub=initial_capital_rub,
+        entry_volume_cap_percent=entry_volume_cap_percent,
+        variant=variant,
+    )
+
+
+def _margin(row: Mapping[str, Any]) -> float:
+    """Catalog margin of one trade; non-numeric or non-finite counts as unusable (Q_t = 0)."""
+    value = row.get("margin")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0.0
+    number = float(value)
+    return number if math.isfinite(number) else 0.0
 
 
 def liquid_sub_period(
@@ -235,5 +297,8 @@ __all__ = [
     "max_sum_segment",
     "pair_volume",
     "reference_position",
+    "scored_bars",
     "session_indices",
+    "spread_liquidity_bars",
+    "spread_volume",
 ]

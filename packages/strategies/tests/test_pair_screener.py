@@ -145,11 +145,15 @@ def _write_fixture(root: Path) -> list[date]:
 
 def test_parameters_validation_and_runtime_guards() -> None:
     assert _parameters({}, "mean_reversion") == {"lookback": 20, "entry_z": 2.0, "exit_z": 0.5}
+    assert _parameters(
+        {"parameters": {"lookback": 0, "entry_z": 5.0, "exit_z": -4.0}},
+        "mean_reversion",
+    ) == {"lookback": 0, "entry_z": 5.0, "exit_z": -4.0}
     assert _parameters({"parameters": {"lookback": 10}}, "funding_only") == {"lookback": 10}
     for bad_params in (cast(Any, ["not-a-dict"]), cast(Any, "bad"), {"unknown": 1}):
         with pytest.raises(ScreenerError, match="неизвестный параметр"):
             _parameters({"parameters": bad_params}, "mean_reversion")
-    for bad_lookback in (True, 4, 81, 10.5):
+    for bad_lookback in (True, -1, 1, 81, 10.5):
         with pytest.raises(ScreenerError, match="lookback"):
             _parameters({"parameters": {"lookback": bad_lookback}}, "mean_reversion")
     for bad_num in (False, float("nan"), float("inf"), "2.0"):
@@ -158,7 +162,7 @@ def test_parameters_validation_and_runtime_guards() -> None:
     for params, field in (
         ({"entry_z": 0.4}, "entry_z"),
         ({"entry_z": 5.1}, "entry_z"),
-        ({"exit_z": -0.1}, "exit_z"),
+        ({"exit_z": -4.1}, "exit_z"),
         ({"entry_z": 2.05}, "entry_z"),
         ({"entry_z": 5.0, "exit_z": 4.5}, "exit_z"),
     ):

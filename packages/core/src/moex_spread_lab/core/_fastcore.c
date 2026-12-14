@@ -16,6 +16,7 @@
    constants.ROLLING_Z_O1_PRODUCT by test_fastcore_constant_parity. */
 #define ROLLING_Z_O1_PRODUCT 4e6
 #define ROLLING_Z_RECOMPUTE_PERIOD 1024
+#define MIN_EXPANDING_Z_HISTORY 2
 // Mirrors SIZING_QUANTITY_CEILING in core/constants.py; the C kernel cannot import the registry.
 #define SIZING_QUANTITY_CEILING 1000000
 // Mirrors MAX_OPEN_TRADES in core/constants.py; the bound on concurrently open trades per window.
@@ -71,6 +72,10 @@ static int buf_set(PyObject *item, BufArg *arg, BufKind kind, Py_ssize_t i) { if
     return 0;
 }
 static int entry_position(double signal_z) { return (signal_z > 0.0) ? -1 : 1; }
+static int mean_reversion_exit_reached(double signal_z, int position, double exit_z) {
+    if (exit_z > 0.0) return fabs(signal_z) <= exit_z;
+    return position > 0 ? signal_z >= -exit_z : signal_z <= exit_z;
+}
 static Py_ssize_t raw_quantity(double budget, double required, double uc_sum) {
     double raw = floor(budget / (required + 2.0 * uc_sum)); return (raw > 0.0) ? (Py_ssize_t)raw : 0;
 }
@@ -131,7 +136,7 @@ static void scalar_window_step(ScalarWindow *sw, const ScalarStep *st) {
     }
 }
 static int require_mr_window(Py_ssize_t row_count, Py_ssize_t lookback, Py_ssize_t delay) {
-    if (row_count < 0 || lookback <= 0 || delay < 0) {
+    if (row_count < 0 || lookback < 0 || lookback == 1 || delay < 0) {
         PyErr_SetString(PyExc_ValueError, "row_count/lookback/delay out of range"); return -1;
     }
     return 0;
@@ -201,45 +206,125 @@ static int rolling_z_slide_o1(
     }
     return 0;
 }
-/* 1. Population rolling z-score — plain shifted two-pass (#506 Wave 2), identical op order to `population_rolling_stats`; zero-copy Py_buffer. */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static PyObject *fast_compute_rolling_z(PyObject *Py_UNUSED(self), PyObject *args) { PyObject *spread_obj;
-    Py_ssize_t lookback, delay; if (!PyArg_ParseTuple(args, "Onn", &spread_obj, &lookback, &delay)) { return NULL;
-    }
-    if (lookback <= 0 || delay < 0) { PyErr_SetString(PyExc_ValueError, "invalid lookback or delay"); return NULL;
-    }
-    Py_ssize_t n = PyObject_Size(spread_obj); if (n < 0) return NULL; PyObject *result = PyList_New(n);
-    if (!result) return NULL; if (n == 0) return result;
-    BufArg buffers[1] = {0}; const double *x = NULL; if (buf_get(spread_obj, n, &buffers[0], BUF_DOUBLE) < 0) {
-        buf_release_all(buffers, 1); Py_DECREF(result); return NULL;
-    }
-    x = buf_data(&buffers[0]);
-    double lb = (double)lookback;
-    Py_ssize_t start = lookback + delay; Py_ssize_t pre = start < n ? start : n; for (Py_ssize_t i = 0; i < pre; i++) {
-        Py_INCREF(Py_None); PyList_SET_ITEM(result, i, Py_None);
-    }
-    if (start < n && (double)n * lb >= ROLLING_Z_O1_PRODUCT) {
-        if (rolling_z_slide_o1(x, n, lookback, delay, start, result) < 0) {
-            buf_release_all(buffers, 1); Py_DECREF(result); return NULL;
-        }
-    } else if (start < n) {
-        /* Shifted two-pass: constant window gives exactly std==0; same op
-           order as `population_rolling_stats` — bit-for-bit C↔Python parity. */
-        for (Py_ssize_t index = start; index < n; index++) { Py_ssize_t signal_index = index - delay;
-            Py_ssize_t w0 = signal_index - lookback;
-            double x0 = x[w0];
-            double s = 0.0; for (Py_ssize_t j = w0; j < signal_index; j++) { s += x[j] - x0; }
-            double md = s / lb; double mean = x0 + md;
-            double acc = 0.0; for (Py_ssize_t j = w0; j < signal_index; j++) { double t = (x[j] - x0) - md; acc += t * t;
+static int fill_expanding_population_z(
+    const double *x, Py_ssize_t n, Py_ssize_t delay,
+    const unsigned char *eligible, PyObject *result
+) {
+    for (Py_ssize_t i = 0; i < n; i++) PyList_SET_ITEM(result, i, Py_NewRef(Py_None));
+    Py_ssize_t count = 0;
+    double mean = 0.0, m2 = 0.0;
+    for (Py_ssize_t signal_index = 0; signal_index < n; signal_index++) {
+        if (eligible && !eligible[signal_index]) continue;
+        if (count >= MIN_EXPANDING_Z_HISTORY) {
+            double variance = m2 / (double)count;
+            Py_ssize_t output_index = signal_index + delay;
+            if (variance > 0.0 && output_index < n) {
+                PyObject *zf = PyFloat_FromDouble((x[signal_index] - mean) / sqrt(variance));
+                if (!zf) return -1;
+                PyObject *previous = PyList_GET_ITEM(result, output_index);
+                PyList_SET_ITEM(result, output_index, zf);
+                Py_DECREF(previous);
             }
-            double std = sqrt(acc / lb);
-            PyObject *zf = (std > 0.0) ? PyFloat_FromDouble((x[signal_index] - mean) / std) : Py_NewRef(Py_None);
-            if (!zf) { buf_release_all(buffers, 1); Py_DECREF(result); return NULL; }
-            PyList_SET_ITEM(result, index, zf);
         }
+        double delta = x[signal_index] - mean;
+        count++;
+        mean += delta / (double)count;
+        double delta_after = x[signal_index] - mean;
+        m2 += delta * delta_after;
     }
-    buf_release_all(buffers, 1); return result;
+    return 0;
 }
+
+static int fill_fixed_population_z(
+    const double *x, Py_ssize_t n, Py_ssize_t lookback,
+    Py_ssize_t delay, PyObject *result
+) {
+    double lb = (double)lookback;
+    Py_ssize_t start = lookback + delay;
+    Py_ssize_t pre = start < n ? start : n;
+    for (Py_ssize_t i = 0; i < pre; i++) PyList_SET_ITEM(result, i, Py_NewRef(Py_None));
+    if (start < n && (double)n * lb >= ROLLING_Z_O1_PRODUCT) {
+        return rolling_z_slide_o1(x, n, lookback, delay, start, result);
+    }
+    for (Py_ssize_t index = start; index < n; index++) {
+        Py_ssize_t signal_index = index - delay;
+        Py_ssize_t w0 = signal_index - lookback;
+        double x0 = x[w0];
+        double s = 0.0;
+        for (Py_ssize_t j = w0; j < signal_index; j++) s += x[j] - x0;
+        double md = s / lb; double mean = x0 + md;
+        double acc = 0.0;
+        for (Py_ssize_t j = w0; j < signal_index; j++) {
+            double t = (x[j] - x0) - md; acc += t * t;
+        }
+        double std = sqrt(acc / lb);
+        PyObject *zf = (std > 0.0)
+            ? PyFloat_FromDouble((x[signal_index] - mean) / std)
+            : Py_NewRef(Py_None);
+        if (!zf) return -1;
+        PyList_SET_ITEM(result, index, zf);
+    }
+    return 0;
+}
+
+/* 1. Population rolling / expanding z-score; fixed windows retain the shifted two-pass kernel. */
+static PyObject *fast_compute_rolling_z(PyObject *Py_UNUSED(self), PyObject *args) {
+    PyObject *spread_obj, *elig_obj = Py_None;
+    Py_ssize_t lookback, delay;
+    if (!PyArg_ParseTuple(args, "Onn|O", &spread_obj, &lookback, &delay, &elig_obj)) return NULL;
+    if (lookback < 0 || lookback == 1 || delay < 0) {
+        PyErr_SetString(PyExc_ValueError, "invalid lookback or delay"); return NULL;
+    }
+    if (lookback > 0 && elig_obj != Py_None) {
+        PyErr_SetString(PyExc_ValueError, "eligibility masks are supported only for expanding windows");
+        return NULL;
+    }
+    Py_ssize_t n = PyObject_Size(spread_obj); if (n < 0) return NULL;
+    PyObject *result = PyList_New(n);
+    if (!result) return NULL;
+    if (n == 0) return result;
+    BufArg buffers[2] = {0};
+    if (buf_get(spread_obj, n, &buffers[0], BUF_DOUBLE) < 0) {
+        buf_release_all(buffers, 2); Py_DECREF(result); return NULL;
+    }
+    const unsigned char *eligible = NULL;
+    if (lookback == 0 && elig_obj != Py_None) {
+        if (buf_get(elig_obj, n, &buffers[1], BUF_BYTE) < 0) {
+            buf_release_all(buffers, 2); Py_DECREF(result); return NULL;
+        }
+        eligible = (const unsigned char *)buf_data(&buffers[1]);
+    }
+    const double *x = buf_data(&buffers[0]);
+    int status = lookback == 0
+        ? fill_expanding_population_z(x, n, delay, eligible, result)
+        : fill_fixed_population_z(x, n, lookback, delay, result);
+    buf_release_all(buffers, 2);
+    if (status < 0) { Py_DECREF(result); return NULL; }
+    return result;
+}
+static void fill_expanding_sample_z(
+    const double *spreads, const unsigned char *eligible,
+    Py_ssize_t n, double *z_out
+) {
+    Py_ssize_t count = 0;
+    double mean = 0.0, m2 = 0.0;
+    for (Py_ssize_t index = 0; index < n; index++) {
+        if (!eligible[index]) {
+            count = 0; mean = 0.0; m2 = 0.0;
+            continue;
+        }
+        if (count >= MIN_EXPANDING_Z_HISTORY) {
+            double variance = m2 / (double)(count - 1);
+            if (variance > 0.0) z_out[index] = (spreads[index] - mean) / sqrt(variance);
+        }
+        double delta = spreads[index] - mean;
+        count++;
+        mean += delta / (double)count;
+        double delta_after = spreads[index] - mean;
+        m2 += delta * delta_after;
+    }
+}
+
 /* 2. Sample rolling z-score — plain shifted two-pass (Wave 1, #524), identical op order to the Python mirror `_compute_sample_z_py` (bit-for-bit); returns array('d'). */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
 static PyObject *fast_calendar_sample_z(PyObject *Py_UNUSED(self), PyObject *args) {
@@ -247,7 +332,8 @@ static PyObject *fast_calendar_sample_z(PyObject *Py_UNUSED(self), PyObject *arg
     if (!PyArg_ParseTuple(args, "OOOnp", &spread_obj, &elig_obj, &elig_pref_obj, &window, &include_current)) {
         return NULL;
     }
-    if (window < 2) { PyErr_SetString(PyExc_ValueError, "sample z-score window must be >= 2"); return NULL;
+    if (window < 0 || window == 1) {
+        PyErr_SetString(PyExc_ValueError, "sample z-score window must be 0 or >= 2"); return NULL;
     }
     Py_ssize_t n = PyObject_Size(spread_obj); if (n < 0) return NULL;
     /* Allocate array.array('d', [nan]*n) via the array module */
@@ -272,6 +358,10 @@ static PyObject *fast_calendar_sample_z(PyObject *Py_UNUSED(self), PyObject *arg
         PyBuffer_Release(&out_view); Py_DECREF(out_arr); return NULL;
     }
     spreads = buf_data(&buffers[0]); elig = buf_data(&buffers[1]); elig_pref = buf_data(&buffers[2]);
+    if (window == 0) {
+        fill_expanding_sample_z(spreads, elig, n, z_out);
+        buf_release_all(buffers, 3); PyBuffer_Release(&out_view); return out_arr;
+    }
     Py_ssize_t inc = include_current ? 1 : 0; Py_ssize_t first_idx = window - inc; if (first_idx < 0) first_idx = 0;
     double win_d = (double)window; double win_m1 = (double)(window - 1);
     /* Shifted two-pass: shift by the first window element so a constant window
@@ -325,7 +415,8 @@ static int close_zscore_intents(
     Py_ssize_t kept = 0;
     for (Py_ssize_t k = 0; k < *open_n; k++) {
         CalendarIntent intent = open[k]; int reason = -1;
-        if (!isnan(exit_sig) && fabs(exit_sig) <= scan->exit_z) reason = 0;
+        if (!isnan(exit_sig) && mean_reversion_exit_reached(
+                exit_sig, intent.position, scan->exit_z)) reason = 0;
         else if (scan->ts_days[index] - intent.entry_ts >= scan->max_hold_days) reason = 1;
         else if (scan->dte[index] <= scan->close_before) reason = 2;
         if (reason < 0) open[kept++] = intent;
@@ -499,17 +590,31 @@ static int step_mean_reversion_scan(
 ) {
     int action = *open_n ? 1 : 0;
     if (index < scan->start) return action;
-    PyObject *z_obj = PyList_GET_ITEM(scan->z_list, index); if (z_obj == Py_None) return action;
-    double signal_z; if (parse_double_item(z_obj, &signal_z) < 0) return -1;
-    double az = fabs(signal_z);
-    if (*open_n && az <= scan->exit_z) {
-        if (append_mean_reversion_intents(scan->trades, open, *open_n, index, 0) < 0) return -1;
-        *open_n = 0; *net_position = 0; return 2;
+    PyObject *z_obj = PyList_GET_ITEM(scan->z_list, index);
+    if (z_obj == Py_None) return action;
+    double signal_z;
+    if (parse_double_item(z_obj, &signal_z) < 0) return -1;
+    Py_ssize_t kept = 0;
+    int exited = 0;
+    for (Py_ssize_t k = 0; k < *open_n; k++) {
+        MeanReversionIntent intent = open[k];
+        if (mean_reversion_exit_reached(signal_z, intent.position, scan->exit_z)) {
+            if (append_mean_reversion_intents(scan->trades, &intent, 1, index, 0) < 0) return -1;
+            *net_position -= intent.position;
+            exited = 1;
+        } else {
+            open[kept++] = intent;
+        }
     }
+    *open_n = kept;
+    if (exited) return 2;
+    action = *open_n ? 1 : 0;
+    double az = fabs(signal_z);
     if (index + 1 >= scan->row_count || az < scan->entry_z) return action;
     int position = -entry_position(-signal_z);
     open[(*open_n)++] = (MeanReversionIntent){index, position, signal_z};
-    *net_position += position; return (position > 0) ? 3 : 4;
+    *net_position += position;
+    return (position > 0) ? 3 : 4;
 }
 static int scan_mean_reversion_rows(const MeanReversionScan *scan) {
     MeanReversionIntent *open = (MeanReversionIntent *)FASTCORE_MALLOC(
@@ -546,7 +651,8 @@ static PyObject *fast_mean_reversion_scan(PyObject *Py_UNUSED(self), PyObject *a
     }
     /* -1 keeps the warmup rule lookback + delay; a liquid sub-period passes 0, because its
        precomputed z already encodes the warmup bars that precede the start. */
-    Py_ssize_t start = decision_start >= 0 ? decision_start : lookback + delay;
+    Py_ssize_t warmup = lookback == 0 ? MIN_EXPANDING_Z_HISTORY : lookback;
+    Py_ssize_t start = decision_start >= 0 ? decision_start : warmup + delay;
     PyObject *trades = PyList_New(0); if (!trades) return NULL;
     PyObject *actions = want_positions ? PyList_New(row_count) : NULL;
     if (want_positions && !actions) { Py_DECREF(trades); return NULL; }
@@ -1107,8 +1213,8 @@ cleanup: Py_XDECREF(ledger); Py_XDECREF(accepted_out); buf_release_all(columns.b
     return ret_obj;
 }
 static PyMethodDef FastCoreMethods[] = {
-    {"compute_rolling_z", fast_compute_rolling_z, METH_VARARGS, "Exact population rolling z-score."},
-    {"calendar_sample_z", fast_calendar_sample_z, METH_VARARGS, "Sample rolling z-score, plain shifted two-pass, bit-for-bit with the Python mirror."},
+    {"compute_rolling_z", fast_compute_rolling_z, METH_VARARGS, "Exact fixed or expanding population z-score."},
+    {"calendar_sample_z", fast_calendar_sample_z, METH_VARARGS, "Sample fixed-window or prior-history expanding z-score."},
     {"calendar_zscore_scan", fast_calendar_zscore_scan, METH_VARARGS, "Exact calendar zscore_trades scan."},
     {"calendar_convergence_scan", fast_calendar_convergence_scan, METH_VARARGS, "Exact calendar convergence_trades scan."},
     {"clean_obj", fast_clean_obj, METH_O, "Recursively replace non-finite floats with None."},

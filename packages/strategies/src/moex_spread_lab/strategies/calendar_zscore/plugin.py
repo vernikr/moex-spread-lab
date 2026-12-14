@@ -3,6 +3,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from moex_spread_lab.core.constants import (
+    EXIT_Z_MAX,
+    EXIT_Z_MIN,
+    EXIT_Z_STEP,
+    EXPANDING_WINDOW_SENTINEL,
+)
 from moex_spread_lab.core.contracts import (
     CompatibilityVerdict,
     InstrumentContext,
@@ -29,9 +35,9 @@ def _schema(_self: object, context: InstrumentContext | None = None) -> tuple[Pa
     window = ZSCORE_CALENDAR_OPTIONS["monthly" if monthly else "quarterly"]["window"]
     label = "Окно · баров" if context and context.timeframe == "1h" else "Окно · дней"
     return (
-        ParameterSpec("window", label, "int", window, 3, 60, 1),
+        ParameterSpec("window", label, "int", window, EXPANDING_WINDOW_SENTINEL, 60, 1),
         ParameterSpec("entry_z", "Вход · z", "float", 1.5, 0.5, 5.0, 0.1),
-        ParameterSpec("exit_z", "Выход · z", "float", 0.5, 0.1, 4.0, 0.1),
+        ParameterSpec("exit_z", "Выход · z", "float", 0.5, EXIT_Z_MIN, EXIT_Z_MAX, EXIT_Z_STEP),
     )
 
 

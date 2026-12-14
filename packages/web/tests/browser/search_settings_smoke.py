@@ -14,6 +14,65 @@ from proof_fixtures import screen_failures
 MESSAGE = "search settings persistence smoke passed"
 
 
+def _field(page, parameter, role):
+    return page.locator(
+        f'#search-start-parameters input[data-strategy="mean_reversion"]'
+        f'[data-parameter="{parameter}"][data-role="{role}"]'
+    )
+
+
+def _fields(page):
+    keys = (
+        ("lookback", "start"),
+        ("entry_z", "start"),
+        ("exit_z", "start"),
+        ("lookback", "low"),
+        ("lookback", "high"),
+        ("exit_z", "low"),
+        ("exit_z", "high"),
+    )
+    return {key: _field(page, *key) for key in keys}
+
+
+def _fill_signed_expanding(fields):
+    for key, value in {
+        ("lookback", "start"): "0",
+        ("entry_z", "start"): "3",
+        ("exit_z", "start"): "-2",
+        ("lookback", "low"): "0",
+        ("lookback", "high"): "5",
+        ("exit_z", "low"): "-2",
+        ("exit_z", "high"): "0",
+    }.items():
+        fields[key].fill(value)
+
+
+def _assert_signed_expanding(fields):
+    for key, value in {
+        ("lookback", "start"): "0",
+        ("entry_z", "start"): "3",
+        ("exit_z", "start"): "-2",
+        ("lookback", "low"): "0",
+        ("lookback", "high"): "5",
+        ("exit_z", "low"): "-2",
+        ("exit_z", "high"): "0",
+    }.items():
+        expect(fields[key]).to_have_value(value)
+
+
+def _assert_invalid_cross_field_update_is_atomic(page, fields):
+    fields[("entry_z", "start")].fill("0.5")
+    fields[("exit_z", "start")].fill("0.6")
+    page.locator("#apply-settings").click()
+    expect(page.locator("#settings-error")).to_contain_text("Порог выхода")
+    assert (
+        page.evaluate(
+            'async()=> (await (await fetch("/api/settings")).json()).search_start_parameters.mean_reversion.entry_z'
+        )
+        == 3
+    )
+
+
 def scenario(browser):
     with (
         temporary_root() as root,
@@ -32,19 +91,9 @@ def scenario(browser):
         expect(trials).to_have_value("160")
         open_settings_modal(page)
         page.locator("details:has(#search-start-parameters) summary").click()
-        lookback = page.locator(
-            '#search-start-parameters input[data-strategy="mean_reversion"][data-parameter="lookback"][data-role="start"]'
-        )
-        lookback.fill("7")
+        fields = _fields(page)
+        _fill_signed_expanding(fields)
         page.locator("#global-optuna-startup-trials").fill("0")
-        low = page.locator(
-            '#search-start-parameters input[data-strategy="mean_reversion"][data-parameter="lookback"][data-role="low"]'
-        )
-        high = page.locator(
-            '#search-start-parameters input[data-strategy="mean_reversion"][data-parameter="lookback"][data-role="high"]'
-        )
-        low.fill("6")
-        high.fill("30")
         page.locator("#apply-settings").click()
         expect(page.locator("#global-settings")).not_to_be_visible()
         page.wait_for_function(
@@ -52,34 +101,15 @@ def scenario(browser):
         )
         open_settings_modal(page)
         expect(page.locator("#global-optuna-trials")).to_have_value("160")
-        expect(lookback).to_have_value("7")
+        _assert_signed_expanding(fields)
         expect(page.locator("#global-optuna-startup-trials")).to_have_value("0")
-        expect(low).to_have_value("6")
-        expect(high).to_have_value("30")
         # Domain-valid but cross-field-invalid settings must not be persisted.
-        entry = page.locator(
-            '#search-start-parameters input[data-strategy="mean_reversion"][data-parameter="entry_z"][data-role="start"]'
-        )
-        exit_ = page.locator(
-            '#search-start-parameters input[data-strategy="mean_reversion"][data-parameter="exit_z"][data-role="start"]'
-        )
-        entry.fill("0.5")
-        exit_.fill("0.6")
-        page.locator("#apply-settings").click()
-        expect(page.locator("#settings-error")).to_contain_text("Порог выхода")
-        assert (
-            page.evaluate(
-                'async()=> (await (await fetch("/api/settings")).json()).search_start_parameters.mean_reversion.entry_z'
-            )
-            == 2
-        )
+        _assert_invalid_cross_field_update_is_atomic(page, fields)
         page.locator("#cancel-settings").click()
         page.reload()
         ready(page)
         expect(page.locator("#global-optuna-trials")).to_have_value("160")
         open_settings_modal(page)
         expect(page.locator("#global-optuna-trials")).to_have_value("160")
-        expect(lookback).to_have_value("7")
         expect(page.locator("#global-optuna-startup-trials")).to_have_value("0")
-        expect(low).to_have_value("6")
-        expect(high).to_have_value("30")
+        _assert_signed_expanding(fields)

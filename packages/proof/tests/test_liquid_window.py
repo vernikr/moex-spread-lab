@@ -43,6 +43,10 @@ def test_warmup_is_longest_window_in_grid_plus_delay_not_a_constant() -> None:
     calendar_axes = {"window": Axis(3, 60, 1, kind="int")}
     assert warmup_bars(calendar_axes, decision_delay_bars=0) == 60
     assert warmup_bars({"entry_z": Axis(0.5, 5.0, 0.1)}, decision_delay_bars=0) == 0
+    expanding_only = {"lookback": Axis(0, 0, 1, kind="int")}
+    assert warmup_bars(expanding_only, decision_delay_bars=0) == 2
+    assert warmup_bars(expanding_only, decision_delay_bars=1) == 3
+    assert warmup_bars({"lookback": Axis(0, 80, 1, kind="int")}, 1) == 81
 
 
 def test_warmup_rejects_negative_delay() -> None:
@@ -52,6 +56,7 @@ def test_warmup_rejects_negative_delay() -> None:
 
 def test_minimum_observations_follows_shortest_window() -> None:
     assert minimum_observations(PM_AXES) == 7  # lookback low 5 + 2
+    assert minimum_observations({"lookback": Axis(0, 0, 1, kind="int")}) == 2
     assert minimum_observations({"entry_z": Axis(0.5, 5.0, 0.1)}) == 2
 
 

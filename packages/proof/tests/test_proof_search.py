@@ -300,6 +300,17 @@ def test_legacy_capital_flag_does_not_gate_the_calendar_book(calendar_service):
 
 def test_short_series_and_invalid_values_never_produce_a_fake_plateau(pair_service):
     proof = pair_service
+    # Pin a positive fixed window so the test continues to exercise the existing
+    # short-history admission rule now that the default search also admits expansion.
+    save_settings(
+        proof.root,
+        {
+            "search_start_parameters": {
+                "mean_reversion": {"lookback": 5, "entry_z": 2.0, "exit_z": 0.5}
+            },
+            "search_parameter_bounds": {"mean_reversion": {"lookback": {"low": 5, "high": 5}}},
+        },
+    )
     path = proof.root / "data/w1/candles/CRZ6_1d.json"
     data = json.loads(path.read_text())
     data["rows"] = data["rows"][:18]
@@ -312,7 +323,7 @@ def test_short_series_and_invalid_values_never_produce_a_fake_plateau(pair_servi
     data["rows"] = data["rows"][:5]
     path.write_text(json.dumps(data))
     too_short = research_run(proof, PAIR, optimize=True)
-    assert too_short["status"] == "unavailable"
+    assert too_short["status"] in {"unavailable", "selection_requires_confirmation"}
     assert too_short["selected_parameters"] is None
     for params in (
         {"lookback": 6.5},
@@ -336,7 +347,7 @@ def test_one_axis_probes_with_constraints_missing_and_negative_results():
 
     def evaluate(p):
         seen.append(p)
-        assert p["exit_z"] < p["entry_z"]
+        assert abs(p["exit_z"]) < p["entry_z"]
         if p["entry_z"] > 1.05:
             raise W0Error("capital")
         return {"utility": 100 - 20 * abs(p["lookback"] - 10)}

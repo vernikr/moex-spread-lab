@@ -18,6 +18,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, cast
 
+from moex_spread_lab.core.constants import MIN_EXPANDING_Z_HISTORY
 from moex_spread_lab.core.liquidity import (
     LiquidityUnavailableError,
     LiquidSubPeriod,
@@ -82,14 +83,18 @@ def bars_digest(rows: Sequence[Mapping[str, Any]], bars: Sequence[Any]) -> str:
 
 
 def warmup_bars(axes: Mapping[str, Axis], decision_delay_bars: int) -> int:
-    """Bars needed before ``L``: the longest window in the grid plus the decision delay.
+    """Bars needed before ``L``: the search maximum plus delay, with expanding warm-up.
 
-    Derived from the strategy's own parameter range (its upper bound is the longest
-    window the search can ask for), never a fixed number.
+    A zero lower bound permits an expanding estimator, which needs two prior eligible
+    observations even when the search maximum is also zero. The remaining warm-up is
+    derived from the strategy's longest fixed window, never a fixed legacy number.
     """
     if decision_delay_bars < 0:
         raise LiquidityUnavailableError("decision delay must be non-negative")
+    has_expanding = any(name in axes and axes[name].low == 0 for name in WINDOW_AXES)
     longest = max((int(axes[name].high) for name in WINDOW_AXES if name in axes), default=0)
+    if has_expanding:
+        longest = max(longest, MIN_EXPANDING_Z_HISTORY)
     return longest + decision_delay_bars
 
 

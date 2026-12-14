@@ -53,7 +53,7 @@ def test_seeded_trials_preserve_bounds_winner_and_progress():
     assert count == 6
     assert progress == [(i, 6) for i in range(1, 7)]
     assert all(
-        3 <= p["window"] <= 9 and p["exit_z"] < p["entry_z"] and p["quantity"] == 1
+        3 <= p["window"] <= 9 and abs(p["exit_z"]) < p["entry_z"] and p["quantity"] == 1
         for p in attempts
     )
     scores = [objective(point)["utility"] for point in attempts]
@@ -99,6 +99,53 @@ def test_suggest_point_clamps_to_the_step_grid_and_keeps_fixed_seed_keys():
     point = _suggest_point(study.ask(), seed, axes, bounds)
     assert point == {"entry_z": 1.2, "exit_z": 1.0, "quantity": 3}
     assert seed == {"entry_z": 1.4, "exit_z": 0.4, "quantity": 3}
+
+
+def test_signed_exit_and_expanding_window_keep_static_tpe_values(monkeypatch):
+    import rustuna
+
+    studies = []
+    create = rustuna.create_study
+    monkeypatch.setattr(
+        rustuna,
+        "create_study",
+        lambda **kw: studies.append(create(**kw)) or studies[-1],
+    )
+    axes = {
+        "lookback": Axis(0, 80, 1, "int"),
+        "entry_z": Axis(0.5, 5.0, 0.1),
+        "exit_z": Axis(-4.0, 4.0, 0.1),
+    }
+    seed = {"lookback": 0, "entry_z": 5.0, "exit_z": -4.0}
+    best, count, attempts = run_tuning(
+        Landscape(axes, lambda point: {"utility": 1.0 if point == seed else 0.0}),
+        seed,
+        axes,
+        100,
+        TuningOptions(24, None, 13, None, 4),
+    )
+    (study,) = studies
+    assert study.sampler.support_joint_sampling is True
+    assert len({repr(sorted(trial.distributions.items())) for trial in study.trials}) == 1
+    assert count == len(attempts) == 24
+    assert attempts[0] == seed
+    assert best == seed
+    assert all(point["lookback"] != 1 for point in attempts)
+    assert all(abs(point["exit_z"]) < point["entry_z"] for point in attempts)
+
+    zero_study = rustuna.create_study(
+        direction="maximize",
+        sampler=rustuna.samplers.TPESampler(seed=17, n_startup_trials=0, multivariate=True),
+    )
+    zero_study.enqueue_trial({"lookback": 0, "entry_z": 2.0, "exit_z": 0.0})
+    zero_point = _suggest_point(
+        zero_study.ask(),
+        seed,
+        axes,
+        {"lookback": 80, "entry_z": 5.0, "exit_z": 4.0},
+    )
+    assert zero_point["lookback"] == 0
+    assert zero_point["exit_z"] == 0.0
 
 
 def test_threshold_distributions_are_static_and_multivariate_tpe_is_enabled(monkeypatch):
@@ -188,7 +235,7 @@ def test_lamps_progress_preserves_profiles_and_skips_cached_probes():
     assert result == landscape._lamps(land, center)
     assert len(calls) == 5
     assert result["fields"]["entry_z"]["neighbors"][1]["reason"] == "unavailable"
-    assert all(p["exit_z"] < p["entry_z"] for p in calls)
+    assert all(abs(p["exit_z"]) < p["entry_z"] for p in calls)
     blocked = landscape._lamps(
         land, center, reason="blocked", on_progress=lambda *_: events.append(None)
     )

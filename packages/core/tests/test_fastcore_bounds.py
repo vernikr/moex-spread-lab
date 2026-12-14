@@ -7,6 +7,7 @@ defense-in-depth contract for direct callers (plugins, scripts), mirroring what
 
 from __future__ import annotations
 
+import math
 from array import array
 
 import pytest
@@ -173,12 +174,27 @@ def test_non_bool_int32_flag_columns_rejected() -> None:
             True,
         ),
         lambda: fc.mean_reversion_scan([1.0, 2.0], 2, 5, -1, 1.0, 0.5, False),
-        lambda: fc.mean_reversion_scan([1.0, 2.0], 2, 0, 0, 1.0, 0.5, False),
+        lambda: fc.mean_reversion_scan([1.0, 2.0], 2, -1, 0, 1.0, 0.5, False),
+        lambda: fc.mean_reversion_scan([1.0, 2.0], 2, 1, 0, 1.0, 0.5, False),
+        lambda: fc.compute_rolling_z([1.0, 2.0], -1, 0),
     ],
 )
 def test_negative_delay_and_lookback_rejected(call) -> None:
     with pytest.raises(ValueError, match=r"delay|lookback"):
         call()
+
+
+def test_expanding_window_zero_is_supported_but_one_is_reserved() -> None:
+    assert fc.compute_rolling_z([0.0, 2.0, 4.0], 0, 0) == [None, None, 3.0]
+    with pytest.raises(ValueError, match="lookback"):
+        fc.compute_rolling_z([0.0, 2.0, 4.0], 1, 0)
+    spreads = array("d", [0.0, 2.0, 4.0])
+    eligible = array("B", [1, 1, 1])
+    prefix = array("i", [0, 1, 2, 3])
+    z = list(fc.calendar_sample_z(spreads, eligible, prefix, 0, False))
+    assert math.isnan(z[0]) and math.isnan(z[1])
+    with pytest.raises(ValueError, match="window"):
+        fc.calendar_sample_z(spreads, eligible, prefix, 1, False)
 
 
 def test_int64_elig_prefix_rejected() -> None:

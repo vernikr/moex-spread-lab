@@ -8,7 +8,14 @@ from datetime import date, datetime
 from typing import Any
 
 from moex_spread_lab.core._fastcore_loader import load_fastcore
-from moex_spread_lab.core.constants import DEFAULT_FAR_POINT_VALUE_RUB
+from moex_spread_lab.core.constants import (
+    DEFAULT_FAR_POINT_VALUE_RUB,
+    EXIT_Z_MAX,
+    EXIT_Z_MIN,
+    EXIT_Z_ZERO,
+    EXPANDING_WINDOW_SENTINEL,
+    MIN_EXPANDING_Z_HISTORY,
+)
 from moex_spread_lab.core.contracts import EntryBandPoint
 from moex_spread_lab.core.derived_cache import record_cache_lookup
 
@@ -18,7 +25,7 @@ from ..calendar_support import (
     elapsed_calendar_days,
     make_calendar_trade,
 )
-from ..parameter_validation import reject_unknown_options
+from ..parameter_validation import mean_reversion_exit_reached, reject_unknown_options
 
 _ZSCORE_EXTRA_OPTS = frozenset(
     {
@@ -80,43 +87,94 @@ def _held_days(
     return elapsed_calendar_days(str(entry_row["date"]), str(row["date"]))
 
 
-def _compute_sample_z_py(
-    rows: list[dict[str, Any]], window: int, include_current: bool
-) -> list[float]:
-    b = len(rows)
-    z = [math.nan] * b
-    d = [float(a["spread"]) for a in rows]
-    e = [bool(a.get("signal_eligible", True)) for a in rows]
-    a = [0] * (b + 1)
-    for f, k in enumerate(e):
-        a[f + 1] = a[f] + k
-    c = 1 if include_current else 0
-    for index in range(window - c, b):
-        if not e[index]:
+def _expanding_sample_stats(
+    values: list[float], eligible: list[bool]
+) -> list[tuple[float, float] | None]:
+    stats: list[tuple[float, float] | None] = [None] * len(values)
+    count = 0
+    mean = 0.0
+    squared_deviation = 0.0
+    for index, value in enumerate(values):
+        if not eligible[index]:
+            count = 0
+            mean = 0.0
+            squared_deviation = 0.0
             continue
-        g = index - window + c
-        h = index + c
-        if a[h] - a[g] != window:
-            continue
-        x0 = d[g]
-        s = 0.0
-        for v in d[g:h]:
-            s += v - x0
-        md = s / window
-        mean = x0 + md
-        acc = 0.0
-        for v in d[g:h]:
-            t = (v - x0) - md
-            acc += t * t
-        j = math.sqrt(acc / (window - 1))
-        z[index] = (d[index] - mean) / j if j > 0 else math.nan
+        if count >= MIN_EXPANDING_Z_HISTORY:
+            variance = squared_deviation / (count - 1)
+            stats[index] = (mean, math.sqrt(variance)) if variance > 0.0 else (mean, 0.0)
+        delta = value - mean
+        count += 1
+        mean += delta / count
+        delta_after = value - mean
+        squared_deviation += delta * delta_after
+    return stats
+
+
+def _expanding_sample_z(values: list[float], eligible: list[bool]) -> list[float]:
+    """Compute calendar z-scores from prior expanding sample history."""
+    z = [math.nan] * len(values)
+    for index, stats in enumerate(_expanding_sample_stats(values, eligible)):
+        if stats is not None and stats[1] > 0.0:
+            z[index] = (values[index] - stats[0]) / stats[1]
     return z
 
 
+def _fixed_sample_z(
+    values: list[float], eligible: list[bool], window: int, include_current: bool
+) -> list[float]:
+    length = len(values)
+    z = [math.nan] * length
+    prefix = [0] * (length + 1)
+    for index, is_eligible in enumerate(eligible):
+        prefix[index + 1] = prefix[index] + is_eligible
+    current_offset = int(include_current)
+    for index in range(window - current_offset, length):
+        if not eligible[index]:
+            continue
+        start = index - window + current_offset
+        end = index + current_offset
+        if prefix[end] - prefix[start] != window:
+            continue
+        anchor = values[start]
+        shifted_sum = 0.0
+        for value in values[start:end]:
+            shifted_sum += value - anchor
+        mean_delta = shifted_sum / window
+        mean = anchor + mean_delta
+        squared_delta = 0.0
+        for value in values[start:end]:
+            deviation = (value - anchor) - mean_delta
+            squared_delta += deviation * deviation
+        standard_deviation = math.sqrt(squared_delta / (window - 1))
+        z[index] = (
+            (values[index] - mean) / standard_deviation if standard_deviation > 0 else math.nan
+        )
+    return z
+
+
+def _compute_sample_z_py(
+    rows: list[dict[str, Any]], window: int, include_current: bool
+) -> list[float]:
+    if window < EXPANDING_WINDOW_SENTINEL:
+        raise ValueError("window must be non-negative")
+    values = [float(row["spread"]) for row in rows]
+    eligible = [bool(row.get("signal_eligible", True)) for row in rows]
+    if window == EXPANDING_WINDOW_SENTINEL:
+        return _expanding_sample_z(values, eligible)
+    if window < MIN_EXPANDING_Z_HISTORY:
+        raise ValueError("window must be 0 or at least 2")
+    return _fixed_sample_z(values, eligible, window, include_current)
+
+
 def _exit_reason_py(
-    row: Mapping[str, Any], z_val: float, held: float, cfg: _ZscoreParams
+    row: Mapping[str, Any],
+    z_val: float,
+    held: float,
+    cfg: _ZscoreParams,
+    position: int,
 ) -> str | None:
-    if abs(z_val) <= cfg.exit_z:
+    if mean_reversion_exit_reached(z_val, position, cfg.exit_z):
         return "z_reverted"
     if held >= cfg.max_hold_days:
         return "max_hold"
@@ -184,7 +242,7 @@ def _try_exit_zscore_py(st: _ZscorePyState, index: int, row: dict[str, Any]) -> 
     remaining: list[_OpenZscoreIntent] = []
     for opened in st.open_intents:
         held = _held_days(opened.entry, row, opened.entry_dt, row_dt)
-        reason = _exit_reason_py(row, exit_signal, held, st.cfg)
+        reason = _exit_reason_py(row, exit_signal, held, st.cfg, opened.position)
         if reason is None:
             remaining.append(opened)
         else:
@@ -290,10 +348,21 @@ def zscore_trades(
         z_cache=options.get("z_cache"),
         z_cache_key=options.get("z_cache_key"),
     )
+    if (
+        cfg.delay < 0
+        or cfg.window < EXPANDING_WINDOW_SENTINEL
+        or 0 < cfg.window < MIN_EXPANDING_Z_HISTORY
+        or not math.isfinite(cfg.entry_z)
+        or cfg.entry_z <= EXIT_Z_ZERO
+        or not math.isfinite(cfg.exit_z)
+        or not EXIT_Z_MIN <= cfg.exit_z <= EXIT_Z_MAX
+        or abs(cfg.exit_z) >= cfg.entry_z
+    ):
+        raise ValueError("invalid calendar z-score parameters")
     if not rows or (cfg.skip_dividend and rows[0]["dividend_in_window"]):
         return []
     fc = load_fastcore()
-    if fc is not None and cfg.window >= 2 and cfg.delay >= 0:
+    if fc is not None and cfg.window >= EXPANDING_WINDOW_SENTINEL and cfg.delay >= 0:
         return _zscore_fastcore(fc, rows, cfg)
     z = _cached_sample_z(None, rows, cfg, cfg.delay == 0)
     return _zscore_scan_py(rows, z, cfg)
@@ -319,6 +388,89 @@ def _zscore_band_levels(
     return buy, sell, buy / far_quote * 100, sell / far_quote * 100
 
 
+def _expanding_calendar_band_point(
+    date_key: str,
+    stats: tuple[float, float] | None,
+    entry_z: float,
+    point_value: float,
+    far_quote: float,
+) -> EntryBandPoint:
+    if stats is None or stats[1] <= 0.0:
+        return EntryBandPoint(date=date_key)
+    width = entry_z * stats[1]
+    buy = (stats[0] - width) / point_value
+    sell = (stats[0] + width) / point_value
+    buy_rel = buy / far_quote * 100 if far_quote else None
+    sell_rel = sell / far_quote * 100 if far_quote else None
+    return EntryBandPoint(
+        date=date_key,
+        buy_level=buy,
+        sell_level=sell,
+        buy_level_rel=buy_rel,
+        sell_level_rel=sell_rel,
+    )
+
+
+def _expanding_calendar_entry_bands(
+    series: list[dict[str, Any]], entry_z: float, same_bar: bool
+) -> list[EntryBandPoint]:
+    values = [
+        float(row["spread"]) * float(row.get("point_value_rub", DEFAULT_FAR_POINT_VALUE_RUB))
+        for row in series
+    ]
+    eligible = [bool(row.get("signal_eligible", True)) for row in series]
+    stats = _expanding_sample_stats(values, eligible)
+    points: list[EntryBandPoint] = []
+    for index, row in enumerate(series):
+        date_key = str(row.get("date", ""))
+        if not row.get("signal_eligible", True) or (
+            same_bar and not row.get("entry_eligible", True)
+        ):
+            points.append(EntryBandPoint(date=date_key))
+            continue
+        point_value = float(row.get("point_value_rub", DEFAULT_FAR_POINT_VALUE_RUB))
+        points.append(
+            _expanding_calendar_band_point(
+                date_key, stats[index], entry_z, point_value, float(row["far"])
+            )
+        )
+    return points
+
+
+def _fixed_calendar_entry_bands(
+    series: list[dict[str, Any]], window: int, entry_z: float, same_bar: bool
+) -> list[EntryBandPoint]:
+    history: list[float] = []
+    points: list[EntryBandPoint] = []
+    for row in series:
+        date_key = str(row.get("date", ""))
+        if not row.get("signal_eligible", True):
+            history.clear()
+            points.append(EntryBandPoint(date=date_key))
+            continue
+        point_value = float(row.get("point_value_rub", DEFAULT_FAR_POINT_VALUE_RUB))
+        current = float(row["spread"]) * point_value
+        if same_bar and not row.get("entry_eligible", True):
+            history.append(current)
+            points.append(EntryBandPoint(date=date_key))
+            continue
+        sample = [*history, current][-window:] if same_bar else history[-window:]
+        buy, sell, buy_rel, sell_rel = _zscore_band_levels(
+            sample, window, entry_z, point_value, float(row["far"])
+        )
+        history.append(current)
+        points.append(
+            EntryBandPoint(
+                date=date_key,
+                buy_level=buy,
+                sell_level=sell,
+                buy_level_rel=buy_rel,
+                sell_level_rel=sell_rel,
+            )
+        )
+    return points
+
+
 def compute_calendar_zscore_entry_bands(
     series: list[dict[str, Any]],
     params: Mapping[str, Any],
@@ -328,33 +480,17 @@ def compute_calendar_zscore_entry_bands(
 ) -> list[EntryBandPoint]:
     del far_point_value_rub
     if bool(params.get("skip_dividend_windows", True)) and any(
-        bool(r.get("dividend_in_window")) for r in series
+        bool(row.get("dividend_in_window")) for row in series
     ):
-        return [EntryBandPoint(date=str(r.get("date", ""))) for r in series]
+        return [EntryBandPoint(date=str(row.get("date", ""))) for row in series]
     window = int(params["window"])
+    if window < EXPANDING_WINDOW_SENTINEL or 0 < window < MIN_EXPANDING_Z_HISTORY:
+        raise ValueError("window must be 0 or at least 2")
     entry_z = float(params["entry_z"])
     same_bar = fill == "reference_same_bar"
-    history: list[float] = []
-    points: list[EntryBandPoint] = []
-    for row in series:
-        f = str(row.get("date", ""))
-        if not row.get("signal_eligible", True):
-            history.clear()
-            points.append(EntryBandPoint(date=f))
-            continue
-        a = float(row.get("point_value_rub", DEFAULT_FAR_POINT_VALUE_RUB))
-        g = float(row["spread"]) * a
-        if same_bar and not row.get("entry_eligible", True):
-            history.append(g)
-            points.append(EntryBandPoint(date=f))
-            continue
-        sample = [*history, g][-window:] if same_bar else history[-window:]
-        c, d, h, i = _zscore_band_levels(sample, window, entry_z, a, float(row["far"]))
-        history.append(g)
-        points.append(
-            EntryBandPoint(date=f, buy_level=c, sell_level=d, buy_level_rel=h, sell_level_rel=i)
-        )
-    return points
+    if window == EXPANDING_WINDOW_SENTINEL:
+        return _expanding_calendar_entry_bands(series, entry_z, same_bar)
+    return _fixed_calendar_entry_bands(series, window, entry_z, same_bar)
 
 
 __all__ = ["compute_calendar_zscore_entry_bands", "zscore_trades"]

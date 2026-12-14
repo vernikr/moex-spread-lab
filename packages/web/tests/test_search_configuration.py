@@ -18,6 +18,8 @@ from moex_spread_lab.web.dispatch import handle_post_settings
     [
         {"lookback": {"low": 6.5, "high": 30}},
         {"lookback": {"low": 21, "high": 30}},
+        {"lookback": {"low": 1, "high": 30}},
+        {"lookback": {"low": 0, "high": 1}},
         {"entry_z": {"low": 0, "high": 2}},
         {"lookback": {"low": 10, "high": 9}},
         {"foreign": {"low": 1, "high": 2}},
@@ -62,6 +64,31 @@ def test_warmup_and_bounds_persist_without_financial_metadata(tmp_path):
     assert saved.optuna_startup_trials == 0
     assert saved.search_parameter_bounds == data["search_parameter_bounds"]
     assert saved.metadata() == ResearchSettings().metadata()
+
+
+def test_signed_exit_and_expanding_window_search_settings_round_trip(tmp_path):
+    store = SimpleNamespace(
+        inputs=SimpleNamespace(root=tmp_path), settings_and_search_history_lock=threading.Lock()
+    )
+    data = {
+        "search_start_parameters": {
+            "mean_reversion": {"lookback": 0, "entry_z": 3.0, "exit_z": -2.0}
+        },
+        "search_parameter_bounds": {
+            "mean_reversion": {
+                "lookback": {"low": 0, "high": 5},
+                "exit_z": {"low": -2.0, "high": 0.0},
+            }
+        },
+    }
+    handle_post_settings("/api/settings", data, store)
+    saved = ResearchSettings(**read_settings(tmp_path))
+    validate_search_settings(saved)
+    assert (
+        saved.search_start_parameters["mean_reversion"]
+        == data["search_start_parameters"]["mean_reversion"]
+    )
+    assert saved.search_parameter_bounds == data["search_parameter_bounds"]
 
 
 def test_search_bounds_restrict_trials_and_fixed_dimensions_without_changing_axis():

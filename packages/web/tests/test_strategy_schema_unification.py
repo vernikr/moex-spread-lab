@@ -49,7 +49,13 @@ const norm = v => JSON.stringify(v, (k, x) =>
   api.installStrategyRegistry(payload);
   eq('pair field order', api.orderedStrategySpecs('mean_reversion').map(s => s.name), ['entry_z', 'exit_z', 'lookback']);
   eq('pair defaults', api.defaultParametersFor('mean_reversion'), { entry_z: 2, exit_z: 0.5, lookback: 20 });
+  eq('pair parameter bounds', api.orderedStrategySpecs('mean_reversion').map(s => [s.name, s.min_value, s.max_value, s.step]), [
+    ['entry_z', 0.5, 5, 0.1], ['exit_z', -4, 4, 0.1], ['lookback', 0, 80, 1],
+  ]);
   eq('calendar field order', api.orderedStrategySpecs('zscore_mean_reversion', { universe: 'calendar_native', timeframe: '1d', monthly: false }).map(s => s.name), ['entry_z', 'exit_z', 'window']);
+  eq('calendar parameter bounds', api.orderedStrategySpecs('zscore_mean_reversion', { universe: 'calendar_native', timeframe: '1d', monthly: false }).map(s => [s.name, s.min_value, s.max_value, s.step]), [
+    ['entry_z', 0.5, 5, 0.1], ['exit_z', -4, 4, 0.1], ['window', 0, 60, 1],
+  ]);
   eq('calendar monthly defaults', api.defaultParametersFor('zscore_mean_reversion', { universe: 'calendar_native', timeframe: '1d', monthly: true }), { entry_z: 1.5, exit_z: 0.5, window: 7 });
   eq('family variant', api.familyVariant('mean_reversion', 'calendar_native')?.id, 'zscore_mean_reversion');
   eq('family translate', api.familyParameters({ lookback: 30, entry_z: 2, exit_z: 0.5 }, 'mean_reversion', 'zscore_mean_reversion'), { window: 30, entry_z: 2, exit_z: 0.5 });
@@ -174,9 +180,24 @@ globalThis.performance = { now: () => 0 };
   api.state.checked.add(leaf.key);
   api.state.sharedStrategy = 'plugin_pair';
   const offGrid = plans.namespace.leafPlan(leaf);
+  const control = (axis, value) => ({
+    dataset: { axis }, value: String(value), valueAsNumber: value, validity: { valid: true },
+  });
+  const manualErrors = {
+    signedExitAndExpandingWindow: plans.namespace.pointError([
+      control('entry_z', 3), control('exit_z', -2), control('lookback', 0),
+    ]),
+    equalExitMagnitude: plans.namespace.pointError([
+      control('entry_z', 2), control('exit_z', -2), control('lookback', 0),
+    ]),
+    singleObservationWindow: plans.namespace.pointError([
+      control('entry_z', 3), control('exit_z', 0), control('lookback', 1),
+    ]),
+  };
   console.log(JSON.stringify({
     offGridCommon: offGrid.common,
     offGridParams: offGrid.req.parameters,
+    manualErrors,
     calendarOnlyOnPair: api.pairStrategyAvailable(
       { id: 'CNYRUBF/CRZ6', proof_strategies: { mean_reversion: true }, strategies: { mean_reversion: true } },
       'cal_only_plugin',
@@ -213,6 +234,15 @@ class StrategyRoutingTests(unittest.TestCase):
         # #335: 1.3 is off the calendar variant's 0.5 grid, so the window keeps its own plan.
         self.assertFalse(payload["offGridCommon"], payload)
         self.assertEqual(payload["offGridParams"], {"band_z": 2}, payload)
+        self.assertEqual(
+            payload["manualErrors"],
+            {
+                "signedExitAndExpandingWindow": "",
+                "equalExitMagnitude": "Порог выхода должен быть меньше порога входа по модулю.",
+                "singleObservationWindow": "lookback/window: используйте 0 или не менее 2 наблюдений.",
+            },
+            payload,
+        )
         # #336: a calendar-only plugin must not be routed onto a pair window.
         self.assertFalse(payload["calendarOnlyOnPair"], payload)
 

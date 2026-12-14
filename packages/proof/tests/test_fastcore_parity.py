@@ -18,6 +18,10 @@ from moex_spread_lab.strategies.calendar_zscore.engine import (
     zscore_trades,
 )
 from moex_spread_lab.strategies.pair_mean_reversion import fast_scan
+from moex_spread_lab.strategies.pair_mean_reversion.fast_scan import (
+    BaselineParams,
+    _repeated_intent_tuples,
+)
 
 # The gate compares these keys to FastCoreMethods and verifies that every named
 # test exists, so a new C export cannot silently miss the Python parity suite.
@@ -140,6 +144,118 @@ def test_pair_rolling_z_constant_window_zero_std(value):
         "constant window must give z None (std==0)"
     )
     assert all(v is None for v in gaps[lookback:]), "constant window must give z None (std==0)"
+
+
+@pytest.mark.parametrize("delay", [0, 1])
+def test_pair_expanding_z_matches_python_fallback_with_eligible_gaps(delay):
+    fastcore = load_fastcore()
+    assert fastcore is not None
+    ticks = [0.0, 2.0, 100.0, 4.0, 10.0]
+    eligible = [True, True, False, True, True]
+    native = fastcore.compute_rolling_z(ticks, 0, delay, eligible)
+    with patch.object(fast_scan, "load_fastcore", return_value=None):
+        fallback = fast_scan.compute_rolling_z(ticks, 0, delay, eligible)
+    assert native == fallback
+    assert native[3 + delay] == pytest.approx(3.0)
+    assert fastcore.compute_rolling_z([5.0] * 5, 0, 0) == [None] * 5
+    prefix = fastcore.compute_rolling_z(ticks[:4], 0, 0, eligible[:4])
+    assert prefix[3] == fastcore.compute_rolling_z(ticks, 0, 0, eligible)[3]
+
+
+@pytest.mark.parametrize("include_current", [False, True])
+def test_calendar_expanding_sample_z_native_matches_python(include_current):
+    fastcore = load_fastcore()
+    assert fastcore is not None
+    rows = _calendar_rows()
+    spreads = array("d", [float(row["spread"]) for row in rows])
+    eligible = array("B", [int(bool(row["signal_eligible"])) for row in rows])
+    prefix = array("i", [0])
+    for flag in eligible:
+        prefix.append(prefix[-1] + flag)
+    native = fastcore.calendar_sample_z(spreads, eligible, prefix, 0, include_current)
+    fallback = _compute_sample_z_py(rows, 0, include_current)
+    for actual, expected in zip(native, fallback, strict=True):
+        assert (math.isnan(actual) and math.isnan(expected)) or actual == pytest.approx(expected)
+    assert all(math.isnan(value) for value in native[:2])
+    assert math.isnan(native[4])
+    assert _compute_sample_z_py(rows[:3], 0, include_current)[2] == fallback[2]
+
+
+def test_pair_signed_exit_scan_matches_python_fallback():
+    fastcore = load_fastcore()
+    assert fastcore is not None
+    z_values = [3.0, 2.0, -2.0]
+    rows = [
+        {
+            "date": (date(2026, 1, 1) + timedelta(days=index)).isoformat(),
+            "near_close": 100.0,
+            "far_close": 100.0,
+        }
+        for index in range(len(z_values))
+    ]
+    params = BaselineParams(
+        lookback=2,
+        entry_z=3.0,
+        exit_z=-2.0,
+        decision_delay_bars=0,
+        fill="close",
+        sizing_intents=True,
+        metrics_only=True,
+        precomputed_z=z_values,
+        decision_start=0,
+    )
+    fallback, _ = _repeated_intent_tuples(rows, params)
+    native, _ = fastcore.mean_reversion_scan(z_values, len(rows), 2, 0, 3.0, -2.0, False, 0)
+    assert native == fallback
+    assert native[0][1] == 2
+
+
+def _cached_calendar_exit(z_values, exit_z):
+    rows = [
+        {
+            "date": (date(2026, 1, 1) + timedelta(days=index)).isoformat(),
+            "spread": float(value),
+            "open_spread": float(value),
+            "days_to_near_expiry": 30,
+            "dividend_in_window": False,
+            "signal_eligible": True,
+            "entry_eligible": True,
+            "exit_eligible": True,
+        }
+        for index, value in enumerate(z_values)
+    ]
+    cache = {("contract", 0, True): array("d", z_values)}
+    return zscore_trades(
+        rows,
+        delay=0,
+        fill="close",
+        entry_z=3.0,
+        exit_z=exit_z,
+        window=0,
+        max_hold_days=30,
+        close_before=0,
+        skip_dividend_windows=False,
+        close_at_end=True,
+        z_cache=cache,
+        z_cache_key="contract",
+    )
+
+
+@pytest.mark.parametrize(
+    ("z_values", "exit_z"),
+    (
+        ([3.0, 2.0, -2.0], -2.0),
+        ([-3.0, -2.0, 2.0], -2.0),
+        ([3.0, 1.0, -0.1], 0.0),
+        ([-3.0, -1.0, 0.1], 0.0),
+        ([3.0, 1.0, 0.2], 0.5),
+    ),
+)
+def test_calendar_signed_and_zero_crossing_exits_match_python_fallback(z_values, exit_z):
+    trades = _compare_native_to_fallback(lambda: _cached_calendar_exit(z_values, exit_z))
+    assert len(trades) == 1
+    assert trades[0]["exit"]["date"] == "2026-01-03"
+    assert trades[0]["reason"] == "z_reverted"
 
 
 def test_calendar_convergence_matches_python_fallback():

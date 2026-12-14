@@ -73,8 +73,19 @@ class Axis:
 
 
 def ordered(values: Mapping[str, float]) -> bool:
-    """Threshold values keep the exit level strictly below the entry level."""
-    return "exit_z" not in values or "entry_z" not in values or values["exit_z"] < values["entry_z"]
+    """Threshold values keep the exit magnitude strictly below the entry level."""
+    return (
+        "exit_z" not in values
+        or "entry_z" not in values
+        or abs(values["exit_z"]) < values["entry_z"]
+    )
+
+
+def valid_mean_reversion_point(values: Mapping[str, Any]) -> bool:
+    """Reject a fixed one-observation window for mean-reversion parameter sets."""
+    if "entry_z" not in values or "exit_z" not in values:
+        return True
+    return not any(values.get(name) == 1 for name in ("lookback", "window"))
 
 
 class Landscape:
@@ -143,7 +154,7 @@ def _neighbors(
     for offset in (-2, -1, 1, 2):
         neighbor = round(value + offset * axis.step, 6)
         other: dict[str, float] = {**point, name: neighbor}
-        if axis.contains(neighbor) and ordered(other):
+        if axis.contains(neighbor) and ordered(other) and valid_mean_reversion_point(other):
             yield neighbor, other
 
 

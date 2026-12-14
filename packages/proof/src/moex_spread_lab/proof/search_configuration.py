@@ -13,26 +13,52 @@ from .landscape import Axis
 from .strategy_catalog import get_strategy_registry
 
 
+def _validate_window_bound(
+    strategy: str,
+    name: str,
+    bounds: Mapping[str, Any],
+    specs: Mapping[str, Any],
+) -> None:
+    if (
+        name in {"lookback", "window"}
+        and "entry_z" in specs
+        and "exit_z" in specs
+        and (bounds["low"] == 1 or bounds["high"] == 1)
+    ):
+        raise W0Error(f"{strategy}/{name}: используйте 0 или не менее 2 наблюдений")
+
+
+def _validate_parameter_bound(
+    strategy: str,
+    name: str,
+    bounds: Mapping[str, Any],
+    specs: Mapping[str, Any],
+    starts: Mapping[str, Any],
+) -> None:
+    if name not in specs:
+        raise W0Error(f"{strategy}: неизвестный параметр границ {name}")
+    spec = specs[name]
+    if not spec.contains(bounds["low"]) or not spec.contains(bounds["high"]):
+        raise W0Error(
+            f"{strategy}/{name}: границы должны лежать в диапазоне {spec.min_value}–{spec.max_value} с шагом {spec.step}"
+        )
+    _validate_window_bound(strategy, name, bounds, specs)
+    if not bounds["low"] <= starts[name] <= bounds["high"]:
+        raise W0Error(f"{strategy}/{name}: начальная точка должна лежать между low и high")
+
+
 def validate_search_settings(settings: ResearchSettings) -> None:
     registry = get_strategy_registry()
-    for strategy in (
-        settings.search_start_parameters.keys() | settings.search_parameter_bounds.keys()
-    ):
+    strategies = settings.search_start_parameters.keys() | settings.search_parameter_bounds.keys()
+    for strategy in strategies:
         if strategy not in registry:
             raise W0Error(f"Неизвестная стратегия начальных параметров: {strategy}")
         schema = registry.get(strategy).parameter_schema()
-        specs = {s.name: s for s in schema}
+        specs = {spec.name: spec for spec in schema}
         starts = validate_parameter_map(settings.search_start_parameters.get(strategy, {}), schema)
-        for name, bounds in settings.search_parameter_bounds.get(strategy, {}).items():
-            if name not in specs:
-                raise W0Error(f"{strategy}: неизвестный параметр границ {name}")
-            spec = specs[name]
-            if not spec.contains(bounds["low"]) or not spec.contains(bounds["high"]):
-                raise W0Error(
-                    f"{strategy}/{name}: границы должны лежать в диапазоне {spec.min_value}–{spec.max_value} с шагом {spec.step}"
-                )
-            if not bounds["low"] <= starts[name] <= bounds["high"]:
-                raise W0Error(f"{strategy}/{name}: начальная точка должна лежать между low и high")
+        bounds_for_strategy = settings.search_parameter_bounds.get(strategy, {})
+        for name, bounds in bounds_for_strategy.items():
+            _validate_parameter_bound(strategy, name, bounds, specs, starts)
 
 
 def restrict_axes(axes: Mapping[str, Axis], bounds: Mapping[str, Any]) -> dict[str, Axis]:

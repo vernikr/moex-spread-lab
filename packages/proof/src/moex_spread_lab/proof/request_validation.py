@@ -110,7 +110,10 @@ def _validate_parameters(request: _Request, registry: StrategyRegistry | None) -
         if not axis.contains(value):
             raise W0Error(f"{name}: допустимый диапазон {axis.low}–{axis.high}")
     if not ordered(typed_params):
-        raise W0Error("Порог выхода должен быть ниже порога входа")
+        raise W0Error("Порог выхода должен быть меньше порога входа по модулю")
+    mean_reversion_axes = "entry_z" in axes and "exit_z" in axes
+    if mean_reversion_axes and any(typed_params.get(name) == 1 for name in ("lookback", "window")):
+        raise W0Error("lookback/window: используйте 0 или не менее 2 наблюдений")
 
 
 def validate(request: object, *, registry: StrategyRegistry | None = None) -> None:

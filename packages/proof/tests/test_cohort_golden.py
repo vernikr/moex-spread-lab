@@ -88,7 +88,9 @@ from proof_fixtures import fixture
 # is the bar volume as is). Verified against df83e991: the normalized payload differs only in the
 # retired window labels liquidity_gate, liquidity_gate_unit, liquidity_rule, min_daily_volume_rule
 # and liquidity_volume_label; every trade, aggregate and selected parameter is unchanged.
-NUMERIC_DIGEST = "7d7b6fdea3f2a4bb46324851b07eaf6d80cb98dc27bdcc3506caff890a3a7bfe"
+# Re-recorded for #663: pair/calendar mean-reversion search includes expanding window 0 and
+# signed exit_z values, changing the static TPE trial space and its selected cohort parameters.
+NUMERIC_DIGEST = "9a4daedb7b0432e2dbcb375d549508a18b82c9b987acabb4e7acc065eb2fc53f"
 ROUND_DIGITS = 9
 
 

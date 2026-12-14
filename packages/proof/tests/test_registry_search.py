@@ -148,6 +148,15 @@ def test_validation_uses_injected_registry_and_rejects_invalid_options_first():
     )
     request = {"strategy": plugin.strategy_id, "parameters": {"window": 10}}
     request_validation.validate(request, registry=registry)
+    request_validation.validate(
+        {
+            **request,
+            "parameters": {"window": 0, "entry_z": 3.0, "exit_z": -2.0},
+        },
+        registry=registry,
+    )
+    with pytest.raises(W0Error, match="0 или не менее 2"):
+        request_validation.validate({**request, "parameters": {"window": 1}}, registry=registry)
     with pytest.raises(W0Error, match="Неизвестная стратегия"):
         request_validation.validate(request)
     with pytest.raises(W0Error, match="optimize_strategy"):

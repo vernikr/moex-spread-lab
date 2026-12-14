@@ -6,8 +6,25 @@ import math
 from collections.abc import Mapping
 from typing import Any, cast
 
+from moex_spread_lab.core.constants import EXIT_Z_ZERO
 from moex_spread_lab.core.contracts import ParameterSpec
 from moex_spread_lab.core.w0 import W0Error
+
+
+def mean_reversion_exit_reached(signal_z: float, position: int, exit_z: float) -> bool:
+    """Apply a central-band exit or the side-specific signed mean-crossing threshold."""
+    if exit_z > EXIT_Z_ZERO:
+        return abs(signal_z) <= exit_z
+    return signal_z >= -exit_z if position > 0 else signal_z <= exit_z
+
+
+def reject_single_observation_window(parameters: Mapping[str, Any]) -> None:
+    """Fixed mean-reversion windows need at least two observations; zero is expanding."""
+    if not ("entry_z" in parameters and "exit_z" in parameters):
+        return
+    for name in ("lookback", "window"):
+        if parameters.get(name) == 1:
+            raise W0Error(f"{name}: используйте 0 или не менее 2 наблюдений (0 — expanding window)")
 
 
 def validate_parameter_map(
@@ -32,9 +49,10 @@ def validate_parameter_map(
     if (
         "entry_z" in resolved
         and "exit_z" in resolved
-        and float(resolved["exit_z"]) >= float(resolved["entry_z"])
+        and abs(float(resolved["exit_z"])) >= float(resolved["entry_z"])
     ):
-        raise W0Error("Порог выхода должен быть ниже порога входа")
+        raise W0Error("Порог выхода должен быть меньше порога входа по модулю")
+    reject_single_observation_window(resolved)
     return resolved
 
 
@@ -61,4 +79,10 @@ def require_finite_number(
         raise W0Error(msg) from None
 
 
-__all__ = ["reject_unknown_options", "require_finite_number", "validate_parameter_map"]
+__all__ = [
+    "mean_reversion_exit_reached",
+    "reject_single_observation_window",
+    "reject_unknown_options",
+    "require_finite_number",
+    "validate_parameter_map",
+]

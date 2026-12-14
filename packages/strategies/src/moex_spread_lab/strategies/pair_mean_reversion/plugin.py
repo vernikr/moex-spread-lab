@@ -5,7 +5,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Literal
 
-from moex_spread_lab.core.constants import DEFAULT_FAR_POINT_VALUE_RUB
+from moex_spread_lab.core.constants import (
+    DEFAULT_FAR_POINT_VALUE_RUB,
+    EXIT_Z_MAX,
+    EXIT_Z_MIN,
+    EXIT_Z_STEP,
+    EXPANDING_WINDOW_SENTINEL,
+)
 from moex_spread_lab.core.contracts import (
     CompatibilityVerdict,
     EntryBandPoint,
@@ -51,9 +57,9 @@ class PairMeanReversionPlugin(PairPluginBase):
     family_parameter_aliases: Mapping[str, str] = {"window": "lookback"}
     ui_field_order: tuple[str, ...] = ("entry_z", "exit_z", "lookback")
     _schema = (
-        ParameterSpec("lookback", "Окно · набл.", "int", 20, 5, 80, 1),
+        ParameterSpec("lookback", "Окно · набл.", "int", 20, EXPANDING_WINDOW_SENTINEL, 80, 1),
         ParameterSpec("entry_z", "Вход · z", "float", 2.0, 0.5, 5.0, 0.1),
-        ParameterSpec("exit_z", "Выход · z", "float", 0.5, 0.0, 4.0, 0.1),
+        ParameterSpec("exit_z", "Выход · z", "float", 0.5, EXIT_Z_MIN, EXIT_Z_MAX, EXIT_Z_STEP),
     )
 
     def check_compatibility(

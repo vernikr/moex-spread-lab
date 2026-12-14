@@ -102,7 +102,14 @@ export function pointError(inputs) {
   if (err) return err;
   const entry = inputs.find(x => x.dataset.axis === 'entry_z');
   const exit = inputs.find(x => x.dataset.axis === 'exit_z');
-  return entry && exit && exit.valueAsNumber >= entry.valueAsNumber ? 'Порог выхода должен быть ниже порога входа.' : '';
+  if (entry && exit && Math.abs(exit.valueAsNumber) >= entry.valueAsNumber) {
+    return 'Порог выхода должен быть меньше порога входа по модулю.';
+  }
+  const window = inputs.find(x => ['lookback', 'window'].includes(x.dataset.axis));
+  if (entry && exit && window && window.valueAsNumber === 1) {
+    return 'lookback/window: используйте 0 или не менее 2 наблюдений.';
+  }
+  return '';
 }
 
 function specAccepts(s, value) {
@@ -117,7 +124,11 @@ function specsAcceptPoint(strategyId, params, options) {
   const specs = orderedStrategySpecs(strategyId, options);
   if (!specs.length) return false;
   if (!specs.every(s => specAccepts(s, params[s.name]))) return false;
-  return !('entry_z' in params && 'exit_z' in params && params.exit_z >= params.entry_z);
+  if ('entry_z' in params && 'exit_z' in params) {
+    if (Math.abs(params.exit_z) >= params.entry_z) return false;
+    if ((params.lookback ?? params.window) === 1) return false;
+  }
+  return true;
 }
 
 function commonPlan(own, target, key) {

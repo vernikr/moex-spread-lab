@@ -7,10 +7,15 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from moex_spread_lab.accounting.costs import lqdt_overlay_values, side_cost
-from moex_spread_lab.core.constants import DEFAULT_FAR_POINT_VALUE_RUB, UNIT_SPREADS
+from moex_spread_lab.core.constants import (
+    DEFAULT_FAR_POINT_VALUE_RUB,
+    EXPANDING_WINDOW_SENTINEL,
+    UNIT_SPREADS,
+)
 from moex_spread_lab.core.contracts import EntryBandPoint
 from moex_spread_lab.core.margin import contracts_margin, margin_metadata
 
+from ..parameter_validation import mean_reversion_exit_reached
 from .fast_scan import (
     BaselineParams,
     compute_rolling_z,
@@ -39,7 +44,11 @@ from .series_builder import (
     get_cost_scenario,
     load_contracts,
 )
-from .statistics import population_rolling_stats
+from .statistics import (
+    expanding_population_stats,
+    pair_entry_band_point,
+    population_rolling_stats,
+)
 
 _rolling_stats = population_rolling_stats
 
@@ -53,34 +62,29 @@ def compute_pair_entry_bands(
 ) -> list[EntryBandPoint]:
     """Compute causal population-std entry bands excluding the current signal bar."""
     window = int(params["lookback"])
+    if window < EXPANDING_WINDOW_SENTINEL or window == 1:
+        raise ValueError("lookback must be 0 or at least 2")
     entry_z = float(params["entry_z"])
     history: list[float] = []
     points: list[EntryBandPoint] = []
-    for row in series:
-        date_str = str(row.get("date", ""))
-        value = float(row["spread"])
-        sample = history[-window:]
-        buy_level = sell_level = buy_rel = sell_rel = None
-        if len(sample) == window:
-            mean, std = population_rolling_stats(sample)
-            if std > 0:
-                width = entry_z * std
-                buy_level = mean - width
-                sell_level = mean + width
-                far_val = float(row["far"]) * far_point_value_rub
-                if far_val:
-                    buy_rel = buy_level / far_val * 100
-                    sell_rel = sell_level / far_val * 100
-        history.append(value)
+    expanding_stats = (
+        expanding_population_stats([float(row["spread"]) for row in series])
+        if window == EXPANDING_WINDOW_SENTINEL
+        else None
+    )
+    for index, row in enumerate(series):
         points.append(
-            EntryBandPoint(
-                date=date_str,
-                buy_level=buy_level,
-                sell_level=sell_level,
-                buy_level_rel=buy_rel,
-                sell_level_rel=sell_rel,
+            pair_entry_band_point(
+                row,
+                history,
+                index,
+                window,
+                entry_z,
+                far_point_value_rub,
+                expanding_stats,
             )
         )
+        history.append(float(row["spread"]))
     return points
 
 
@@ -299,7 +303,9 @@ def _step_row_decision(
         if ctx.params.fill == "open"
         else (float(row["near_close"]), float(row["far_close"]))
     )
-    if state.position != 0 and abs(signal_z) <= ctx.params.exit_z:
+    if state.position != 0 and mean_reversion_exit_reached(
+        signal_z, state.position, ctx.params.exit_z
+    ):
         _close_trade(
             ctx,
             state,

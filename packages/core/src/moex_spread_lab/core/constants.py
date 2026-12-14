@@ -44,6 +44,12 @@ MAX_RANDOM_SEED = (
     2_147_483_647  # why: largest signed 32-bit int; bounds the seed range for reproducible runs.
 )
 GRID_SNAP_EPSILON = 1e-9  # why: tolerance for treating a grid step as an integer multiple; below this a value is considered on-grid.
+EXPANDING_WINDOW_SENTINEL = 0  # why: a zero history window means use eligible observations strictly before the signal bar, not an empty sample.
+MIN_EXPANDING_Z_HISTORY = 2  # why: two prior observations are the minimum history for estimating a variance; shorter or zero-variance samples cannot emit a z-score.
+EXIT_Z_MIN = -4.0  # why: the signed mean-reversion exit threshold is bounded at four standard deviations in either direction.
+EXIT_Z_MAX = 4.0  # why: the signed mean-reversion exit threshold is bounded at four standard deviations in either direction.
+EXIT_Z_STEP = 0.1  # why: exit thresholds use tenth-standard-deviation increments, matching the existing strategy search grid.
+EXIT_Z_ZERO = 0.0  # why: zero is the directional mean-crossing level for an exit that waits for the z-score to reach or pass the mean.
 W0_ID_HASH_PREFIX_BYTES = 16  # why: number of leading hex characters (8 bytes, 64 bits) of the identity hash kept as the short run id; long enough to avoid collisions, short enough to read.
 FASTCORE_STDERR_TAIL_CHARS = 500  # why: characters of compiler stderr kept when a native _fastcore build fails; enough to see the real error without flooding logs.
 DEFAULT_FAR_POINT_VALUE_RUB = 1.0  # why: default far-leg point value (rub per point) when the instrument provides none; 1.0 keeps notional math in rub per point.

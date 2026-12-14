@@ -10,15 +10,25 @@ from typing import Any, cast
 
 from moex_spread_lab.core.constants import (
     DEFAULT_INITIAL_CAPITAL_RUB,
+    EXIT_Z_MAX,
+    EXIT_Z_MIN,
+    EXIT_Z_ZERO,
+    EXPANDING_WINDOW_SENTINEL,
+    MIN_EXPANDING_Z_HISTORY,
     ROLLING_Z_O1_PRODUCT,
     ROLLING_Z_RECOMPUTE_PERIOD,
     UNIT_SPREADS,
 )
 
-from ..parameter_validation import reject_unknown_options
+from ..parameter_validation import mean_reversion_exit_reached, reject_unknown_options
 from .series_builder import AnalyticsError
 from .series_builder import round_value as _round
-from .statistics import population_rolling_stats as _rolling_stats
+from .statistics import (
+    expanding_population_stats,
+)
+from .statistics import (
+    population_rolling_stats as _rolling_stats,
+)
 
 _fastcore_loader = import_module("moex_spread_lab.core._fastcore_loader")
 load_fastcore = cast(Callable[[], Any], _fastcore_loader.load_fastcore)
@@ -69,22 +79,57 @@ def _rolling_z_with_gaps(
     ]
 
 
+def _expanding_rolling_z(
+    spread_ticks: list[float],
+    decision_delay_bars: int,
+    eligible: list[bool] | None,
+) -> list[float | None]:
+    """Compute strictly prior expanding z-scores, optionally skipping ineligible bars."""
+    fc = load_fastcore()
+    if fc is not None:
+        return (
+            fc.compute_rolling_z(spread_ticks, EXPANDING_WINDOW_SENTINEL, decision_delay_bars)
+            if eligible is None
+            else fc.compute_rolling_z(
+                spread_ticks, EXPANDING_WINDOW_SENTINEL, decision_delay_bars, eligible
+            )
+        )
+    stats = expanding_population_stats(spread_ticks, eligible)
+    bar_z: list[float | None] = [None] * len(spread_ticks)
+    for index, sample in enumerate(stats):
+        if sample is not None and sample[1] > 0:
+            bar_z[index] = (spread_ticks[index] - sample[0]) / sample[1]
+    return [
+        bar_z[index - decision_delay_bars] if index >= decision_delay_bars else None
+        for index in range(len(spread_ticks))
+    ]
+
+
 def compute_rolling_z(
     spread_ticks: list[float],
     lookback: int,
     decision_delay_bars: int,
     vol_ok: list[bool] | None = None,
 ) -> list[float | None]:
-    """Compute exact population z-scores matching run_mean_reversion_baseline."""
+    """Compute population z-scores from fixed or strictly prior expanding history."""
+    if (
+        lookback < EXPANDING_WINDOW_SENTINEL
+        or lookback == 1
+        or decision_delay_bars < 0
+        or (vol_ok is not None and len(vol_ok) != len(spread_ticks))
+    ):
+        raise ValueError("invalid lookback, eligibility mask, or delay")
+    if lookback == EXPANDING_WINDOW_SENTINEL:
+        return _expanding_rolling_z(spread_ticks, decision_delay_bars, vol_ok)
     if vol_ok is not None and not all(vol_ok):
         return _rolling_z_with_gaps(spread_ticks, lookback, decision_delay_bars, vol_ok)
     fc = load_fastcore()
-    if fc is not None and lookback > 0 and decision_delay_bars >= 0:
+    if fc is not None:
         return fc.compute_rolling_z(spread_ticks, lookback, decision_delay_bars)
     n = len(spread_ticks)
     result: list[float | None] = [None] * n
     start = lookback + decision_delay_bars
-    if lookback > 0 and n * lookback >= ROLLING_Z_O1_PRODUCT:
+    if n * lookback >= ROLLING_Z_O1_PRODUCT:
         return _rolling_z_o1(spread_ticks, lookback, decision_delay_bars, result, start)
     for index in range(start, n):
         signal_index = index - decision_delay_bars
@@ -222,9 +267,11 @@ def parse_baseline_params(options: dict[str, Any]) -> BaselineParams:
     )
     if (
         params.initial_capital <= 0
-        or params.lookback < 2
-        or params.entry_z <= 0
-        or params.exit_z < 0
+        or params.lookback < EXPANDING_WINDOW_SENTINEL
+        or params.lookback == 1
+        or params.entry_z <= EXIT_Z_ZERO
+        or not EXIT_Z_MIN <= params.exit_z <= EXIT_Z_MAX
+        or abs(params.exit_z) >= params.entry_z
         or params.decision_delay_bars < 0
         or (
             params.decision_delay_bars == 0
@@ -316,8 +363,17 @@ def _apply_repeated_pair_signal(
     row_count: int,
     params: BaselineParams,
 ) -> int:
-    if state.open_intents and abs(signal_z) <= params.exit_z:
-        _close_repeated_pair_intents(state, index, forced=False)
+    remaining: list[_OpenIntent] = []
+    exited = False
+    for entry, position, entry_z in state.open_intents:
+        if mean_reversion_exit_reached(signal_z, position, params.exit_z):
+            state.trades.append((entry, index, position, entry_z, False))
+            state.net_position -= position
+            exited = True
+        else:
+            remaining.append((entry, position, entry_z))
+    if exited:
+        state.open_intents = remaining
         return 2
     if index >= row_count - 1 or abs(signal_z) < params.entry_z:
         return 1 if state.open_intents else 0
@@ -330,7 +386,10 @@ def _apply_repeated_pair_signal(
 def _decision_start(params: BaselineParams) -> int:
     if params.decision_start is not None:
         return params.decision_start
-    return params.lookback + params.decision_delay_bars
+    warmup = (
+        MIN_EXPANDING_Z_HISTORY if params.lookback == EXPANDING_WINDOW_SENTINEL else params.lookback
+    )
+    return warmup + params.decision_delay_bars
 
 
 def _repeated_intent_tuples(

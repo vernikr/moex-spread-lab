@@ -324,9 +324,19 @@ export function bindSettings(runShow) {
     for (const group of $('search-start-parameters').children) {
       const entry = group.querySelector('input[data-parameter="entry_z"][data-role="start"]');
       const exit = group.querySelector('input[data-parameter="exit_z"][data-role="start"]');
-      if (entry && exit && exit.valueAsNumber >= entry.valueAsNumber) {
-        $('settings-error').textContent = 'Порог выхода должен быть ниже порога входа.';
+      if (entry && exit && Math.abs(exit.valueAsNumber) >= entry.valueAsNumber) {
+        $('settings-error').textContent = 'Порог выхода должен быть меньше порога входа по модулю.';
         return;
+      }
+      const windowInput = group.querySelector('input[data-parameter="lookback"],input[data-parameter="window"]');
+      if (entry && exit && windowInput) {
+        for (const role of ['start', 'low', 'high']) {
+          const value = group.querySelector(`input[data-parameter="${windowInput.dataset.parameter}"][data-role="${role}"]`);
+          if (value?.valueAsNumber === 1) {
+            $('settings-error').textContent = `${windowInput.dataset.parameter}: используйте 0 или не менее 2 наблюдений.`;
+            return;
+          }
+        }
       }
     }
     for (const input of $('search-start-parameters').querySelectorAll('input[data-role="start"]')) {

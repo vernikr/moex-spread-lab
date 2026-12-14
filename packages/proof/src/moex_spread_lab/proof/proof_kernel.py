@@ -36,7 +36,7 @@ from .evaluation import annualized_returns as _annualized_returns
 from .evaluation import matched_period_excess as _matched_period_excess
 from .evaluation import missing_exposure as _missing_exposure
 from .evaluation import period_evaluation as _period_evaluation
-from .landscape import Axis, Landscape
+from .landscape import Axis, Landscape, valid_mean_reversion_point
 from .landscape import ordered as _ordered
 from .request_validation import EXECUTION_FIELDS as EXECUTION_FIELDS
 from .request_validation import compact_result as compact_result
@@ -198,23 +198,54 @@ class TuningOptions:
     parameter_bounds: Mapping[str, Any] = field(default_factory=dict[str, Any])
 
 
+def _axis_values(axis: Axis, high: Numeric) -> list[Numeric]:
+    upper = min(axis.high, high)
+    if axis.low > upper:
+        return []
+    count = math.floor(round((upper - axis.low) / axis.step, 6) + 1e-9)
+    return [
+        round(axis.low + index * axis.step)
+        if axis.kind == "int"
+        else round(axis.low + index * axis.step, 6)
+        for index in range(count + 1)
+    ]
+
+
 def _search_space(
     strategy_axes: Mapping[str, Axis], bounds: Mapping[str, Numeric]
 ) -> dict[str, tuple[Axis, Numeric]]:
-    """Static per-axis Rustuna distributions shared by every trial.
+    """Return one static Rustuna distribution per axis for the whole TPE study.
 
-    Multivariate TPE requires identical distributions in every trial. The `exit_z`
-    suggestion is projected below `entry_z` after sampling so both axes stay joint.
+    Signed exit suggestions are projected onto the legal side-specific interval after
+    sampling. The per-trial distributions themselves never depend on another suggestion.
     """
     space: dict[str, tuple[Axis, Numeric]] = {
-        name: (axis, bounds[name]) for name, axis in strategy_axes.items()
+        name: (axis, bounds.get(name, axis.high)) for name, axis in strategy_axes.items()
     }
     if "entry_z" in space and "exit_z" in space:
+        for name in ("lookback", "window"):
+            if name in space:
+                axis, high = space[name]
+                if not any(value == 0 or value >= 2 for value in _axis_values(axis, high)):
+                    raise W0Error(f"{name}: поиск не содержит допустимого окна 0 или не менее 2")
         (entry, entry_high), (exit_axis, exit_high) = space["entry_z"], space["exit_z"]
-        steps = max(0, math.floor(round((exit_axis.low - entry.low) / entry.step, 6)) + 1)
-        entry = Axis(round(entry.low + steps * entry.step, 6), entry.high, entry.step, entry.kind)
+        exit_values = [
+            value for value in _axis_values(exit_axis, exit_high) if abs(value) < entry_high
+        ]
+        if not exit_values:
+            raise W0Error("Пустой диапазон выхода при заданном максимальном пороге входа.")
+        min_abs_exit = min(abs(value) for value in exit_values)
+        steps = max(
+            0,
+            math.floor(round((min_abs_exit - entry.low) / entry.step, 6)) + 1,
+        )
+        entry_low = round(entry.low + steps * entry.step, 6)
+        if entry_low > entry_high:
+            raise W0Error("Пустой диапазон входа после согласования порогов.")
+        entry = Axis(entry_low, entry.high, entry.step, entry.kind)
+        exit_axis = Axis(exit_values[0], exit_values[-1], exit_axis.step, exit_axis.kind)
         space["entry_z"] = entry, entry_high
-        space["exit_z"] = exit_axis, min(exit_high, round(entry_high - entry.step, 6))
+        space["exit_z"] = exit_axis, exit_values[-1]
     return space
 
 
@@ -224,6 +255,37 @@ def _on_grid(axis: Axis, high: Numeric, value: Numeric) -> bool:
     return axis.contains(value) and value <= high and math.isclose(grid, round(grid))
 
 
+def _project_window(value: Numeric, axis: Axis, high: Numeric) -> Numeric:
+    candidates = [
+        candidate for candidate in _axis_values(axis, high) if candidate == 0 or candidate >= 2
+    ]
+    if not candidates:
+        raise W0Error("lookback/window: поиск не содержит допустимого окна 0 или не менее 2")
+    return min(
+        candidates,
+        key=lambda candidate: (
+            abs(candidate - value),
+            0 if candidate >= 2 else 1,
+            candidate,
+        ),
+    )
+
+
+def _project_exit_z(value: Numeric, entry_z: Numeric, axis: Axis, high: Numeric) -> Numeric:
+    candidates = [candidate for candidate in _axis_values(axis, high) if abs(candidate) < entry_z]
+    if not candidates:
+        raise W0Error("Пустой диапазон выхода при заданном пороге входа.")
+    sign = -1 if value < 0 else 1
+    return min(
+        candidates,
+        key=lambda candidate: (
+            abs(candidate - value),
+            0 if candidate == 0 or (candidate < 0) == (sign < 0) else 1,
+            abs(candidate),
+        ),
+    )
+
+
 def _suggest_point(
     trial: rustuna.Trial,
     seed: Mapping[str, Numeric],
@@ -231,11 +293,17 @@ def _suggest_point(
     bounds: Mapping[str, Numeric],
 ) -> Point:
     point: Point = dict(seed)
-    for name, (axis, high) in _search_space(strategy_axes, bounds).items():
+    space = _search_space(strategy_axes, bounds)
+    for name, (axis, high) in space.items():
         point[name] = axis.suggest(trial, name, high)
-    if "entry_z" in strategy_axes and "exit_z" in strategy_axes:
-        step = strategy_axes["entry_z"].step
-        point["exit_z"] = min(point["exit_z"], round(point["entry_z"] - step, 6))
+    if "entry_z" in space and "exit_z" in space:
+        for name in ("lookback", "window"):
+            if name in space:
+                axis, high = space[name]
+                point[name] = _project_window(point[name], axis, high)
+    if "entry_z" in space and "exit_z" in space:
+        exit_axis, exit_high = space["exit_z"]
+        point["exit_z"] = _project_exit_z(point["exit_z"], point["entry_z"], exit_axis, exit_high)
     return point
 
 
@@ -270,7 +338,11 @@ def run_tuning(
         raise W0Error("Пустой диапазон поиска после ограничения обучающей выборкой.")
     space = _search_space(strategy_axes, bounds)
     # Enqueue only a seed inside the effective (shifted, static) distributions.
-    if all(_on_grid(axis, high, seed[k]) for k, (axis, high) in space.items()):
+    if (
+        valid_mean_reversion_point(seed)
+        and _ordered(seed)
+        and all(_on_grid(axis, high, seed[k]) for k, (axis, high) in space.items())
+    ):
         study.enqueue_trial({k: seed[k] for k in strategy_axes})
     best: Point | None = None
     best_score = -math.inf

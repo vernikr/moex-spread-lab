@@ -199,10 +199,10 @@ def test_one_maximum_across_disjoint_training_windows_and_both_native_spellings(
     for t in result["candidates"]:
         assert len(t["by_window_pp"]) == 2
         assert t["rank_score"] == pytest.approx(sum(t["by_window_pp"]) / 2)
-        assert (
-            5 <= t["parameters"]["lookback"] <= 40
-            and 0.1 <= t["parameters"]["exit_z"] < t["parameters"]["entry_z"]
-        )
+        lookback = t["parameters"]["lookback"]
+        assert (lookback == 0 or 2 <= lookback <= 40) and abs(t["parameters"]["exit_z"]) < t[
+            "parameters"
+        ]["entry_z"]
         scores.setdefault(t["rank_score"], []).append(t["parameters"])
     assert g["training_mean_pp"] == max(scores)
     params = result["selected_parameters"]

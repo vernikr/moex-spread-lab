@@ -126,12 +126,11 @@ def window_list_checks(page, a, b):
 
 # Injects a liquid [L, R] into the shown reading (the liquid fixture is too short for a
 # measured liquid run); the setting key changes with the mode, so the snapshot is rebuilt.
-LIQUID_MONTHS_INJECT = """async (mode) => {
+LIQUID_MONTHS_INJECT = """async ({mode, leaf}) => {
   const {state} = await import('/static/js/state.js');
   const {paintWindowReadings} = await import('/static/js/window-table.js');
   const {windowPlan} = await import('/static/js/window-memory.js');
   const {proofPlanKey} = await import('/static/js/strategy-plans.js');
-  const leaf = 'pair_screen||CNYRUBF/CRZ6';
   const old = state.windowSnapshots.get(leaf);
   const reading = {...structuredClone(state.windowReadings.get(old.cacheKey).reading)};
   state.preferences.liquidity_period = mode;
@@ -145,8 +144,11 @@ LIQUID_MONTHS_INJECT = """async (mode) => {
 }"""
 
 
-def months_text(page):
-    return row(page, "pair_screen||CNYRUBF/CRZ6").locator("[data-metric=months]").text_content()
+def months_text(page, leaf="pair_screen||CNYRUBF/CRZ6"):
+    return row(page, leaf).locator("[data-metric=months]").text_content()
+
+
+PAIR_LEAF = "pair_screen||CNYRUBF/CRZ6"
 
 
 def run_liquid_months(page, url, root):
@@ -159,10 +161,20 @@ def run_liquid_months(page, url, root):
     )
     full = months_text(page)
     assert full.isdigit(), full
-    page.evaluate(LIQUID_MONTHS_INJECT, "kadane_log")
+    page.evaluate(LIQUID_MONTHS_INJECT, {"mode": "kadane_log", "leaf": PAIR_LEAF})
     assert re.fullmatch(rf"\d+ из {full}", months_text(page)), months_text(page)
-    page.evaluate(LIQUID_MONTHS_INJECT, "full")
+    page.evaluate(LIQUID_MONTHS_INJECT, {"mode": "full", "leaf": PAIR_LEAF})
     assert months_text(page) == full, months_text(page)
+
+
+def calendar_liquid_months(page, leaf):
+    """Calendar windows show \"liquid of total\" months too (#669): own native spread volume."""
+    full = months_text(page, leaf)
+    assert full.isdigit(), full
+    page.evaluate(LIQUID_MONTHS_INJECT, {"mode": "kadane_discrete", "leaf": leaf})
+    assert re.fullmatch(rf"\d+ из {full}", months_text(page, leaf)), months_text(page, leaf)
+    page.evaluate(LIQUID_MONTHS_INJECT, {"mode": "full", "leaf": leaf})
+    assert months_text(page, leaf) == full, months_text(page, leaf)
 
 
 def calendar_steps(page):
@@ -171,6 +183,7 @@ def calendar_steps(page):
     presentation(page)
     metric_columns_fit(page)
     window_list_checks(page, a, b)
+    calendar_liquid_months(page, a)
     assert page.locator("#window-list th").all_text_contents() == [
         "",
         "Тикер",

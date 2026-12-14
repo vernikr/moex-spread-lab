@@ -156,8 +156,8 @@ export function paintWindowReadings() {
     rate.textContent = reading?.annualized_excess_pp == null ? '—' : rateFormat.format(reading.annualized_excess_pp);
     // Colour follows the sign; a same-bar reference result carries the 'ref' class and its tooltip.
     rate.className = 'window-number ' + cls(reading?.annualized_excess_pp) + (reading?.execution_reference ? ' ref' : '');
-    // Pair windows under a liquid sub-period show "liquid of total" months (calendar ignores the setting).
-    const liquidShown = state.universe === 'pair_screen' && state.preferences.liquidity_period !== 'full';
+    // Pair and calendar windows under a liquid sub-period show "liquid of total" months.
+    const liquidShown = state.preferences.liquidity_period !== 'full';
     const liquid = reading?.liquid_window;
     const total = windowMonths(l.from, l.to);
     months.textContent =
